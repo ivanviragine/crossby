@@ -118,8 +118,9 @@ def _workspace_kind(value: Any) -> str:
     return str(getattr(value, "kind", "project"))
 
 
-# Untagged mappings ({"path": ...}) stay project folders, as before persona
-# folders existed.
+# The folder an ask runs in: a project folder, or a persona folder made by
+# ``provision``. Untagged mappings ({"path": ...}) stay project folders, as
+# before persona folders existed.
 Workspace = Annotated[
     Annotated[ProjectWorkspace, Tag("project")] | Annotated[OwnedWorkspace, Tag("owned")],
     Discriminator(_workspace_kind),
@@ -478,9 +479,15 @@ def run_cancellable(
 ) -> HeadlessSessionResult:
     """Run one managed session in a worker so Ctrl-C tears it down cleanly.
 
+    Returns the session's ``HeadlessSessionResult``, whatever its terminal
+    status. Raises what ``AbstractAITool.run_headless_session`` raises (a
+    ``HeadlessSessionError``, for a refusal before the agent starts or an
+    unrecoverable transport failure).
+
     ``KeyboardInterrupt`` only reaches the main thread. Waiting here and
     setting the session's cancel event on interrupt lets the managed runtime
     stop the native process group before the interrupt propagates.
+    Setting ``cancel`` from another thread stops the session the same way.
     ``event_handler`` receives the runtime's bounded, content-free events.
     """
     adapter = _adapter(tool)
@@ -529,6 +536,7 @@ def read_grants(tool: AIToolID, readable_dirs: Sequence[Path]) -> tuple[Path, ..
 
     Nothing for a tool verified to read any path anyway; the folders themselves for
     one that takes them on its command line; :class:`AskUnsupportedError` otherwise.
+    :class:`AskRequestError` when a path is not an existing folder.
     """
     readable = tuple(readable_dirs)
     if not readable:
@@ -699,7 +707,11 @@ _SIGN_IN: dict[AIToolID, str] = {
 
 
 def failure_hint(tool: AIToolID, reason: HeadlessFailureReason | None) -> str | None:
-    """What a person can do about a recognized failure, for the CLI to show."""
+    """A sentence on what a person can do about a recognized failure of ``tool``.
+
+    ``None`` when ``reason`` is ``None`` (the failure was not recognized) or has
+    no advice to give. Plain text with no native output in it, so it is safe to show.
+    """
     if reason is HeadlessFailureReason.NOT_SIGNED_IN:
         return _SIGN_IN.get(tool)
     if reason is HeadlessFailureReason.MODEL_UNAVAILABLE:

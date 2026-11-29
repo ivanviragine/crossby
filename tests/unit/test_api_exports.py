@@ -1,0 +1,128 @@
+"""The helpers that multi-turn callers build on are public API.
+
+``converse`` and ``panel`` run every turn through ``crossby.ai_tools`` sessions
+and a handful of helpers from ``crossby.services.ask``. A program that runs its
+own protocol the same way needs those helpers from a supported module.
+"""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+import pytest
+
+import crossby.ai_tools as ai_tools
+import crossby.api as api
+from crossby.models.ai import (
+    AIToolID,
+    HeadlessEvent,
+    HeadlessEventKind,
+    HeadlessFailureReason,
+    HeadlessSessionRequest,
+    HeadlessSessionResult,
+    HeadlessTerminalStatus,
+)
+from crossby.models.ai import TokenUsage as ModelTokenUsage
+from crossby.services import ask as ask_service
+
+HELPERS = ("describe_session_status", "failure_hint", "read_grants", "run_cancellable")
+
+
+@pytest.mark.parametrize("name", [*HELPERS, "Workspace"])
+def test_the_helper_is_exported_from_crossby_api(name: str) -> None:
+    assert name in api.__all__
+    assert hasattr(api, name)
+
+
+@pytest.mark.parametrize("name", HELPERS)
+def test_the_exports_are_the_real_functions(name: str) -> None:
+    assert getattr(api, name) is getattr(ask_service, name)
+
+
+def test_token_usage_is_exported_from_ai_tools() -> None:
+    assert "TokenUsage" in ai_tools.__all__
+    assert ai_tools.TokenUsage is ModelTokenUsage
+
+
+def _result(**updates: object) -> HeadlessSessionResult:
+    """A valid result: a terminal one carries exactly one terminal event."""
+    status = updates.pop("status", HeadlessTerminalStatus.SUCCEEDED)
+    assert isinstance(status, HeadlessTerminalStatus)
+    values: dict[str, object] = {
+        "tool": AIToolID.CODEX,
+        "version": "0.166.0",
+        "status": status,
+        "events": (
+            HeadlessEvent(sequence=1, kind=HeadlessEventKind.TERMINAL, terminal_status=status),
+        ),
+        "duration_seconds": 0.0,
+    }
+    if status is HeadlessTerminalStatus.SUCCEEDED:
+        values["final_text"] = "an answer"
+    values.update(updates)
+    return HeadlessSessionResult(**values)  # type: ignore[arg-type]
+
+
+def test_read_grants_needs_no_folders_for_no_request() -> None:
+    assert api.read_grants(AIToolID.CODEX, []) == ()
+
+
+def test_read_grants_refuses_a_path_that_is_not_a_folder(tmp_path: Path) -> None:
+    with pytest.raises(api.AskRequestError, match="not an existing folder"):
+        api.read_grants(AIToolID.CLAUDE, [tmp_path / "missing"])
+
+
+def test_failure_hint_says_what_to_do_about_a_recognized_failure() -> None:
+    hint = api.failure_hint(AIToolID.CODEX, HeadlessFailureReason.NOT_SIGNED_IN)
+    assert hint == "Sign in with `codex login`."
+    assert api.failure_hint(AIToolID.CODEX, None) is None
+
+
+def test_describe_session_status_names_the_reason_and_the_native_status() -> None:
+    failed = _result(
+        status=HeadlessTerminalStatus.FAILED,
+        failure_reason=HeadlessFailureReason.NOT_SIGNED_IN,
+        native_status="api_error",
+    )
+    assert api.describe_session_status(failed) == "failed: not signed in (native: api_error)"
+    assert api.describe_session_status(_result()) == "succeeded"
+
+
+def test_run_cancellable_returns_the_result_and_hands_the_session_its_cancel_event(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected = _result()
+    seen: dict[str, object] = {}
+
+    class FakeAdapter:
+        def run_headless_session(
+            self,
+            request: HeadlessSessionRequest,
+            event_handler: object = None,
+            cancel_event: object = None,
+        ) -> HeadlessSessionResult:
+            seen["request"] = request
+            seen["cancel"] = cancel_event
+            return expected
+
+    monkeypatch.setattr(ask_service, "_adapter", lambda _tool: FakeAdapter())
+    request = HeadlessSessionRequest(prompt="q", working_dir=tmp_path)
+    cancel = threading.Event()
+
+    assert api.run_cancellable(AIToolID.CODEX, request, cancel) is expected
+    assert seen == {"request": request, "cancel": cancel}
+
+
+def test_run_cancellable_raises_what_the_session_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FailingAdapter:  # any HeadlessSessionError subclass propagates the same way
+        def run_headless_session(self, *_args: object, **_kwargs: object) -> HeadlessSessionResult:
+            raise ai_tools.HeadlessSessionError("the session failed")
+
+    monkeypatch.setattr(ask_service, "_adapter", lambda _tool: FailingAdapter())
+    request = HeadlessSessionRequest(prompt="q", working_dir=tmp_path)
+
+    with pytest.raises(ai_tools.HeadlessSessionError, match="the session failed"):
+        api.run_cancellable(AIToolID.CODEX, request)

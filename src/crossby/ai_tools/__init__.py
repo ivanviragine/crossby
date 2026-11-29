@@ -119,6 +119,7 @@ from crossby.models.ai import (
     SubagentSpawnState,
     SubagentSpawnStatus,
     SubagentSpawnSupport,
+    TokenUsage,
 )
 
 
@@ -252,6 +253,7 @@ __all__ = [
     "SubagentSpawnState",
     "SubagentSpawnStatus",
     "SubagentSpawnSupport",
+    "TokenUsage",
     "pick_best_model",
     "preflight_headless_session",
     "preflight_plan_session",

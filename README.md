@@ -632,6 +632,7 @@ if result.succeeded:
 - `preflight(request)` reports the same provenance and restrictions, plus the required channels that would be refused, without starting the agent. With `resumed=True` the seat is checked as a panel's later turns run, resuming a session, so a build whose unattended resume was not verified raises `AskUnsupportedError` before anything starts.
 - **Calls are independent and safe to run in parallel threads.** Each session gets its own process group, environment and cancellation: pass `cancel=threading.Event()` and set it to stop that session alone. The tools' own global state (logins, settings, session stores) is still shared between parallel sessions.
 - `response_schema=` asks for structured output, validated by the runtime, on tools whose read-only profile supports it.
+- **Helpers for programs that run their own multi-turn protocols** on `crossby.ai_tools` sessions (`HeadlessSessionRequest(resume_id=…, read_only=True)`): `read_grants(tool, readable_dirs)` (the folders to grant a read-only session so it can read them), `failure_hint(tool, reason)` (what a person can do about a recognized failure), `describe_session_status(result)` (`failed: not signed in (native: api_error)`), `run_cancellable(tool, request, cancel)` (run one session that a `threading.Event`, or Ctrl-C, stops cleanly), and the `Workspace` type.
 
 ### What each read-only profile blocks
 
