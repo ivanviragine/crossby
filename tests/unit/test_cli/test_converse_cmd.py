@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -1107,3 +1108,63 @@ def test_an_unknown_effort_names_its_flag_and_starts_nothing(
     assert result.exit_code == 1
     assert "Unknown --responder-effort 'extreme'" in " ".join(result.stderr.split())
     assert fake.calls == [] and fake.preflights == []
+
+
+# ---------------------------------------------------------------------------
+# A folder's own hooks are said out loud, on stderr
+# ---------------------------------------------------------------------------
+
+HOOK_WARNING = (
+    "Cursor will run this folder's own hooks (.cursor/hooks.json) during this "
+    "read-only session, and a hook can change files."
+)
+
+
+class _WarnedSessions(FakeRunner):
+    """Every session result, and every preflight, carries the hooks warning."""
+
+    def run(self, tool: Any, request: Any, cancel_event: Any, on_event: Any = None) -> Any:
+        result = super().run(tool, request, cancel_event, on_event)
+        return result.model_copy(update={"warnings": (HOOK_WARNING,)})
+
+    def preflight(self, tool: Any, request: Any) -> Any:
+        super().preflight(tool, request)
+        return SimpleNamespace(detected_version="1.0.0", restrictions=(), warnings=(HOOK_WARNING,))
+
+
+def test_ask_says_the_hooks_on_stderr_and_keeps_stdout_to_the_answer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _use_ask_runner(monkeypatch, _WarnedSessions(["It is a race."]))
+    result = _invoke(tmp_path, "ask", "cursor", "Is there a race?")
+    assert result.exit_code == 0, result.output
+    assert result.stdout.strip() == "It is a race."
+    assert "own hooks (.cursor/hooks.json)" in " ".join(result.stderr.split())
+
+
+def test_ask_json_carries_the_warning_once_and_prints_none_on_stderr(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _use_ask_runner(monkeypatch, _WarnedSessions(["It is a race."]))
+    result = _invoke(tmp_path, "ask", "cursor", "Is there a race?", "--json")
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["warnings"] == [HOOK_WARNING]
+    assert "own hooks" not in result.stderr
+
+
+def test_converse_says_the_hooks_once_next_to_the_tools_and_journals_them(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out = tmp_path / "out"
+    _use_runner(monkeypatch, _WarnedSessions(CONSULTING))
+    result = _invoke(tmp_path, "converse", "claude", "codex", "-g", "x", "--output-dir", str(out))
+    assert result.exit_code == 0, result.output
+    flat = " ".join(result.stderr.split())
+    # Both sides warn with the same text; it is said once.
+    assert flat.count("own hooks (.cursor/hooks.json)") == 1
+    ready = [
+        json.loads(line)["data"]
+        for line in (out / "events.jsonl").read_text().splitlines()
+        if json.loads(line)["type"] == "participant.ready"
+    ]
+    assert ready and all(item["warnings"] == [HOOK_WARNING] for item in ready)

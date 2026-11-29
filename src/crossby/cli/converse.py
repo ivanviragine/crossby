@@ -129,6 +129,11 @@ def ask(
         raise typer.Exit(1) from None
 
     text = result.text
+    if not as_json:
+        # On stderr: stdout carries only the answer, so it can be piped. With
+        # --json the same warnings are in the payload.
+        for warning in result.warnings:
+            console.warn(_escape(warning))
     if as_json:
         payload = result.model_dump(mode="json")
         _print_json(
@@ -664,13 +669,17 @@ def _show_tools(events: Sequence[ConversationEvent]) -> None:
     from crossby.services.journal import EventType
 
     versions: dict[str, str | None] = {}
+    warnings: dict[str, None] = {}
     for event in events:
         if event.type is EventType.PARTICIPANT_READY:
             tool = str(event.data.get("tool"))
             versions.setdefault(tool, version_number(event.data.get("version")))
+            warnings.update(dict.fromkeys(event.data.get("warnings") or ()))
     if versions:
         tools = " · ".join(name + (f" {v}" if v else "") for name, v in versions.items())
         _stderr(f"[dim]      tools: {_escape(tools)}[/]")
+    for warning in warnings:
+        console.warn(_escape(str(warning)))
 
 
 def _duration(seconds: float) -> str:
