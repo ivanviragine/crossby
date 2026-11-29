@@ -24,12 +24,13 @@ def project_files(root: Path, limit: int = 300) -> tuple[list[str], int]:
     """Up to ``limit`` paths under ``root``, and how many there are in all.
 
     Paths are relative to ``root``, POSIX strings, shallowest first and then alphabetical.
-    In a Git checkout the list is what Git knows: tracked files and untracked files that are
-    not ignored, leaving out tracked files that were deleted from disk. Elsewhere, or when Git
-    fails, it is a walk that skips hidden files and folders and common dependency and build
-    folders (``node_modules``, ``__pycache__``, ``venv``, ``dist``, ``build``, ``target``).
+    In a Git checkout, or in a folder inside one such as a monorepo package, the list is what
+    Git knows under ``root``: tracked files and untracked files that are not ignored, leaving
+    out tracked files that were deleted from disk. Elsewhere, or when Git fails, it is a walk
+    that skips hidden files and folders and common dependency and build folders
+    (``node_modules``, ``__pycache__``, ``venv``, ``dist``, ``build``, ``target``).
     """
-    found = _git_files(root) if (root / ".git").exists() else None
+    found = _git_files(root)
     if found is None:
         found = _walked_files(root, _WALK_FACTOR * max(limit, 1))
     ordered = sorted(set(found), key=lambda path: (path.count("/"), path))

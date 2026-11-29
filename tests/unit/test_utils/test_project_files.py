@@ -21,6 +21,12 @@ def _git(root: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
 
 
+@pytest.fixture(autouse=True)
+def _git_stays_in_the_temporary_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Git looks for a repository above ``tmp_path`` too; wherever it is, it must not find one."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+
+
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     _git(tmp_path, "init", "-q")
@@ -56,6 +62,17 @@ def test_a_limit_returns_that_many_paths_and_the_full_total(repo: Path) -> None:
     assert total == 6
 
 
+def test_a_folder_inside_a_checkout_lists_what_git_knows_under_it(repo: Path) -> None:
+    # A monorepo package has no .git of its own: Git still decides, and paths stay relative to it.
+    _write(repo, "app/.config.json", "app/a.py", "app/secret.txt", "app/sub/b.py")
+    (repo / ".gitignore").write_text("ignored.txt\nsecret.txt\n", encoding="utf-8")
+    _git(repo, "add", "app/.config.json", "app/a.py", "app/sub")
+    files, total = project_files(repo / "app")
+    assert files == [".config.json", "a.py", "sub/b.py"]
+    assert total == 3
+    assert "secret.txt" not in files
+
+
 def test_a_plain_folder_skips_hidden_and_dependency_folders(tmp_path: Path) -> None:
     _write(
         tmp_path,
@@ -84,12 +101,8 @@ def test_when_git_fails_it_falls_back_to_the_walk(
     assert ".gitignore" not in files
 
 
-def test_a_nonzero_git_exit_falls_back_to_the_walk(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A ".git" that is not a repository makes `git ls-files` fail; the ceiling keeps Git
-    # from finding a repository further up, wherever the temporary folder is.
-    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+def test_a_nonzero_git_exit_falls_back_to_the_walk(tmp_path: Path) -> None:
+    # A ".git" that is not a repository makes `git ls-files` fail.
     (tmp_path / ".git").mkdir()
     _write(tmp_path, "a.py")
     assert project_files(tmp_path) == (["a.py"], 1)
