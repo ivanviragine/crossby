@@ -16,7 +16,7 @@ import json
 import os
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -99,6 +99,10 @@ _OPENCODE_PROVIDERS = {
     "google-vertex-anthropic": "google",
 }
 
+# The domain of an OpenCode provider whose own address is known, for a ``baseURL`` override
+# that still points at it. Any other provider with a ``baseURL`` has an unknown recipient.
+_PROVIDER_DOMAINS = {"anthropic": "anthropic.com", "openai": "openai.com"}
+
 # Tools that sit between the caller and the model, and the company they add.
 _GATEWAYS = {
     AIToolID.CURSOR: "cursor",
@@ -145,7 +149,7 @@ def route(
     if tool in (AIToolID.ANTIGRAVITY_CLI, AIToolID.ANTIGRAVITY):
         return _antigravity(model)
     if tool in _GATEWAYS:
-        return _gateway(tool, model)
+        return _gateway(tool, model, project, environment, home)
     raise RouteError(f"no known route for {tool.value}")
 
 
@@ -158,7 +162,7 @@ def _claude(
         raise RouteError(f"Claude Code sends prompts to Anthropic, not to {family} ({model!r})")
     settings: dict[str, str] = {}
     for path in (
-        _home(home) / ".claude" / "settings.json",
+        _claude_user_settings(environment, home),
         project / ".claude" / "settings.json",
         project / ".claude" / "settings.local.json",
     ):
@@ -172,6 +176,14 @@ def _claude(
     if base_url and not _host_in(base_url, "anthropic.com"):
         raise RouteError(f"ANTHROPIC_BASE_URL {base_url!r} is not an Anthropic address")
     return Route("anthropic", ("anthropic",), source)
+
+
+def _claude_user_settings(environment: Mapping[str, str], home: Path | None) -> Path:
+    """Claude Code's user settings: ``$CLAUDE_CONFIG_DIR/settings.json``, else ``~/.claude``."""
+    override = environment.get("CLAUDE_CONFIG_DIR")
+    if override:
+        return Path(override) / "settings.json"
+    return _home(home) / ".claude" / "settings.json"
 
 
 def _codex(model: str | None, environment: Mapping[str, str], home: Path | None) -> Route:
@@ -206,7 +218,13 @@ def _antigravity(model: str | None) -> Route:
     return Route(family, _unique("google", family), "the model name")
 
 
-def _gateway(tool: AIToolID, model: str | None) -> Route:
+def _gateway(
+    tool: AIToolID,
+    model: str | None,
+    project: Path,
+    environment: Mapping[str, str],
+    home: Path | None,
+) -> Route:
     if not model:
         raise RouteError(f"{tool.value} picks a model on its own; set `model`")
     provider_company = None
@@ -217,11 +235,100 @@ def _gateway(tool: AIToolID, model: str | None) -> Route:
         provider_company = _OPENCODE_PROVIDERS.get(provider.lower())
         if provider_company is None:
             raise RouteError(f"unknown OpenCode provider {provider!r}")
+        base_url = _opencode_base_url(provider, project, environment, home)
+        domain = _PROVIDER_DOMAINS.get(provider.lower())
+        if base_url and not (domain and _host_in(base_url, domain)):
+            raise RouteError(
+                f"OpenCode provider {provider!r} is configured with baseURL {base_url!r}, "
+                "so the prompt does not go to that provider's own address"
+            )
     family = family_of(model)
     if family is None:
         raise RouteError(f"cannot tell which company's model {model!r} is")
     companies = _unique(_GATEWAYS[tool], provider_company, family)
     return Route(family, companies, "the model name")
+
+
+def _opencode_base_url(
+    provider: str, project: Path, environment: Mapping[str, str], home: Path | None
+) -> str | None:
+    """The ``provider.<id>.options.baseURL`` OpenCode would use for ``provider``, if any.
+
+    OpenCode layers its configuration, later layers winning: the user's
+    ``opencode.json[c]`` (under ``$XDG_CONFIG_HOME`` or ``~/.config``), the file named by
+    ``OPENCODE_CONFIG``, each ``opencode.json[c]`` from the Git root down to ``project``, and
+    the inline ``OPENCODE_CONFIG_CONTENT``. A layer that cannot be read raises
+    :class:`RouteError`: an override in it would go unseen.
+    """
+    base_url: str | None = None
+    for config in _opencode_configs(project, environment, home):
+        providers = config.get("provider")
+        entry = providers.get(provider) if isinstance(providers, dict) else None
+        options = entry.get("options") if isinstance(entry, dict) else None
+        value = options.get("baseURL") if isinstance(options, dict) else None
+        if isinstance(value, str) and value:
+            base_url = value
+    return base_url
+
+
+def _opencode_configs(
+    project: Path, environment: Mapping[str, str], home: Path | None
+) -> Iterator[dict[str, Any]]:
+    """OpenCode's configuration layers, lowest precedence first."""
+    xdg = environment.get("XDG_CONFIG_HOME")
+    user = (Path(xdg) if xdg else _home(home) / ".config") / "opencode"
+    paths = [user / "opencode.json", user / "opencode.jsonc"]
+    if environment.get("OPENCODE_CONFIG"):
+        paths.append(Path(environment["OPENCODE_CONFIG"]))
+    for folder in reversed(_up_to_git_root(project)):
+        paths += [folder / "opencode.json", folder / "opencode.jsonc"]
+    for path in paths:
+        if path.exists():
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as error:
+                raise RouteError(f"cannot read {path}: {error}") from error
+            yield _opencode_config(text, str(path))
+    inline = environment.get("OPENCODE_CONFIG_CONTENT", "").strip()
+    if inline:
+        yield _opencode_config(inline, "OPENCODE_CONFIG_CONTENT")
+
+
+def _opencode_config(text: str, where: str) -> dict[str, Any]:
+    try:
+        config = json.loads(_trailing_commas(_comments(text)))
+    except ValueError as error:
+        raise RouteError(f"cannot read {where}: {error}") from error
+    if not isinstance(config, dict):
+        raise RouteError(f"{where} is not a JSON object")
+    return config
+
+
+def _up_to_git_root(project: Path) -> list[Path]:
+    """``project`` and its parents up to the first one holding ``.git``, nearest first."""
+    start = project.resolve()
+    folders: list[Path] = []
+    for folder in (start, *start.parents):
+        folders.append(folder)
+        if (folder / ".git").exists():
+            return folders
+    return [start]
+
+
+# A string, a block comment or a line comment, so that a comment marker inside a string (the
+# ``//`` of a URL) is never taken for one.
+_JSONC_TOKENS = re.compile(r'"(?:\\.|[^"\\])*"|/\*.*?\*/|//[^\n]*', re.DOTALL)
+_JSONC_COMMA = re.compile(r'("(?:\\.|[^"\\])*")|,(?=\s*[}\]])')
+
+
+def _comments(text: str) -> str:
+    """``text`` without ``//`` and ``/* */`` comments (OpenCode reads ``opencode.jsonc``)."""
+    return _JSONC_TOKENS.sub(lambda m: m.group(0) if m.group(0).startswith('"') else " ", text)
+
+
+def _trailing_commas(text: str) -> str:
+    """``text`` without a comma before a closing bracket, outside strings."""
+    return _JSONC_COMMA.sub(lambda m: m.group(1) or "", text)
 
 
 def _unique(*companies: str | None) -> tuple[str, ...]:

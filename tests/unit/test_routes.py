@@ -248,6 +248,47 @@ def test_a_settings_path_that_is_a_folder_raises(project: Path, home: Path) -> N
         _go(AIToolID.CLAUDE, None, project, home)
 
 
+def test_claude_config_dir_relocates_the_user_settings(
+    project: Path, home: Path, tmp_path: Path
+) -> None:
+    relocated = tmp_path / "claude-config"
+    relocated.mkdir()
+    (relocated / "settings.json").write_text(
+        json.dumps({"env": {"ANTHROPIC_BASE_URL": "https://gw.example.com"}}), encoding="utf-8"
+    )
+    with pytest.raises(RouteError, match=r"gw\.example\.com"):
+        _go(AIToolID.CLAUDE, None, project, home, CLAUDE_CONFIG_DIR=str(relocated))
+
+
+def test_claude_config_dir_replaces_the_default_user_settings(
+    project: Path, home: Path, tmp_path: Path
+) -> None:
+    _claude_settings(home, {"CLAUDE_CODE_USE_BEDROCK": "1"})  # ~/.claude is not read
+    relocated = tmp_path / "claude-config"
+    relocated.mkdir()
+    (relocated / "settings.json").write_text(
+        json.dumps({"env": {"CLAUDE_CODE_USE_VERTEX": "1"}}), encoding="utf-8"
+    )
+    result = _go(AIToolID.CLAUDE, None, project, home, CLAUDE_CONFIG_DIR=str(relocated))
+    assert result.companies == ("google", "anthropic")
+
+
+def test_claude_config_dir_with_no_settings_file_is_fine(
+    project: Path, home: Path, tmp_path: Path
+) -> None:
+    empty = tmp_path / "empty-config"
+    empty.mkdir()
+    assert _go(AIToolID.CLAUDE, None, project, home, CLAUDE_CONFIG_DIR=str(empty)).companies == (
+        "anthropic",
+    )
+
+
+def test_an_empty_claude_config_dir_is_ignored(project: Path, home: Path) -> None:
+    _claude_settings(home, {"CLAUDE_CODE_USE_BEDROCK": "1"})
+    result = _go(AIToolID.CLAUDE, None, project, home, CLAUDE_CONFIG_DIR="")
+    assert result.companies == ("amazon", "anthropic")
+
+
 # -- Codex ----------------------------------------------------------------------------
 
 
@@ -407,6 +448,203 @@ def test_opencode_models_that_are_not_a_known_provider_slash_model_raise(
 def test_opencode_with_an_unknown_model_family_raises(project: Path, home: Path) -> None:
     with pytest.raises(RouteError):
         _go(AIToolID.OPENCODE, "openrouter/my-alias", project, home)
+
+
+# -- OpenCode endpoint overrides -----------------------------------------------------
+
+OPENAI = "openai/gpt-6-sol"
+GATEWAY = "https://gw.example.com/v1"
+
+
+def _opencode_config(base_url: str, provider: str = "openai") -> str:
+    return json.dumps({"provider": {provider: {"options": {"baseURL": base_url}}}})
+
+
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_a_base_url_in_the_inline_config_is_an_unknown_recipient(project: Path, home: Path) -> None:
+    with pytest.raises(RouteError, match=r"gw\.example\.com"):
+        _go(
+            AIToolID.OPENCODE,
+            OPENAI,
+            project,
+            home,
+            OPENCODE_CONFIG_CONTENT=_opencode_config(GATEWAY),
+        )
+
+
+def test_a_base_url_at_the_providers_own_address_is_fine(project: Path, home: Path) -> None:
+    result = _go(
+        AIToolID.OPENCODE,
+        OPENAI,
+        project,
+        home,
+        OPENCODE_CONFIG_CONTENT=_opencode_config("https://api.openai.com/v1"),
+    )
+    assert result.companies == ("opencode", "openai")
+
+
+def test_a_base_url_for_another_provider_does_not_matter(project: Path, home: Path) -> None:
+    result = _go(
+        AIToolID.OPENCODE,
+        OPENAI,
+        project,
+        home,
+        OPENCODE_CONFIG_CONTENT=_opencode_config(GATEWAY, provider="anthropic"),
+    )
+    assert result.companies == ("opencode", "openai")
+
+
+def test_a_provider_whose_own_address_is_not_known_has_an_unknown_recipient_for_any_base_url(
+    project: Path, home: Path
+) -> None:
+    with pytest.raises(RouteError):
+        _go(
+            AIToolID.OPENCODE,
+            "mistral/mistral-large",
+            project,
+            home,
+            OPENCODE_CONFIG_CONTENT=_opencode_config("https://api.mistral.ai/v1", "mistral"),
+        )
+
+
+def test_a_base_url_in_the_project_config_counts(project: Path, home: Path) -> None:
+    _write(project / "opencode.json", _opencode_config(GATEWAY))
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, OPENAI, project, home)
+
+
+def test_a_commented_jsonc_project_config_is_read(project: Path, home: Path) -> None:
+    _write(
+        project / "opencode.jsonc",
+        """{
+  // route through the team gateway
+  "provider": {
+    "openai": {
+      /* the url has // inside a string */
+      "options": { "baseURL": "https://gw.example.com/v1", },
+    },
+  },
+}
+""",
+    )
+    with pytest.raises(RouteError, match=r"https://gw\.example\.com/v1"):
+        _go(AIToolID.OPENCODE, OPENAI, project, home)
+
+
+def test_the_user_config_counts_under_xdg_config_home_or_the_home_folder(
+    project: Path, home: Path, tmp_path: Path
+) -> None:
+    _write(home / ".config" / "opencode" / "opencode.json", _opencode_config(GATEWAY))
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, OPENAI, project, home)
+    xdg = tmp_path / "xdg"
+    # With XDG_CONFIG_HOME set, ~/.config is not read.
+    assert _go(AIToolID.OPENCODE, OPENAI, project, home, XDG_CONFIG_HOME=str(xdg)).companies == (
+        "opencode",
+        "openai",
+    )
+    _write(xdg / "opencode" / "opencode.json", _opencode_config(GATEWAY))
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, OPENAI, project, home, XDG_CONFIG_HOME=str(xdg))
+
+
+def test_the_file_named_by_opencode_config_counts(
+    project: Path, home: Path, tmp_path: Path
+) -> None:
+    path = _write(tmp_path / "elsewhere.json", _opencode_config(GATEWAY))
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, OPENAI, project, home, OPENCODE_CONFIG=str(path))
+
+
+def test_later_layers_win(project: Path, home: Path) -> None:
+    # The user config points at a gateway; the project config points back at OpenAI.
+    _write(home / ".config" / "opencode" / "opencode.json", _opencode_config(GATEWAY))
+    _write(project / "opencode.json", _opencode_config("https://api.openai.com/v1"))
+    assert _go(AIToolID.OPENCODE, OPENAI, project, home).companies == ("opencode", "openai")
+    # The inline config wins over the project's.
+    with pytest.raises(RouteError):
+        _go(
+            AIToolID.OPENCODE,
+            OPENAI,
+            project,
+            home,
+            OPENCODE_CONFIG_CONTENT=_opencode_config(GATEWAY),
+        )
+
+
+def test_a_config_at_the_git_root_counts_for_a_folder_inside_the_checkout(
+    tmp_path: Path, home: Path
+) -> None:
+    root = tmp_path / "mono"
+    (root / ".git").mkdir(parents=True)
+    _write(root / "opencode.json", _opencode_config(GATEWAY))
+    package = root / "packages" / "app"
+    package.mkdir(parents=True)
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, OPENAI, package, home)
+
+
+def test_a_folder_inside_a_checkout_overrides_the_root_config(tmp_path: Path, home: Path) -> None:
+    root = tmp_path / "mono"
+    (root / ".git").mkdir(parents=True)
+    _write(root / "opencode.json", _opencode_config(GATEWAY))
+    package = root / "packages" / "app"
+    _write(package / "opencode.json", _opencode_config("https://api.openai.com/v1"))
+    assert _go(AIToolID.OPENCODE, OPENAI, package, home).companies == ("opencode", "openai")
+
+
+def test_a_config_above_a_folder_that_is_in_no_checkout_is_not_read(
+    tmp_path: Path, home: Path
+) -> None:
+    outer = tmp_path / "outer"
+    _write(outer / "opencode.json", _opencode_config(GATEWAY))
+    inner = outer / "inner"
+    inner.mkdir()
+    assert _go(AIToolID.OPENCODE, OPENAI, inner, home).companies == ("opencode", "openai")
+
+
+@pytest.mark.parametrize("content", ["{not json", "[]", '"text"'])
+def test_an_unreadable_opencode_config_raises(content: str, project: Path, home: Path) -> None:
+    _write(project / "opencode.json", content)
+    with pytest.raises(RouteError, match=r"opencode\.json"):
+        _go(AIToolID.OPENCODE, OPENAI, project, home)
+
+
+def test_an_unreadable_inline_config_raises(project: Path, home: Path) -> None:
+    with pytest.raises(RouteError, match="OPENCODE_CONFIG_CONTENT"):
+        _go(AIToolID.OPENCODE, OPENAI, project, home, OPENCODE_CONFIG_CONTENT="{nope")
+
+
+def test_opencode_config_does_not_change_the_other_gateways(project: Path, home: Path) -> None:
+    config = _opencode_config(GATEWAY)
+    _write(project / "opencode.json", config)
+    assert _go(AIToolID.CURSOR, "composer-1", project, home).companies == ("cursor",)
+    assert _go(AIToolID.COPILOT, "gpt-6-sol", project, home).companies == ("github", "openai")
+
+
+def test_an_opencode_config_with_other_shapes_is_ignored(project: Path, home: Path) -> None:
+    for config in (
+        '{"provider": []}',
+        '{"provider": {"openai": 1}}',
+        '{"provider": {"openai": {"options": []}}}',
+        '{"provider": {"openai": {"options": {"baseURL": 5}}}}',
+    ):
+        _write(project / "opencode.json", config)
+        assert _go(AIToolID.OPENCODE, OPENAI, project, home).companies == ("opencode", "openai")
+
+
+def test_jsonc_comments_are_removed_outside_strings_only() -> None:
+    from crossby.routes import _comments, _trailing_commas
+
+    text = '{"a": "x // not a comment", "b": "/* nor this */", // gone\n "c": 1 /* gone */}'
+    assert json.loads(_comments(text)) == {"a": "x // not a comment", "b": "/* nor this */", "c": 1}
+    assert json.loads(_comments('{"a": "q\\" // still inside"}')) == {"a": 'q" // still inside'}
+    assert json.loads(_trailing_commas('{"a": [1, 2,], "b": "x,}",}')) == {"a": [1, 2], "b": "x,}"}
 
 
 # -- other tools ----------------------------------------------------------------------
