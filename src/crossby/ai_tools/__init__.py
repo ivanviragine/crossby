@@ -29,6 +29,7 @@ from crossby.ai_tools.headless import (
     HeadlessSessionError,
     HeadlessTransportError,
     HeadlessUnsupportedError,
+    HeadlessVersionProbeError,
     SessionInteractionHandler,
 )
 from crossby.ai_tools.interactive import InteractiveLaunchHandler, InteractiveSession
@@ -189,6 +190,7 @@ __all__ = [
     "HeadlessTransport",
     "HeadlessTransportError",
     "HeadlessUnsupportedError",
+    "HeadlessVersionProbeError",
     "InteractiveLaunchEvent",
     "InteractiveLaunchEventKind",
     "InteractiveLaunchHandler",

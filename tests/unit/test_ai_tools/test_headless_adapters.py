@@ -46,6 +46,7 @@ from crossby.ai_tools.headless import (
     HeadlessRequestError,
     HeadlessTransportError,
     HeadlessUnsupportedError,
+    HeadlessVersionProbeError,
 )
 from crossby.models.ai import (
     AIToolID,
@@ -60,7 +61,12 @@ from crossby.models.ai import (
     HeadlessTerminalStatus,
     PlanCommandPolicy,
 )
-from crossby.utils.versioning import BinaryVersion, parse_semver
+from crossby.utils.versioning import (
+    BinaryVersion,
+    VersionProbe,
+    VersionProbeStatus,
+    parse_semver,
+)
 
 PROMPT = "confidential unattended prompt"
 SCHEMA: dict[str, Any] = {
@@ -2862,3 +2868,80 @@ def test_antigravity_print_timeout_uses_the_whole_run_deadline(
 def test_antigravity_whole_run_timeout_rounds_fractional_seconds_up() -> None:
     assert _whole_run_timeout_seconds(deadline=120.0, now=0.001) == 120
     assert _whole_run_timeout_seconds(deadline=120.0, now=120.0) == 1
+
+
+# -- a version probe that finds nothing is retried once, and says why -----------------
+
+
+def _probes(
+    monkeypatch: pytest.MonkeyPatch, *, first: BinaryVersion | None, retry: VersionProbe | None
+) -> list[str]:
+    """Stub both probes; returns the calls made, in order."""
+    calls: list[str] = []
+
+    def first_probe(*_a: object, **_k: object) -> BinaryVersion | None:
+        calls.append("first")
+        return first
+
+    def second_probe(*_a: object, **_k: object) -> VersionProbe:
+        calls.append("retry")
+        assert retry is not None, "the retry must not run when the first probe found a version"
+        return retry
+
+    monkeypatch.setattr("crossby.utils.versioning.detect_binary_version_info", first_probe)
+    monkeypatch.setattr("crossby.utils.versioning.probe_binary_version", second_probe)
+    return calls
+
+
+def test_a_found_version_is_not_probed_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = AbstractAITool.get(AIToolID.CODEX)
+    floor = (
+        adapter.capabilities()
+        .headless.profile_for(HeadlessInteractionMode.UNATTENDED)
+        .verified_version
+    )
+    found = BinaryVersion(parse_semver(floor) or (0, 0, 0), floor)
+    calls = _probes(monkeypatch, first=found, retry=None)
+    assert adapter._detect_headless_version(timeout_seconds=1) == found
+    assert calls == ["first"]
+
+
+def test_a_probe_that_timed_out_once_and_then_answers_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    adapter = AbstractAITool.get(AIToolID.CODEX)
+    floor = (
+        adapter.capabilities()
+        .headless.profile_for(HeadlessInteractionMode.UNATTENDED)
+        .verified_version
+    )
+    found = BinaryVersion(parse_semver(floor) or (0, 0, 0), floor)
+    calls = _probes(monkeypatch, first=None, retry=VersionProbe(VersionProbeStatus.FOUND, found))
+    assert adapter._detect_headless_version(timeout_seconds=1) == found
+    assert calls == ["first", "retry"]
+
+
+def test_a_probe_that_times_out_twice_is_a_retryable_preflight_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    adapter = AbstractAITool.get(AIToolID.CODEX)
+    calls = _probes(monkeypatch, first=None, retry=VersionProbe(VersionProbeStatus.TIMED_OUT))
+    with pytest.raises(HeadlessVersionProbeError, match="did not answer") as raised:
+        adapter._detect_headless_version(timeout_seconds=1)
+    assert raised.value.retryable is True
+    # Not an unsupported-version error: the build was never read.
+    assert not isinstance(raised.value, HeadlessUnsupportedError)
+    assert calls == ["first", "retry"]
+
+
+@pytest.mark.parametrize(
+    "status",
+    [VersionProbeStatus.NOT_INSTALLED, VersionProbeStatus.FAILED, VersionProbeStatus.UNPARSEABLE],
+)
+def test_a_probe_that_found_nothing_for_another_reason_is_still_unsupported(
+    monkeypatch: pytest.MonkeyPatch, status: VersionProbeStatus
+) -> None:
+    adapter = AbstractAITool.get(AIToolID.CODEX)
+    _probes(monkeypatch, first=None, retry=VersionProbe(status))
+    with pytest.raises(HeadlessUnsupportedError, match="installed version unknown"):
+        adapter._detect_headless_version(timeout_seconds=1)
