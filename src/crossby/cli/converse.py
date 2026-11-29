@@ -65,6 +65,14 @@ def ask(
             "(the session runs and warns by default on tools whose read-only profile keeps hooks)."
         ),
     ),
+    allow_unverified_build: bool = typer.Option(
+        False,
+        "--allow-unverified-build",
+        help=(
+            "Run on a CLI build older than the one crossby verified, with a warning. "
+            "--require-blocked still refuses, as channels are reported only on verified builds."
+        ),
+    ),
     as_json: bool = typer.Option(False, "--json", help="Print a JSON result object."),
     path: Path = typer.Option(Path("."), "--path", help="Project root directory."),
 ) -> None:
@@ -110,6 +118,7 @@ def ask(
             timeout_seconds=timeout,
             require_blocked=frozenset(_channel(value) for value in require_blocked),
             allow_project_hooks=allow_project_hooks,
+            allow_unverified_build=allow_unverified_build,
         )
     except ValueError as exc:
         console.error(_validation_message(exc))

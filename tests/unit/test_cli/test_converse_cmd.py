@@ -1168,3 +1168,15 @@ def test_converse_says_the_hooks_once_next_to_the_tools_and_journals_them(
         if json.loads(line)["type"] == "participant.ready"
     ]
     assert ready and all(item["warnings"] == [HOOK_WARNING] for item in ready)
+
+
+def test_ask_allow_unverified_build_reaches_the_request_and_is_off_by_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    on = _use_ask_runner(monkeypatch, FakeRunner(["ok"]))
+    result = _invoke(tmp_path, "ask", "codex", "q", "--allow-unverified-build")
+    assert result.exit_code == 0, result.output
+    assert on.calls[0][1].allow_unverified_build
+    off = _use_ask_runner(monkeypatch, FakeRunner(["ok"]))
+    assert _invoke(tmp_path, "ask", "codex", "q").exit_code == 0
+    assert not off.calls[0][1].allow_unverified_build
