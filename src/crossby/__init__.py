@@ -1,3 +1,3 @@
-"""CROSSBY — Cross-platform Bridge for Your AI agents."""
+"""crossby: one interface to every coding agent."""
 
 __version__ = "0.68.0"

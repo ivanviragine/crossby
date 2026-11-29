@@ -5,14 +5,14 @@ build-backend = "hatchling.build"
 [project]
 name = "crossby"
 version = "0.68.0"
-description = "CROSSBY — Cross-platform Bridge for Your AI agents"
+description = "One interface to every coding agent: ask another agent read-only, hand sessions between tools, and share hooks, MCP servers and skills across Claude Code, Codex, Cursor, Copilot, OpenCode and Antigravity."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 authors = [
     { name = "Ivan Viragine" },
 ]
-keywords = ["ai", "cli", "tools", "bridge", "cross-platform"]
+keywords = ["ai", "cli", "coding-agents", "claude-code", "codex", "cursor", "github-copilot", "opencode", "antigravity", "mcp", "agent-skills", "hooks", "multi-agent"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",

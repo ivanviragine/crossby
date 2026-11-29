@@ -10,7 +10,7 @@ import crossby
 
 app = typer.Typer(
     name="crossby",
-    help="CROSSBY — Cross-platform Bridge for Your AI agents.",
+    help="One interface to every coding agent.",
 )
 
 
@@ -28,7 +28,7 @@ def main(
     ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Enable debug logging."),
 ) -> None:
-    """CROSSBY — Cross-platform Bridge for Your AI agents."""
+    """One interface to every coding agent."""
     from crossby.logging import configure
 
     configure(verbose=verbose)

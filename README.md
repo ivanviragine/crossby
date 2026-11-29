@@ -1,118 +1,101 @@
 # crossby
 
-**Write your AI-tool setup once. Reuse it, focus it, and carry it between coding agents.**
+**One interface to every coding agent.**
 
-`crossby` is a local interoperability layer for AI coding agents. You keep writing your rules, subagents, skills, permissions, hooks, and MCP servers in whatever format your main tool already uses — and crossby handles three jobs on top of that:
+Ask another agent a question from inside the one you are using, in a session that is verified read-only. Hand a live session from Cursor to Copilot. Write a hook once and let it guard every agent. Share hooks, MCP servers, permissions, subagents and skills across tools. From your terminal or from Python.
 
-- **Reuse one configuration across compatible agents.** One `crossby sync` translates your setup into each tool's native format, so a new CLI inherits it instead of starting blank. Direct sync targets are **Claude, Cursor, Copilot, Codex, and Antigravity CLI**.
-- **Focus an agent on a task-shaped set of capabilities.** A **scene** narrows the installed tools down to just the skills, agents, MCP servers, hooks, and permissions a task needs — persistently, or for a single launch.
-- **Carry a live session to another agent.** `crossby handoff` summarizes your current transcript and continues it in another tool, so you never re-explain what you were doing.
+Claude Code · Codex CLI · Cursor · GitHub Copilot CLI · OpenCode · Antigravity CLI
 
-```console
-$ crossby sync --from claude
-
-✓  rules         CLAUDE.md          →  AGENTS.md, .cursorrules, +1 more
-✓  agents        .claude/agents/    →  .cursor/agents/, .codex/agents/, +2 more
-✓  skills        .claude/skills/    →  .cursor/skills/, .agents/skills/, +2 more
-✓  permissions                      →  translated for Cursor
-✓  hooks                            →  written for Cursor, Codex, Copilot, Antigravity CLI
-✓  mcp servers                      →  merged into Cursor, Codex, Copilot, Antigravity CLI
-```
-
-Any of the five direct-sync tools can be the source — `crossby sync --from cursor` works the same way. (No tool holds every surface, though: permissions live only in Claude's and Cursor's config, so a sync *from* Codex, Copilot, or Antigravity CLI has no permissions to read, and a sync *to* them writes none.) crossby is **stateless by default** — it reads directly from each tool's standard paths, so no config file is required.
-
-## Which workflow do you want?
-
-| I want to… | Use | Start with |
-| --- | --- | --- |
-| Give my other tools the same rules/agents/skills/MCP/hooks I already wrote | **Sync** | `crossby sync --plan --from claude` |
-| Run a tool with only the capabilities one task needs | **Scenes** | `crossby scene list` / `crossby launch --scene <name>` |
-| Continue my current session in a different tool | **Handoff** | `crossby handoff --from claude --to codex` |
-| Have one agent consult another until it has its answer, headless | **Converse** | `crossby converse claude codex --goal "…"` |
-| Launch a tool and drive it from a browser instead of a shell | **Browser terminal** | `crossby ui` |
-
-Everything else in this README expands one of these. Jump to [What crossby supports](#what-crossby-supports) for the exact per-tool coverage.
+| | |
+| --- | --- |
+| **Ask** | `crossby ask codex "Is there a race in invalidate()?"`: one question to another agent, read-only |
+| **Continue** | `crossby handoff --from claude --to codex`: carry a session into another tool |
+| **Launch** | `crossby launch --tool cursor --plan`: one set of flags for every tool |
+| **Carry** | `crossby sync --from claude`: your setup, translated into each tool's format, and revocable |
+| **Guard** | `crossby.hooks`: one hook script, every agent's hook format |
+| **Build** | `crossby.api`: headless, plan and read-only sessions on every CLI |
 
 ## Install
 
 ```bash
-pip install crossby
-# or
-uv tool install crossby
-# or
-pipx install crossby
+uv tool install crossby    # or: pipx install crossby, pip install crossby
 ```
 
-Requires Python 3.11+.
+Requires Python 3.11+. Run `crossby` with no arguments for an interactive menu.
 
-## Quick start
-
-Lead with the read-only inspection commands to see what crossby would do before it writes: `sync --plan` / `--doctor`, `scene show`, `scene use --plan`. Commands that write or launch (handoff, `scene add` / `use`) note their side effects in the sections below.
+## Ask another agent
 
 ```bash
-# Don't know where to start? Run crossby with no args for an interactive menu (TTY only).
-crossby
+crossby ask codex "Is there a race in src/cache.py invalidate()?"
+git diff | crossby ask claude -
 ```
 
-### 1. Reuse your setup — sync
+The answer comes from a fresh session under that tool's own read-only mode, and crossby reports which channels were really blocked (`enforced`, `not_enforced` or `unknown`) instead of assuming. `--require-blocked CHANNEL` refuses to start unless a channel is blocked. [More](https://github.com/ivanviragine/crossby/blob/main/docs/ask.md)
+
+## Continue in another tool
 
 ```bash
-# See exactly what a sync would write, without touching any file.
-crossby sync --plan --from claude
-
-# Add a readiness rating and the post-sync validation checks it would run.
-crossby sync --doctor --from claude
-
-# Happy with the plan? Run it for real. Any direct-sync tool can be the source
-# (claude, cursor, copilot, codex, antigravity-cli).
-crossby sync --from claude
-
-# Prefer to be walked through it? Omit --from for the interactive wizard.
-crossby sync
-```
-
-`--plan` and `--doctor` never write; `--dry-run` runs a real sync in shadow mode. See [Syncing configuration](https://github.com/ivanviragine/crossby/blob/main/docs/sync.md#syncing-configuration) for what gets written and what stays additive.
-
-### 2. Focus a session — scenes
-
-```bash
-# List the scenes defined in .crossby.yml, with per-concern counts.
-crossby scene list
-
-# No scenes yet? Drop in opinionated starters and tweak them.
-crossby scene install-starters   # pr-review, deploy-watch, write-docs, presentation
-
-# Preview what a scene resolves to per tool before applying it.
-crossby scene show pr-review
-
-# Apply it for one launch only — nothing tracked is touched, no cleanup needed.
-crossby launch --scene pr-review --tool claude
-```
-
-Use `crossby scene use <name>` to persist a scene across tools, or `crossby launch --scene <name>` for a session-scoped one. See [Scenes](https://github.com/ivanviragine/crossby/blob/main/docs/scenes.md#scenes).
-
-### 3. Continue elsewhere — handoff
-
-```bash
-# Write the handoff summary to .crossby/handoffs/ and stop — review it first.
-crossby handoff --from cursor --to copilot --no-launch
-
-# Or summarize the latest Claude session and continue it straight in Codex
-# (this writes the handoff file and launches Codex with it pre-loaded).
 crossby handoff --from claude --to codex
 ```
 
-Handoff sources are the tools with readable transcripts (**Claude, Cursor, Codex, Copilot**). See [Session handoff](https://github.com/ivanviragine/crossby/blob/main/docs/handoff.md#session-handoff).
+crossby summarizes your latest session and starts the other tool with it. Sources: Claude Code, Cursor, Codex, Copilot. [More](https://github.com/ivanviragine/crossby/blob/main/docs/handoff.md)
+
+## Launch any tool the same way
 
 ```bash
-# A few more one-offs:
-crossby launch ccyolo                       # launch a saved profile (see .crossby.yml)
-crossby stats /path/to/transcript.txt       # parse a transcript for token usage
-crossby convert "Bash(myapp:*)" --from claude --to cursor   # translate one allowlist pattern
-crossby tools update                        # update your installed AI CLIs
+crossby launch --tool codex --model gpt-6-sol --effort high --plan
+crossby launch --scene pr-review    # only the skills, agents and MCP servers this task needs
 ```
 
-Every command with missing arguments drops into a "Proceed / Change X" review, so you can accept the resolved defaults with one keystroke or tweak any single value before it runs.
+Model, effort, plan mode and autonomy (`--accept-edits`, `--auto`, `--yolo`) map to each tool's own flags. [Launch](https://github.com/ivanviragine/crossby/blob/main/docs/launch.md) · [Scenes](https://github.com/ivanviragine/crossby/blob/main/docs/scenes.md)
+
+## Carry your setup
+
+```bash
+crossby sync --plan --from claude    # see what would be written
+crossby sync --from claude
+```
+
+Hooks, MCP servers, permissions and subagents are translated into each tool's own format, with Codex TOML, environment-variable syntax and auth headers handled. crossby removes only what it wrote itself. [More](https://github.com/ivanviragine/crossby/blob/main/docs/sync.md)
+
+## One guard, every agent
+
+Claude Code, Codex, Cursor, Copilot and Antigravity CLI each send a hook its input in their own shape and expect the decision back in their own. `crossby.hooks` reads all five and answers in the right one, and a deny exits non-zero wherever the tool allows it, so a guard fails closed.
+
+```python
+import sys
+
+from crossby.hooks import AIToolID, HookDecision, emit_decision, output_dialect_for, parse_event
+
+event = parse_event(sys.stdin.read())
+tool = AIToolID(sys.argv[1])    # registered per tool: guard.py claude, guard.py cursor, ...
+blocked = event.is_write and "migrations/" in (event.file_path or "")
+decision = HookDecision.deny("migrations/ is generated.") if blocked else HookDecision.allow()
+
+out = emit_decision(decision, output_dialect_for(tool), event=event.event)
+sys.stdout.write(out.stdout)
+sys.stderr.write(out.stderr)
+sys.exit(out.exit_code)
+```
+
+[Hooks](https://github.com/ivanviragine/crossby/blob/main/docs/hooks.md)
+
+## Build on it
+
+```python
+from pathlib import Path
+
+from crossby.api import AskRequest, CliBackend, ProjectWorkspace, ask
+
+result = ask(AskRequest(backend=CliBackend(tool="codex"), prompt="Review this diff", workspace=ProjectWorkspace(path=Path("."))))
+print(result.text, result.restrictions)
+```
+
+Unattended and brokered headless sessions, native plan collection and persona folders, on every CLI, with tested minimum versions. [Python API](https://github.com/ivanviragine/crossby/blob/main/docs/python-api.md) · [Headless sessions](https://github.com/ivanviragine/crossby/blob/main/docs/headless.md) · [Plan mode](https://github.com/ivanviragine/crossby/blob/main/docs/plan-mode.md)
+
+## Honest by default
+
+crossby tells you what was enforced and what was not, never deletes what it did not write, and refuses only what you asked it to require.
 
 ## What crossby supports
 
