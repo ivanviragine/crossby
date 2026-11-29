@@ -38,7 +38,7 @@ JOURNAL_FILE = "events.jsonl"
 
 
 class EventType(StrEnum):
-    """What happened. See the README for each type's ``data`` fields."""
+    """What happened. See ``docs/ask.md`` for each type's ``data`` fields."""
 
     CONVERSATION_STARTED = "conversation.started"
     CONVERSATION_CONTINUED = "conversation.continued"
