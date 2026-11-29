@@ -2,7 +2,8 @@
 
 Everything exported here is the supported contract for programs that use
 crossby as a library; every other module is internal and may change in any
-release. The existing ``crossby.ai_tools`` exports stay supported as well.
+release. The exports of ``crossby.ai_tools`` and ``crossby.hooks`` (the hook
+runtime that a guard script imports) stay supported as well.
 
 Before 1.0, patch releases keep this module compatible. A minor release may
 change it only with a migration note in its release notes, so pin a minor

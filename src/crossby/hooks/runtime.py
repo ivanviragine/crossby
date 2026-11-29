@@ -55,7 +55,9 @@ __all__ = [
     "detect_tool_id",
     "emit_decision",
     "emit_stop_decision",
+    "output_dialect_for",
     "parse_event",
+    "stop_dialect_for",
 ]
 
 # Canonical → PascalCase event name for HOOK_SPECIFIC_OUTPUT tools (Claude/Codex).
@@ -405,6 +407,48 @@ def _extract_event(data: dict[str, Any], override: str | None) -> str | None:
         if isinstance(val, str) and val:
             return _CANONICAL_EVENT_NAMES.get(val.replace("_", "").lower(), val)
     return None
+
+
+# Each tool's hook dialects. These are the values its adapter declares as
+# ``hook_output_dialect`` and ``hook_stop_dialect``; a test keeps the two in step. They are
+# repeated here, not read from the adapters, because importing the adapters would load
+# most of crossby, and a hook runs on every tool call.
+_OUTPUT_DIALECTS: dict[AIToolID, HookOutputDialect] = {
+    AIToolID.CLAUDE: HookOutputDialect.HOOK_SPECIFIC_OUTPUT,
+    AIToolID.CODEX: HookOutputDialect.HOOK_SPECIFIC_OUTPUT,
+    AIToolID.CURSOR: HookOutputDialect.PERMISSION,
+    AIToolID.COPILOT: HookOutputDialect.PERMISSION_DECISION,
+    AIToolID.ANTIGRAVITY_CLI: HookOutputDialect.DECISION,
+}
+_STOP_DIALECTS: dict[AIToolID, HookStopDialect] = {
+    AIToolID.CLAUDE: HookStopDialect.BLOCK_DECISION,
+    AIToolID.CODEX: HookStopDialect.BLOCK_DECISION,
+    AIToolID.COPILOT: HookStopDialect.BLOCK_DECISION,
+    AIToolID.CURSOR: HookStopDialect.FOLLOWUP_MESSAGE,
+    AIToolID.ANTIGRAVITY_CLI: HookStopDialect.CONTINUE_DECISION,
+}
+
+
+def output_dialect_for(tool: AIToolID | None) -> HookOutputDialect:
+    """The tool-call dialect to answer ``tool`` in, for :func:`emit_decision`.
+
+    ``None`` (a payload :func:`detect_tool_id` could not place) and a tool without hook
+    support get ``HOOK_SPECIFIC_OUTPUT``, the dialect Claude Code and Codex share.
+    """
+    if tool is None:
+        return HookOutputDialect.HOOK_SPECIFIC_OUTPUT
+    return _OUTPUT_DIALECTS.get(tool, HookOutputDialect.HOOK_SPECIFIC_OUTPUT)
+
+
+def stop_dialect_for(tool: AIToolID | None) -> HookStopDialect:
+    """The Stop dialect to answer ``tool`` in, for :func:`emit_stop_decision`.
+
+    ``None`` and a tool without a Stop channel get ``NONE``: a silent no-op, so a guard
+    that cannot tell the tool never traps an agent in a turn it cannot end.
+    """
+    if tool is None:
+        return HookStopDialect.NONE
+    return _STOP_DIALECTS.get(tool, HookStopDialect.NONE)
 
 
 def detect_tool_id(data: dict[str, Any]) -> AIToolID | None:

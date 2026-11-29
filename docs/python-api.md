@@ -1,6 +1,6 @@
 # Python API
 
-`crossby.api` is the supported interface for programs that use crossby as a library. Everything it exports is the contract; every other module is internal. Before 1.0, patch releases keep it compatible and a minor release may change it only with a migration note, so pin a minor series (for example `crossby>=0.46,<0.47`). Serialized results carry a `schema_version` of their own.
+`crossby.api` is the supported interface for programs that use crossby as a library. Everything it exports is the contract, and so are the exports of `crossby.ai_tools` and [`crossby.hooks`](hooks.md); every other module is internal. Before 1.0, patch releases keep it compatible and a minor release may change it only with a migration note, so pin a minor series (for example `crossby>=0.46,<0.47`). Serialized results carry a `schema_version` of their own.
 
 ```python
 from pathlib import Path
