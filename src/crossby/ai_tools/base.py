@@ -614,6 +614,11 @@ class AbstractAITool(ABC):
             event_handler=event_handler,
             cancel_event=cancel_event,
         )
+        hooks_warning = self._project_hooks_warning(
+            normalized, detected.text, self.capabilities().display_name
+        )
+        if hooks_warning is not None:
+            context.add_warning(hooks_warning)
 
         def finalize_stop(stop: _HeadlessStopError) -> HeadlessSessionResult:
             """Publish the terminal outcome before closing the adapter context."""
@@ -877,6 +882,9 @@ class AbstractAITool(ABC):
             mode=normalized.interaction_mode,
         )
         self._validate_headless_mode_version(normalized, detected)
+        hooks_warning = self._project_hooks_warning(
+            normalized, detected.text, self.capabilities().display_name
+        )
         return HeadlessSessionPreflight(
             tool=self.TOOL_ID,
             detected_version=detected.text,
@@ -886,6 +894,7 @@ class AbstractAITool(ABC):
             working_dir=normalized.working_dir,
             trusted_dirs=normalized.trusted_dirs,
             restrictions=self.headless_restrictions(normalized, detected.text),
+            warnings=(hooks_warning,) if hooks_warning is not None else (),
             checked=(
                 HeadlessPreflightCheck.SESSION_CAPABILITY,
                 HeadlessPreflightCheck.REQUEST_COMPATIBILITY,
@@ -1201,8 +1210,6 @@ class AbstractAITool(ABC):
                 tool_id=self.TOOL_ID,
                 capability=capability,
             )
-        if request.read_only and not request.allow_project_hooks:
-            self._refuse_project_hooks(request, detected.text, name, capability)
         if request.require_blocked:
             restrictions = self.headless_restrictions(request, detected.text)
             unmet = tuple(
@@ -1221,39 +1228,33 @@ class AbstractAITool(ABC):
                     restrictions=restrictions,
                 )
 
-    def _refuse_project_hooks(
-        self,
-        request: HeadlessSessionRequest,
-        version: str,
-        name: str,
-        capability: Any,
-    ) -> None:
-        """Refuse a read-only session whose folder has hooks the tool would run.
+    def _project_hooks_warning(
+        self, request: HeadlessSessionRequest, version: str, name: str
+    ) -> str | None:
+        """Say so when a read-only session's folder has hooks the tool would run.
 
-        Only tools whose read-only profile does not disable hooks are checked;
-        see ``ai_tools/hook_inspection.py`` for the sources read.
+        ``None`` when the request is not read-only, ``allow_project_hooks`` is set,
+        the tool's read-only profile disables hooks, or the folder has none. A caller
+        that wants a refusal instead requires the ``hooks`` channel blocked.
+        See ``ai_tools/hook_inspection.py`` for the sources read.
         """
-        from crossby.ai_tools.headless import HeadlessProjectHooksError
         from crossby.ai_tools.hook_inspection import project_hook_sources
 
+        if not request.read_only or request.allow_project_hooks:
+            return None
         hooks = next(
             item
             for item in self.headless_restrictions(request, version)
             if item.channel is RestrictionChannel.HOOKS
         )
         if hooks.enforced:
-            return
+            return None
         sources = project_hook_sources(self.TOOL_ID, request.working_dir)
         if sources.clear:
-            return
-        raise HeadlessProjectHooksError(
-            f"{name} would run this folder's own hooks ({sources.describe()}) during a "
-            "read-only session, and a hook can change files. Remove them, use a persona "
-            "folder, ask a tool whose read-only profile disables hooks (Claude Code, Codex "
-            "CLI), or allow the project's hooks explicitly.",
-            tool_id=self.TOOL_ID,
-            capability=capability,
-            sources=(*sources.found, *sources.unreadable),
+            return None
+        return (
+            f"{name} will run this folder's own hooks ({sources.describe()}) during this "
+            "read-only session, and a hook can change files."
         )
 
     def _validate_headless_launch_context(self, request: HeadlessSessionRequest) -> None:

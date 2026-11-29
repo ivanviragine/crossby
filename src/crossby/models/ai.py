@@ -793,9 +793,10 @@ class HeadlessSessionRequest(BaseModel):
     # runtime resolves them after its version probe and refuses to start the
     # session when any is not enforced; unknown counts as not enforced.
     require_blocked: frozenset[RestrictionChannel] = frozenset()
-    # A read-only session refuses to start in a folder whose own hooks the tool
-    # would run (see ai_tools/hook_inspection.py), because a hook can change
-    # files; set this to accept them anyway.
+    # A read-only session in a folder whose own hooks the tool would run (see
+    # ai_tools/hook_inspection.py) runs and warns, because a hook can change files;
+    # set this to skip the warning. To refuse instead, require the ``hooks``
+    # channel blocked.
     allow_project_hooks: bool = False
     # The oldest CLI build this session may run on, checked after the version
     # probe, when it depends on behavior verified later than the mode's floor
@@ -1383,6 +1384,9 @@ class HeadlessSessionPreflight(BaseModel):
     # Every channel's state for the profile this request would run with on
     # the detected build (see AbstractAITool.headless_restrictions).
     restrictions: tuple[Restriction, ...] = ()
+    # Things a caller should know that do not stop the session, such as hooks in
+    # the folder that a read-only session would still run.
+    warnings: tuple[str, ...] = ()
 
     @field_validator("detected_version")
     @classmethod

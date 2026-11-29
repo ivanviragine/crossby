@@ -148,8 +148,9 @@ class AskRequest(_Frozen):
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     require_blocked: frozenset[RestrictionChannel] = frozenset()
     response_schema: dict[str, Any] | None = None
-    # Run even though the folder has hooks the tool would run (a hook can
-    # change files); otherwise such an ask is refused with ProjectHooksError.
+    # An ask in a folder with hooks the tool would run (a hook can change files)
+    # runs and warns; set this to skip the warning. To refuse instead, require
+    # the ``hooks`` channel blocked.
     allow_project_hooks: bool = False
     readable_dirs: tuple[Path, ...] = ()
     # Let a tool with no search tool of its own (Antigravity CLI) run search and
@@ -327,6 +328,8 @@ class PreflightReport(_Frozen):
     checked: tuple[str, ...] = ()
     # Checks only a real run can make, such as authentication.
     deferred: tuple[str, ...] = ()
+    # Things to know that would not stop the ask, such as hooks in the folder.
+    warnings: tuple[str, ...] = ()
 
     def restriction(self, channel: RestrictionChannel) -> Restriction:
         return _find(self.restrictions, channel)
@@ -383,9 +386,9 @@ class RequirementNotMetError(AskUnsupportedError):
 class ProjectHooksError(AskUnsupportedError):
     """The folder has hooks the tool would run during the read-only session.
 
-    ``sources`` names them, relative to the folder. Remove them, ask in a
-    persona folder, use a tool whose read-only profile disables hooks, or set
-    ``allow_project_hooks``.
+    No longer raised: such an ask now runs and reports the hooks in its
+    ``warnings``. Kept so existing ``except`` clauses and imports keep working.
+    ``sources`` names the hooks, relative to the folder.
     """
 
     def __init__(self, message: str, *, sources: tuple[str, ...]) -> None:
@@ -930,4 +933,5 @@ def run_preflight(
         unmet=unmet,
         checked=tuple(check.value for check in report.checked),
         deferred=tuple(check.value for check in report.deferred),
+        warnings=report.warnings,
     )

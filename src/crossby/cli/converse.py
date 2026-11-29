@@ -61,8 +61,8 @@ def ask(
         False,
         "--allow-project-hooks",
         help=(
-            "Run even if the folder has hooks the tool would run, which can change files "
-            "(refused by default on tools whose read-only profile keeps hooks)."
+            "Do not warn when the folder has hooks the tool would run, which can change files "
+            "(the session runs and warns by default on tools whose read-only profile keeps hooks)."
         ),
     ),
     as_json: bool = typer.Option(False, "--json", help="Print a JSON result object."),
@@ -232,8 +232,8 @@ def converse(
         False,
         "--allow-project-hooks",
         help=(
-            "Let a read-only responder or summarizer run the folder's own hooks, which can "
-            "change files (refused by default on tools whose read-only profile keeps hooks)."
+            "Do not warn when a read-only responder or summarizer's folder has hooks the tool "
+            "would run, which can change files (it runs and warns by default)."
         ),
     ),
     path: Path = typer.Option(Path("."), "--path", help="Project root directory (the asker's)."),

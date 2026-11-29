@@ -577,9 +577,12 @@ directories they leave empty; never fall back to recursive deletion.
 #### Project hooks
 
 `ai_tools/hook_inspection.py` lists the project hook sources a tool would
-load. `AbstractAITool._refuse_project_hooks` runs after the version probe for
+load. `AbstractAITool._project_hooks_warning` runs after the version probe for
 every read-only request whose resolved `hooks` restriction is not enforced, and
-raises `HeadlessProjectHooksError` unless `allow_project_hooks` is set. Add a
+the session runs with that warning in its result's (or preflight's) `warnings`
+unless `allow_project_hooks` is set. A caller that wants a refusal requires the
+`hooks` channel blocked. `HeadlessProjectHooksError` is kept for compatibility
+but no longer raised. Add a
 source only with a sentinel probe recorded in
 `docs/unattended-headless-verification.md#project-hooks`; an unparseable file
 is reported, never treated as clear, and user-level files are not inspected.

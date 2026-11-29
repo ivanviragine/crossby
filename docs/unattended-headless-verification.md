@@ -641,15 +641,18 @@ ran a read-only turn that read a file:
 | Antigravity CLI | `.agents/hooks.json` | yes: `PreToolUse`, with the working directory set to `.agents/` |
 | GitHub Copilot CLI | `.github/hooks/hooks.json` | no sentinel in this run; not proven absent |
 
-So a read-only session on Cursor, Copilot, OpenCode or Antigravity CLI refuses
-to start in a folder with its own hooks (`HeadlessProjectHooksError`, raised
-after the version probe and before any spawn), naming the sources it found:
-`.cursor/hooks.json`, `.github/hooks/*.json`, `.agents/hooks.json`, and
-OpenCode's `.opencode/plugin(s)/` and the `plugin` key of `opencode.json`
-(plugins load code). A source that cannot be parsed, such as an
-`opencode.jsonc` with comments, counts as found. `allow_project_hooks` runs the
-session anyway: `crossby ask cursor … --allow-project-hooks` in the probe
-project answered, and its `preToolUse` hook wrote the sentinel. User-level
+So a read-only session on Cursor, Copilot, OpenCode or Antigravity CLI that
+starts in a folder with its own hooks runs, and reports them in its `warnings`
+(after the version probe and before any spawn, also in preflight), naming the
+sources it found: `.cursor/hooks.json`, `.github/hooks/*.json`,
+`.agents/hooks.json`, and OpenCode's `.opencode/plugin(s)/` and the `plugin` key
+of `opencode.json` (plugins load code). A source that cannot be parsed, such as
+an `opencode.jsonc` with comments, counts as found. This used to refuse to
+start (`HeadlessProjectHooksError`); a caller that wants the refusal now requires
+the channel: `require_blocked={hooks}` fails on those four tools, and passes on
+Claude Code and Codex CLI. `allow_project_hooks` only silences the warning: the
+hooks still run, as `crossby ask cursor … --allow-project-hooks` showed in the
+probe project, where the `preToolUse` hook wrote the sentinel. User-level
 hooks (for example `~/.cursor/hooks.json`) are not inspected and still run;
 only `require_blocked={hooks}` (Claude Code, Codex CLI) excludes them.
 
