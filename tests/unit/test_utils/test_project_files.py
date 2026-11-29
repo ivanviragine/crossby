@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -49,6 +50,35 @@ def test_a_tracked_file_deleted_from_disk_is_not_listed(repo: Path) -> None:
     files, total = project_files(repo)
     assert "gone.py" not in files
     assert total == 5
+
+
+def test_a_tracked_file_replaced_by_a_directory_lists_the_files_inside_not_the_directory(
+    repo: Path,
+) -> None:
+    _write(repo, "config")
+    _git(repo, "add", "config")
+    (repo / "config").unlink()
+    _write(repo, "config/settings.toml")
+    files, total = project_files(repo)
+    assert files == [
+        ".gitignore",
+        "gone.py",
+        "new.txt",
+        "z.py",
+        "config/settings.toml",
+        "src/b.py",
+        "src/deep/c.py",
+    ]
+    assert total == 7
+    # The directory does not take a slot of a limited list.
+    assert project_files(repo, limit=4)[0] == [".gitignore", "gone.py", "new.txt", "z.py"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs symlinks")
+def test_a_tracked_symlink_is_listed(repo: Path) -> None:
+    (repo / "link.py").symlink_to("z.py")
+    _git(repo, "add", "link.py")
+    assert "link.py" in project_files(repo)[0]
 
 
 def test_paths_are_shallowest_first_then_alphabetical(repo: Path) -> None:

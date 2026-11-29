@@ -26,9 +26,9 @@ def project_files(root: Path, limit: int = 300) -> tuple[list[str], int]:
     Paths are relative to ``root``, POSIX strings, shallowest first and then alphabetical.
     In a Git checkout, or in a folder inside one such as a monorepo package, the list is what
     Git knows under ``root``: tracked files and untracked files that are not ignored, leaving
-    out tracked files that were deleted from disk. Elsewhere, or when Git fails, it is a walk
-    that skips hidden files and folders and common dependency and build folders
-    (``node_modules``, ``__pycache__``, ``venv``, ``dist``, ``build``, ``target``).
+    out tracked paths that are gone from disk or are now directories. Elsewhere, or when Git
+    fails, it is a walk that skips hidden files and folders and common dependency and build
+    folders (``node_modules``, ``__pycache__``, ``venv``, ``dist``, ``build``, ``target``).
     """
     found = _git_files(root)
     if found is None:
@@ -52,8 +52,13 @@ def _git_files(root: Path) -> list[str] | None:
     if done.returncode != 0:
         return None
     names = (name.decode("utf-8", "replace") for name in done.stdout.split(b"\0") if name)
-    # A file deleted from disk but still in the index is not there to open.
-    return [name for name in names if os.path.lexists(root / name)]
+    # An indexed path that is gone, or is now a directory, is not a file to open; a symlink is
+    # kept, as Git tracks it as one.
+    return [name for name in names if _is_a_file(root / name)]
+
+
+def _is_a_file(path: Path) -> bool:
+    return path.is_symlink() or path.is_file()
 
 
 def _walked_files(root: Path, cap: int) -> list[str]:
