@@ -183,6 +183,28 @@ class TestMenuDispatch:
         assert kwargs["model"] is None
         assert kwargs["path"] == Path(".")
 
+    def test_launch_supplies_every_parameter(self) -> None:
+        """No parameter may fall back to its Typer default.
+
+        ``launch`` is a Typer command that the menu calls as a plain function, so an
+        option it omits arrives as an ``OptionInfo`` sentinel, which is truthy. ``--force``
+        was added without being passed here, and ``if force and scene is None`` then
+        rejected every launch from the menu. Mocking ``launch`` hides that, so compare the
+        call against the real signature instead.
+        """
+        import inspect
+
+        from crossby.cli.launch import launch as real_launch
+
+        self._run(0)
+        kwargs = self.mocks["launch"].call_args.kwargs
+        assert not self.mocks["launch"].call_args.args, "menu dispatches by keyword only"
+        assert set(kwargs) == set(inspect.signature(real_launch).parameters)
+        assert not any(isinstance(value, ParameterInfo) for value in kwargs.values()), (
+            "a Typer sentinel leaked into the menu's dispatch"
+        )
+        assert kwargs["force"] is False
+
     def test_sync(self) -> None:
         self._run(1)
         self.mocks["sync"].assert_called_once()
