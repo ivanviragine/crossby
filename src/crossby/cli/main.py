@@ -135,6 +135,7 @@ def _interactive_main_menu(ctx: typer.Context) -> None:
             scene=None,
             isolate=None,
             keep_worktree=False,
+            force=False,
             resume=None,
             trusted_dirs=None,
             network=False,
