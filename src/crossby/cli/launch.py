@@ -77,6 +77,14 @@ def launch(
         bool,
         typer.Option("--keep-worktree", help="Retain the owned isolated checkout after launch."),
     ] = False,
+    force: bool = typer.Option(
+        False,
+        "--force",
+        help=(
+            "With --scene: apply the scene even if its managed files drifted, "
+            "as `scene use --force` does."
+        ),
+    ),
     resume: str | None = typer.Option(None, "--resume", help="Resume a previous session by ID."),
     trusted_dirs: list[str] | None = typer.Option(
         None, "--trusted-dir", help="Pre-authorize a directory (repeatable)."
@@ -144,6 +152,10 @@ def launch(
     if resume is not None and (plan or plan_output_dir is not None):
         console.error("--resume cannot be combined with --plan or --plan-output-dir.")
         raise typer.Exit(1)
+
+    if force and scene is None:
+        console.error("--force needs --scene.")
+        raise typer.Exit(2)
 
     plan_output_was_absolute = plan_output_dir is not None and plan_output_dir.is_absolute()
     transcript_was_absolute = transcript is not None and transcript.is_absolute()
@@ -486,6 +498,7 @@ def launch(
                     scene_root=isolated_scene_root or compute_scene_root(work_dir),
                     config=config,
                     isolated=isolated,
+                    force=force,
                 )
 
             # Deliver prompt if tool doesn't support initial messages
@@ -554,6 +567,7 @@ def launch(
                     tool_id=AIToolID(resolved_tool),
                     installed=AbstractAITool.detect_installed(),
                     display_name=caps.display_name,
+                    force=force,
                 )
                 exit_code = _dispatch(None)
             except PlanModeLaunchError as exc:
@@ -608,6 +622,7 @@ def _prepare_scene_launch(
     scene_root: Path,
     config: CrossbyConfig,
     isolated: bool = False,
+    force: bool = False,
 ) -> SceneLaunchContext | None:
     """Resolve *scene_cfg* for one launch and pick how it applies to the tool.
 
@@ -711,6 +726,7 @@ def _prepare_scene_launch(
                     tool_id=tool_id,
                     installed=installed,
                     display_name=caps.display_name,
+                    force=force,
                 )
         else:
             _warn_unsupported_scene_concerns(scene_cfg, adapter, caps, scene_name)
@@ -748,6 +764,7 @@ def _prepare_scene_launch(
         tool_id=tool_id,
         installed=installed,
         display_name=caps.display_name,
+        force=force,
     )
     # A concern the scene declares that this tool can scope neither at launch nor
     # persistently (its cell is UNSUPPORTED) produces no result at all, so it
@@ -782,8 +799,13 @@ def _activate_persistent_scene(
     tool_id: AIToolID,
     installed: list[AIToolID],
     display_name: str,
+    force: bool = False,
 ) -> SceneActivationOutcome:
-    """Run and render the shared persistent lifecycle for a launch fallback."""
+    """Run and render the shared persistent lifecycle for a launch fallback.
+
+    ``force`` applies the scene despite drift in the outgoing scene's managed
+    files, as ``crossby scene use --force`` does; an isolated launch always forces.
+    """
     from crossby.services.scene_activation import SceneActivationError, activate_scene
 
     try:
@@ -794,7 +816,7 @@ def _activate_persistent_scene(
             project_root=context.project_root,
             requested_tools=[tool_id],
             installed_candidates=installed,
-            force=context.isolated,
+            force=context.isolated or force,
             concerns=context.resolved.configured_concerns if context.isolated else None,
         )
     except SceneActivationError as exc:

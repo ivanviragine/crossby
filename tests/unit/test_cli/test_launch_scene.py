@@ -997,6 +997,60 @@ class TestPersistentFallbackLifecycle:
         assert "drift" in refused.output.lower()
         assert spawned == []
 
+    def test_force_applies_the_scene_despite_drift_and_starts_the_child(
+        self, tmp_path: Path
+    ) -> None:
+        _write_lifecycle_project(tmp_path)
+        spawned: list[list[str]] = []
+
+        with (
+            patch(
+                "crossby.ai_tools.base.AbstractAITool.detect_installed",
+                return_value=[AIToolID.CURSOR],
+            ),
+            patch("crossby.services.ai_resolution.confirm_ai_selection", side_effect=_passthrough),
+            patch("crossby.ui.prompts.is_tty", return_value=False),
+            patch(
+                "crossby.utils.process.run_with_transcript",
+                side_effect=lambda cmd, *_a, **_kw: spawned.append(cmd) or 0,
+            ),
+        ):
+            first = runner.invoke(
+                app,
+                ["scene", "use", "review", "--tool", "cursor", "--path", str(tmp_path)],
+            )
+            assert first.exit_code == 0, first.output
+            (tmp_path / ".cursor" / "skills" / "manual-change").mkdir()
+            forced = runner.invoke(
+                app,
+                ["launch", str(tmp_path), "--tool", "cursor", "--scene", "review", "--force"],
+            )
+
+        assert forced.exit_code == 0, forced.output
+        assert len(spawned) == 1
+
+    def test_force_without_a_scene_is_a_usage_error_and_starts_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        _write_lifecycle_project(tmp_path)
+        spawned: list[list[str]] = []
+
+        with (
+            patch(
+                "crossby.ai_tools.base.AbstractAITool.detect_installed",
+                return_value=[AIToolID.CURSOR],
+            ),
+            patch(
+                "crossby.utils.process.run_with_transcript",
+                side_effect=lambda cmd, *_a, **_kw: spawned.append(cmd) or 0,
+            ),
+        ):
+            result = runner.invoke(app, ["launch", str(tmp_path), "--tool", "cursor", "--force"])
+
+        assert result.exit_code == 2, result.output
+        assert "--force needs --scene" in result.output
+        assert spawned == []
+
     @pytest.mark.parametrize(
         "ledger_body",
         [
