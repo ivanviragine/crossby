@@ -22,6 +22,15 @@ crossby lists the installed, updatable tools, runs each tool's own updater seque
 
 **v1 limitations.** Each tool declares one **static** update command; there is no detection of the install method (npm / brew / standalone). A tool that updates a *different* installation than the one on `PATH` can report success without changing the active version (surfaced as a "version did not change" warning). GUI tools (the Antigravity IDE, VS Code) self-update through their IDE and are never offered. This updates the *managed AI tools*, not the crossby CLI itself.
 
+## Other commands
+
+```bash
+crossby stats /path/to/transcript.txt                        # parse a transcript for token usage
+crossby convert "Bash(myapp:*)" --from claude --to cursor    # translate one allowlist pattern
+```
+
+A command with missing arguments drops into a "Proceed / Change X" review, so you can accept the resolved defaults with one keystroke or change any single value before it runs.
+
 ## Optional: `.crossby.yml`
 
 crossby is stateless by default — `crossby sync` reads directly from each tool's standard paths and needs no config file. Add a `.crossby.yml` only when you want saved profiles, per-tier model defaults, scenes, or command defaults. Run `crossby init` to scaffold it interactively, or hand-author it:
