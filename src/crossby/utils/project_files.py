@@ -1,0 +1,68 @@
+"""A project's file list, for tools that cannot search for files themselves.
+
+Antigravity CLI has no search or list tool in a read-only headless session, so it can only
+open paths it already knows. A caller that would rather give it the list than allow search
+commands puts this in the prompt; ``ask`` sends a prompt exactly as written.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+__all__ = ["project_files"]
+
+_GIT_TIMEOUT_SECONDS = 20.0
+_SKIPPED_DIRS = frozenset({"node_modules", "__pycache__", "venv", "dist", "build", "target"})
+# The walk stops after this many files per wanted path: enough to sort a large project's
+# shallow files first, not enough to read a huge tree to the end.
+_WALK_FACTOR = 50
+
+
+def project_files(root: Path, limit: int = 300) -> tuple[list[str], int]:
+    """Up to ``limit`` paths under ``root``, and how many there are in all.
+
+    Paths are relative to ``root``, POSIX strings, shallowest first and then alphabetical.
+    In a Git checkout the list is what Git knows: tracked files and untracked files that are
+    not ignored, leaving out tracked files that were deleted from disk. Elsewhere, or when Git
+    fails, it is a walk that skips hidden files and folders and common dependency and build
+    folders (``node_modules``, ``__pycache__``, ``venv``, ``dist``, ``build``, ``target``).
+    """
+    found = _git_files(root) if (root / ".git").exists() else None
+    if found is None:
+        found = _walked_files(root, _WALK_FACTOR * max(limit, 1))
+    ordered = sorted(set(found), key=lambda path: (path.count("/"), path))
+    return ordered[: max(limit, 0)], len(ordered)
+
+
+def _git_files(root: Path) -> list[str] | None:
+    """Git's file list, or ``None`` when Git cannot give one."""
+    command = ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others"]
+    try:
+        done = subprocess.run(
+            [*command, "--exclude-standard"],
+            capture_output=True,
+            timeout=_GIT_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    names = (name.decode("utf-8", "replace") for name in done.stdout.split(b"\0") if name)
+    # A file deleted from disk but still in the index is not there to open.
+    return [name for name in names if os.path.lexists(root / name)]
+
+
+def _walked_files(root: Path, cap: int) -> list[str]:
+    found: list[str] = []
+    for directory, subdirs, names in os.walk(root):
+        subdirs[:] = [d for d in subdirs if not d.startswith(".") and d not in _SKIPPED_DIRS]
+        for name in names:
+            if name.startswith("."):
+                continue
+            found.append(os.path.relpath(os.path.join(directory, name), root).replace(os.sep, "/"))
+            if len(found) > cap:
+                return found
+    return found
