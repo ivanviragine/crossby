@@ -828,3 +828,53 @@ def test_a_build_below_the_floor_is_still_unsupported(
     )
     with pytest.raises(AskUnsupportedError, match=r"0\.1\.0"):
         ask(_ask_codex(folder))
+
+
+# ---------------------------------------------------------------------------
+# An older CLI build: refused with the way out, or run with a warning
+# ---------------------------------------------------------------------------
+
+BELOW_READ_ONLY_FLOOR = "0.160.0"
+
+
+def test_an_older_build_is_refused_with_the_way_out_unless_allowed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    records = _folder(tmp_path, "records")
+    folder = _folder(tmp_path)
+    _codex_cli(monkeypatch, records, version=BELOW_READ_ONLY_FLOOR)
+    with pytest.raises(AskUnsupportedError) as raised:
+        ask(_ask_codex(folder))
+    assert "crossby tools update --tool codex" in str(raised.value)
+    assert "allow_unverified_build" in str(raised.value)
+    assert not any(records.iterdir())
+    result = ask(_ask_codex(folder, allow_unverified_build=True))
+    assert result.succeeded
+    assert any("read-only sessions" in w and BELOW_READ_ONLY_FLOOR in w for w in result.warnings)
+
+
+def test_preflight_reports_the_older_build_without_starting_the_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    records = _folder(tmp_path, "records")
+    folder = _folder(tmp_path)
+    _codex_cli(monkeypatch, records, version=BELOW_READ_ONLY_FLOOR)
+    report = preflight(_ask_codex(folder, allow_unverified_build=True))
+    assert any("running it unverified" in w for w in report.warnings)
+    assert not any(records.iterdir())
+
+
+def test_allowing_an_older_build_does_not_waive_a_required_channel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    records = _folder(tmp_path, "records")
+    folder = _folder(tmp_path)
+    _codex_cli(monkeypatch, records, version=BELOW_READ_ONLY_FLOOR)
+    request = _ask_codex(
+        folder,
+        allow_unverified_build=True,
+        require_blocked=frozenset({RestrictionChannel.FILE_EDITS}),
+    )
+    with pytest.raises(RequirementNotMetError):
+        ask(request)
+    assert not any(records.iterdir())

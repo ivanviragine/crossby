@@ -326,8 +326,8 @@ class CopilotAdapter(AbstractAITool):
 
     def _validate_headless_mode_version(
         self, request: HeadlessSessionRequest, detected: Any
-    ) -> None:
-        super()._validate_headless_mode_version(request, detected)
+    ) -> tuple[str, ...]:
+        warnings = super()._validate_headless_mode_version(request, detected)
         if request.interaction_mode is HeadlessInteractionMode.BROKERED:
             from crossby.ai_tools.copilot_sdk import NATIVE_VERSION, SDK_REMEDIATION
             from crossby.ai_tools.headless import HeadlessUnsupportedError
@@ -338,6 +338,7 @@ class CopilotAdapter(AbstractAITool):
                     tool_id=self.TOOL_ID,
                     capability=self.capabilities().headless,
                 )
+        return warnings
 
     def _detect_headless_version(
         self,
@@ -345,10 +346,14 @@ class CopilotAdapter(AbstractAITool):
         timeout_seconds: float,
         deadline: float | None = None,
         mode: HeadlessInteractionMode = HeadlessInteractionMode.UNATTENDED,
+        allow_below_floor: bool = False,
     ) -> Any:
         if mode is not HeadlessInteractionMode.BROKERED:
             return super()._detect_headless_version(
-                timeout_seconds=timeout_seconds, deadline=deadline, mode=mode
+                timeout_seconds=timeout_seconds,
+                deadline=deadline,
+                mode=mode,
+                allow_below_floor=allow_below_floor,
             )
         from crossby.ai_tools.copilot_sdk import SDK_REMEDIATION, command
         from crossby.ai_tools.headless import HeadlessPreflightError

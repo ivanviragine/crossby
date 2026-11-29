@@ -601,8 +601,9 @@ class AbstractAITool(ABC):
             deadline=deadline,
             cancel_event=cancel_event,
             mode=normalized.interaction_mode,
+            allow_below_floor=normalized.allow_unverified_build,
         )
-        self._validate_headless_mode_version(normalized, detected)
+        version_warnings = self._validate_headless_mode_version(normalized, detected)
         context = HeadlessRuntimeContext(
             tool_id=self.TOOL_ID,
             version=detected.text,
@@ -614,6 +615,8 @@ class AbstractAITool(ABC):
             event_handler=event_handler,
             cancel_event=cancel_event,
         )
+        for version_warning in version_warnings:
+            context.add_warning(version_warning)
         hooks_warning = self._project_hooks_warning(
             normalized, detected.text, self.capabilities().display_name
         )
@@ -880,8 +883,9 @@ class AbstractAITool(ABC):
             deadline=deadline,
             cancel_event=cancel_event,
             mode=normalized.interaction_mode,
+            allow_below_floor=normalized.allow_unverified_build,
         )
-        self._validate_headless_mode_version(normalized, detected)
+        version_warnings = self._validate_headless_mode_version(normalized, detected)
         hooks_warning = self._project_hooks_warning(
             normalized, detected.text, self.capabilities().display_name
         )
@@ -894,7 +898,7 @@ class AbstractAITool(ABC):
             working_dir=normalized.working_dir,
             trusted_dirs=normalized.trusted_dirs,
             restrictions=self.headless_restrictions(normalized, detected.text),
-            warnings=(hooks_warning,) if hooks_warning is not None else (),
+            warnings=(*version_warnings, *((hooks_warning,) if hooks_warning is not None else ())),
             checked=(
                 HeadlessPreflightCheck.SESSION_CAPABILITY,
                 HeadlessPreflightCheck.REQUEST_COMPATIBILITY,
@@ -962,6 +966,15 @@ class AbstractAITool(ABC):
         elif interaction_handler is not None:
             raise HeadlessRequestError(
                 "An unattended headless session cannot accept an interaction handler.",
+                tool_id=self.TOOL_ID,
+                capability=capability,
+            )
+        if request.allow_unverified_build and (
+            request.interaction_mode is HeadlessInteractionMode.BROKERED
+        ):
+            raise HeadlessRequestError(
+                "allow_unverified_build applies to unattended sessions only: a brokered "
+                "session runs on its exact verified runtime.",
                 tool_id=self.TOOL_ID,
                 capability=capability,
             )
@@ -1136,8 +1149,12 @@ class AbstractAITool(ABC):
 
     def _validate_headless_mode_version(
         self, request: HeadlessSessionRequest, detected: BinaryVersion
-    ) -> None:
-        """Apply the selected mode's verified floor after the shared CLI probe."""
+    ) -> tuple[str, ...]:
+        """Apply the selected mode's verified floors after the shared CLI probe.
+
+        A build older than a floor is refused, unless ``allow_unverified_build`` is set:
+        then it runs, and this returns one warning per floor missed (empty otherwise).
+        """
         from crossby.ai_tools.headless import (
             HeadlessAdapterContractError,
             HeadlessRequirementError,
@@ -1155,26 +1172,43 @@ class AbstractAITool(ABC):
                 capability=capability,
             )
 
-        if detected.normalized < floor:
+        name = self.capabilities().display_name
+        warnings: list[str] = []
+
+        def too_old(what: str, verified: str, refusal: str) -> None:
+            """The build is older than ``verified`` for ``what``: refuse, or warn if allowed."""
+            if request.allow_unverified_build:
+                warnings.append(
+                    f"{name} {detected.text} is older than the build crossby verified for "
+                    f"{what} ({verified}); running it unverified."
+                )
+                return
             raise HeadlessUnsupportedError(
-                f"{self.capabilities().display_name} requires {profile.version_requirement} "
-                f"The oldest verified release is {profile.verified_version}.",
+                f"{refusal} To update it, run `crossby tools update --tool "
+                f"{self.TOOL_ID.value}`; to run it unverified, pass allow_unverified_build.",
                 tool_id=self.TOOL_ID,
                 capability=capability,
             )
-        name = self.capabilities().display_name
+
         unattended = request.interaction_mode is HeadlessInteractionMode.UNATTENDED
+        if detected.normalized < floor:
+            too_old(
+                f"{request.interaction_mode.value} sessions",
+                profile.verified_version,
+                f"{name} requires {profile.version_requirement} "
+                f"The oldest verified release is {profile.verified_version}.",
+            )
         if request.resume_id is not None and not self.headless_resume_supported(
             detected.text, request.interaction_mode
         ):
             verified = (unattended and self.HEADLESS_RESUME_VERIFIED_VERSION) or (
                 profile.verified_version
             )
-            raise HeadlessUnsupportedError(
+            too_old(
+                "resuming a session",
+                verified,
                 f"Resuming an unattended {name} session was verified on {verified}; "
                 f"the installed build is {detected.text}. Upgrade {name} to resume sessions.",
-                tool_id=self.TOOL_ID,
-                capability=capability,
             )
         if request.read_only and not self.headless_read_only_supported(
             detected.text, request.interaction_mode
@@ -1182,11 +1216,11 @@ class AbstractAITool(ABC):
             verified = (unattended and self.HEADLESS_READ_ONLY_VERIFIED_VERSION) or (
                 profile.verified_version
             )
-            raise HeadlessUnsupportedError(
+            too_old(
+                "read-only sessions",
+                verified,
                 f"Read-only {name} sessions were verified on {verified}; the installed "
                 f"build is {detected.text}. Upgrade {name} to run it read-only.",
-                tool_id=self.TOOL_ID,
-                capability=capability,
             )
         layout = self.OWNED_WORKSPACE_LAYOUT
         if (
@@ -1194,21 +1228,21 @@ class AbstractAITool(ABC):
             and layout is not None
             and not _build_at_least(detected.text, layout.mcp_verified_version)
         ):
-            raise HeadlessUnsupportedError(
+            too_old(
+                "MCP servers for one session",
+                str(layout.mcp_verified_version),
                 f"MCP servers for one {name} session were verified on "
                 f"{layout.mcp_verified_version}; the installed build is {detected.text}. "
                 f"Upgrade {name} to use them.",
-                tool_id=self.TOOL_ID,
-                capability=capability,
             )
         if request.minimum_version is not None and not _build_at_least(
             detected.text, request.minimum_version
         ):
-            raise HeadlessUnsupportedError(
+            too_old(
+                "this session",
+                request.minimum_version,
                 f"This session needs {name} {request.minimum_version} or newer; the installed "
                 f"build is {detected.text}. Upgrade {name} to run it.",
-                tool_id=self.TOOL_ID,
-                capability=capability,
             )
         if request.require_blocked:
             restrictions = self.headless_restrictions(request, detected.text)
@@ -1227,6 +1261,7 @@ class AbstractAITool(ABC):
                     unmet=unmet,
                     restrictions=restrictions,
                 )
+        return tuple(warnings)
 
     def _project_hooks_warning(
         self, request: HeadlessSessionRequest, version: str, name: str
@@ -1273,6 +1308,7 @@ class AbstractAITool(ABC):
         deadline: float,
         cancel_event: threading.Event | None,
         mode: HeadlessInteractionMode = HeadlessInteractionMode.UNATTENDED,
+        allow_below_floor: bool = False,
     ) -> BinaryVersion:
         """Probe within the existing absolute deadline and cancellation budget."""
         from crossby.ai_tools.headless import HeadlessPreflightError
@@ -1285,6 +1321,7 @@ class AbstractAITool(ABC):
                     timeout_seconds=max(0.0, deadline - monotonic()),
                     deadline=deadline,
                     mode=mode,
+                    allow_below_floor=allow_below_floor,
                 )
             except BaseException as exc:
                 value = exc
@@ -1320,8 +1357,14 @@ class AbstractAITool(ABC):
         timeout_seconds: float,
         deadline: float | None = None,
         mode: HeadlessInteractionMode = HeadlessInteractionMode.UNATTENDED,
+        allow_below_floor: bool = False,
     ) -> BinaryVersion:
-        """Probe the CLI version against the managed capability declaration."""
+        """Probe the CLI version against the managed capability declaration.
+
+        A version older than the mode's floor is refused, unless ``allow_below_floor``:
+        it is then returned, and the caller warns. A version that could not be read is
+        always refused.
+        """
         from crossby.ai_tools.headless import (
             HeadlessAdapterContractError,
             HeadlessPreflightError,
@@ -1369,12 +1412,21 @@ class AbstractAITool(ABC):
                 tool_id=self.TOOL_ID,
                 capability=capability,
             )
+        if detected is not None and allow_below_floor:
+            # Older than the floor is allowed: the caller warns. Unreadable never is.
+            return detected
         if detected is None or detected.normalized < floor:
+            hint = (
+                ""
+                if detected is None
+                else f" To update it, run `crossby tools update --tool {self.TOOL_ID.value}`; "
+                "to run it unverified, pass allow_unverified_build."
+            )
             raise HeadlessUnsupportedError(
                 f"{caps.display_name} cannot provide {mode.value} headless sessions for "
                 f"installed version {detected.text if detected is not None else 'unknown'}. "
                 f"{profile.version_requirement} The oldest verified release is "
-                f"{profile.verified_version}.",
+                f"{profile.verified_version}.{hint}",
                 tool_id=self.TOOL_ID,
                 capability=capability,
             )

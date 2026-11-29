@@ -152,6 +152,10 @@ class AskRequest(_Frozen):
     # runs and warns; set this to skip the warning. To refuse instead, require
     # the ``hooks`` channel blocked.
     allow_project_hooks: bool = False
+    # Run on a CLI build older than the one crossby verified, with a warning naming
+    # each floor missed, instead of refusing. Channels are still reported only for
+    # builds at or above the read-only floor, so ``require_blocked`` still refuses.
+    allow_unverified_build: bool = False
     readable_dirs: tuple[Path, ...] = ()
     # Let a tool with no search tool of its own (Antigravity CLI) run search and
     # read commands. Its shell channels are then reported as not enforced: an
@@ -594,6 +598,7 @@ def session_request(
             mcp_servers=mcp_servers,
             require_blocked=request.require_blocked,
             allow_project_hooks=request.allow_project_hooks,
+            allow_unverified_build=request.allow_unverified_build,
             minimum_version=minimum_version,
             environment=dict(environment),
             timeout_seconds=timeout_seconds,

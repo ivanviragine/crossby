@@ -798,6 +798,13 @@ class HeadlessSessionRequest(BaseModel):
     # set this to skip the warning. To refuse instead, require the ``hooks``
     # channel blocked.
     allow_project_hooks: bool = False
+    # Run an unattended session on a CLI build older than the one crossby verified
+    # (the mode, resume, read-only, MCP and persona-folder floors), with a warning
+    # naming each floor missed, instead of refusing. Channels are still reported only
+    # for builds at or above the read-only floor, so a ``require_blocked`` channel
+    # still refuses on an older build. Brokered sessions keep their exact pins and
+    # reject this. An unreadable version is still refused.
+    allow_unverified_build: bool = False
     # The oldest CLI build this session may run on, checked after the version
     # probe, when it depends on behavior verified later than the mode's floor
     # (such as a persona folder's native file layout).
