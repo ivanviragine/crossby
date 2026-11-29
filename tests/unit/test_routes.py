@@ -1,0 +1,461 @@
+"""``route``: which companies a session's prompt reaches, read from each tool's own settings.
+
+Every test names ``home``, ``project`` and ``env`` itself, so nothing reads the real machine.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import crossby.api as api
+from crossby.models.ai import AIToolID
+from crossby.routes import Route, RouteError, company_name, family_of, route
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Path:
+    path = tmp_path / "home"
+    path.mkdir()
+    return path
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    path = tmp_path / "project"
+    path.mkdir()
+    return path
+
+
+def _claude_settings(folder: Path, env: dict[str, str], name: str = "settings.json") -> None:
+    (folder / ".claude").mkdir(parents=True, exist_ok=True)
+    (folder / ".claude" / name).write_text(json.dumps({"env": env}), encoding="utf-8")
+
+
+def _go(tool: AIToolID, model: str | None, project: Path, home: Path, **env: str) -> Route:
+    return route(tool, model, project=project, env=env, home=home)
+
+
+# -- family_of ------------------------------------------------------------------------
+
+FAMILIES = [
+    ("claude-opus-5-5", "anthropic"),
+    ("opus", "anthropic"),
+    ("sonnet-5", "anthropic"),
+    ("haiku", "anthropic"),
+    ("fable-5", "anthropic"),
+    ("mythos", "anthropic"),
+    ("gpt-6-sol", "openai"),
+    ("codex-mini", "openai"),
+    ("o3", "openai"),
+    ("chatgpt-5", "openai"),
+    ("gemini-4-argon", "google"),
+    ("gemma-3", "google"),
+    ("grok-5", "xai"),
+    ("deepseek-v4", "deepseek"),
+    ("mistral-large", "mistral"),
+    ("codestral", "mistral"),
+    ("devstral", "mistral"),
+    ("llama-4", "meta"),
+    ("qwen-3", "alibaba"),
+    ("kimi-k3", "moonshot"),
+    ("moonshot-v2", "moonshot"),
+    ("glm-5", "zhipu"),
+    ("composer-1", "cursor"),
+]
+
+
+@pytest.mark.parametrize(("model", "family"), FAMILIES)
+def test_family_of_names_the_company_behind_a_model(model: str, family: str) -> None:
+    assert family_of(model) == family
+
+
+def test_family_of_ignores_case_and_the_provider_prefix() -> None:
+    assert family_of("OpenRouter/Qwen-3") == "alibaba"
+    assert family_of("google-vertex-anthropic/claude-opus-5-5") == "anthropic"
+
+
+def test_family_of_anchors_the_patterns_that_say_so() -> None:
+    # `opus`, `o<digit>` and `composer` name a family only at the start of the name.
+    assert family_of("magnum-opus") is None
+    assert family_of("pro1") is None
+    assert family_of("my-composer") is None
+
+
+@pytest.mark.parametrize("model", [None, "", "some-unknown-model"])
+def test_family_of_is_none_for_an_empty_or_unknown_name(model: str | None) -> None:
+    assert family_of(model) is None
+
+
+def test_company_names() -> None:
+    assert [
+        company_name(c)
+        for c in (
+            "anthropic",
+            "openai",
+            "google",
+            "xai",
+            "github",
+            "cursor",
+            "opencode",
+            "amazon",
+            "microsoft",
+            "openrouter",
+        )
+    ] == [
+        "Anthropic",
+        "OpenAI",
+        "Google",
+        "xAI",
+        "GitHub",
+        "Cursor",
+        "OpenCode",
+        "Amazon",
+        "Microsoft",
+        "OpenRouter",
+    ]
+    assert company_name("deepseek") == "Deepseek"
+
+
+# -- Claude Code ----------------------------------------------------------------------
+
+
+def test_claude_with_no_settings_reaches_anthropic(project: Path, home: Path) -> None:
+    result = _go(AIToolID.CLAUDE, None, project, home)
+    assert result == Route("anthropic", ("anthropic",), "Claude Code settings and environment")
+
+
+def test_claude_on_bedrock_passes_through_amazon(project: Path, home: Path) -> None:
+    _claude_settings(project, {"CLAUDE_CODE_USE_BEDROCK": "1"})
+    assert _go(AIToolID.CLAUDE, "opus", project, home).companies == ("amazon", "anthropic")
+
+
+@pytest.mark.parametrize(
+    ("variable", "company"),
+    [
+        ("CLAUDE_CODE_USE_BEDROCK", "amazon"),
+        ("CLAUDE_CODE_USE_VERTEX", "google"),
+        ("CLAUDE_CODE_USE_FOUNDRY", "microsoft"),
+    ],
+)
+def test_claude_on_each_cloud_names_its_company(
+    variable: str, company: str, project: Path, home: Path
+) -> None:
+    result = _go(AIToolID.CLAUDE, None, project, home, **{variable: "true"})
+    assert result.companies == (company, "anthropic")
+    assert result.family == "anthropic"
+
+
+@pytest.mark.parametrize("off", ["0", "false", "No", "", "FALSE"])
+def test_a_switch_that_is_off_does_not_count(off: str, project: Path, home: Path) -> None:
+    _claude_settings(project, {"CLAUDE_CODE_USE_BEDROCK": off})
+    assert _go(AIToolID.CLAUDE, None, project, home).companies == ("anthropic",)
+
+
+def test_claude_settings_merge_with_later_files_winning(project: Path, home: Path) -> None:
+    _claude_settings(home, {"CLAUDE_CODE_USE_BEDROCK": "1", "CLAUDE_CODE_USE_VERTEX": "1"})
+    _claude_settings(project, {"CLAUDE_CODE_USE_BEDROCK": "0"})
+    _claude_settings(project, {"CLAUDE_CODE_USE_VERTEX": "0"}, "settings.local.json")
+    assert _go(AIToolID.CLAUDE, None, project, home).companies == ("anthropic",)
+
+
+def test_the_process_environment_wins_over_every_settings_file(project: Path, home: Path) -> None:
+    _claude_settings(project, {"CLAUDE_CODE_USE_BEDROCK": "1"})
+    result = _go(AIToolID.CLAUDE, None, project, home, CLAUDE_CODE_USE_BEDROCK="0")
+    assert result.companies == ("anthropic",)
+
+
+def test_a_foreign_anthropic_base_url_raises(project: Path, home: Path) -> None:
+    with pytest.raises(RouteError, match=r"gw\.example\.com"):
+        _go(AIToolID.CLAUDE, None, project, home, ANTHROPIC_BASE_URL="https://gw.example.com")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://api.anthropic.com",
+        "https://api.anthropic.com/v1",
+        "https://eu.anthropic.com",
+        "HTTPS://API.ANTHROPIC.COM",
+    ],
+)
+def test_an_anthropic_base_url_is_fine(url: str, project: Path, home: Path) -> None:
+    assert _go(AIToolID.CLAUDE, None, project, home, ANTHROPIC_BASE_URL=url).companies == (
+        "anthropic",
+    )
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://anthropic.com.evil.example",
+        "https://evilanthropic.com",
+        "https://api.anthropic.com@evil.example",
+        "api.anthropic.com",
+        "https://",
+    ],
+)
+def test_a_base_url_that_only_looks_like_anthropic_raises(
+    url: str, project: Path, home: Path
+) -> None:
+    with pytest.raises(RouteError):
+        _go(AIToolID.CLAUDE, None, project, home, ANTHROPIC_BASE_URL=url)
+
+
+def test_a_base_url_in_a_settings_file_counts(project: Path, home: Path) -> None:
+    _claude_settings(home, {"ANTHROPIC_BASE_URL": "https://gw.example.com"})
+    with pytest.raises(RouteError):
+        _go(AIToolID.CLAUDE, None, project, home)
+
+
+def test_claude_on_a_cloud_does_not_check_the_anthropic_base_url(project: Path, home: Path) -> None:
+    # On Bedrock the Anthropic API address is not used, so it says nothing about the route.
+    result = _go(
+        AIToolID.CLAUDE,
+        None,
+        project,
+        home,
+        CLAUDE_CODE_USE_BEDROCK="1",
+        ANTHROPIC_BASE_URL="https://gw.example.com",
+    )
+    assert result.companies == ("amazon", "anthropic")
+
+
+def test_claude_with_another_companys_model_raises(project: Path, home: Path) -> None:
+    with pytest.raises(RouteError, match="openai"):
+        _go(AIToolID.CLAUDE, "gpt-6-sol", project, home)
+
+
+def test_claude_with_an_unknown_model_is_still_anthropic(project: Path, home: Path) -> None:
+    assert _go(AIToolID.CLAUDE, "my-alias", project, home).companies == ("anthropic",)
+
+
+@pytest.mark.parametrize("content", ["{not json", "[]", '{"env": "x"}'])
+def test_an_unreadable_claude_settings_file_raises(content: str, project: Path, home: Path) -> None:
+    (project / ".claude").mkdir()
+    (project / ".claude" / "settings.json").write_text(content, encoding="utf-8")
+    with pytest.raises(RouteError, match=r"settings\.json"):
+        _go(AIToolID.CLAUDE, None, project, home)
+
+
+def test_a_settings_path_that_is_a_folder_raises(project: Path, home: Path) -> None:
+    (home / ".claude" / "settings.json").mkdir(parents=True)
+    with pytest.raises(RouteError):
+        _go(AIToolID.CLAUDE, None, project, home)
+
+
+# -- Codex ----------------------------------------------------------------------------
+
+
+def _codex_config(folder: Path, text: str) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "config.toml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_codex_with_no_config_reaches_openai(project: Path, home: Path) -> None:
+    assert _go(AIToolID.CODEX, "gpt-6-sol", project, home) == Route(
+        "openai", ("openai",), "Codex defaults"
+    )
+
+
+def test_codex_names_its_config_file_as_the_source(project: Path, home: Path) -> None:
+    path = _codex_config(home / ".codex", 'model = "gpt-6-sol"\n')
+    result = _go(AIToolID.CODEX, None, project, home)
+    assert (result.companies, result.source) == (("openai",), str(path))
+
+
+def test_codex_with_another_model_provider_raises(project: Path, home: Path) -> None:
+    _codex_config(home / ".codex", 'model_provider = "azure"\n')
+    with pytest.raises(RouteError, match="azure"):
+        _go(AIToolID.CODEX, None, project, home)
+
+
+def test_codex_with_the_openai_provider_is_fine(project: Path, home: Path) -> None:
+    _codex_config(home / ".codex", 'model_provider = "openai"\n')
+    assert _go(AIToolID.CODEX, None, project, home).companies == ("openai",)
+
+
+def test_codex_home_is_honored(project: Path, home: Path, tmp_path: Path) -> None:
+    _codex_config(home / ".codex", 'model_provider = "openai"\n')  # the default; fine
+    elsewhere = tmp_path / "elsewhere"
+    _codex_config(elsewhere, 'model_provider = "ollama"\n')
+    assert _go(AIToolID.CODEX, None, project, home).source == str(home / ".codex" / "config.toml")
+    with pytest.raises(RouteError, match="ollama"):
+        _go(AIToolID.CODEX, None, project, home, CODEX_HOME=str(elsewhere))
+
+
+def test_an_unparseable_codex_config_raises(project: Path, home: Path) -> None:
+    _codex_config(home / ".codex", "model_provider = [unterminated")
+    with pytest.raises(RouteError, match=r"config\.toml"):
+        _go(AIToolID.CODEX, None, project, home)
+
+
+def test_a_foreign_openai_base_url_raises_from_the_environment_or_the_config(
+    project: Path, home: Path
+) -> None:
+    with pytest.raises(RouteError):
+        _go(AIToolID.CODEX, None, project, home, OPENAI_BASE_URL="https://gw.example.com/v1")
+    _codex_config(home / ".codex", 'openai_base_url = "https://gw.example.com/v1"\n')
+    with pytest.raises(RouteError):
+        _go(AIToolID.CODEX, None, project, home)
+
+
+def test_an_openai_base_url_is_fine(project: Path, home: Path) -> None:
+    result = _go(AIToolID.CODEX, None, project, home, OPENAI_BASE_URL="https://api.openai.com/v1")
+    assert result.companies == ("openai",)
+
+
+def test_codex_with_another_companys_model_raises(project: Path, home: Path) -> None:
+    with pytest.raises(RouteError, match="anthropic"):
+        _go(AIToolID.CODEX, "claude-opus-5-5", project, home)
+
+
+# -- Antigravity ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("tool", [AIToolID.ANTIGRAVITY_CLI, AIToolID.ANTIGRAVITY])
+def test_antigravity_with_a_google_model_or_none_reaches_google(
+    tool: AIToolID, project: Path, home: Path
+) -> None:
+    assert _go(tool, "gemini-4-argon", project, home).companies == ("google",)
+    assert _go(tool, None, project, home).companies == ("google",)
+
+
+def test_antigravity_with_another_companys_model_passes_through_both(
+    project: Path, home: Path
+) -> None:
+    result = _go(AIToolID.ANTIGRAVITY_CLI, "claude-opus-5-5", project, home)
+    assert (result.family, result.companies) == ("anthropic", ("google", "anthropic"))
+
+
+def test_antigravity_with_an_unknown_model_raises(project: Path, home: Path) -> None:
+    with pytest.raises(RouteError):
+        _go(AIToolID.ANTIGRAVITY_CLI, "my-alias", project, home)
+
+
+# -- gateways -------------------------------------------------------------------------
+
+
+def test_cursor_with_its_own_model_reaches_only_cursor(project: Path, home: Path) -> None:
+    assert _go(AIToolID.CURSOR, "composer-1", project, home).companies == ("cursor",)
+
+
+def test_cursor_with_another_companys_model_passes_through_cursor_first(
+    project: Path, home: Path
+) -> None:
+    result = _go(AIToolID.CURSOR, "claude-opus-5-5", project, home)
+    assert (result.family, result.companies) == ("anthropic", ("cursor", "anthropic"))
+
+
+def test_copilot_passes_through_github(project: Path, home: Path) -> None:
+    assert _go(AIToolID.COPILOT, "gpt-6-sol", project, home).companies == ("github", "openai")
+
+
+@pytest.mark.parametrize("tool", [AIToolID.CURSOR, AIToolID.COPILOT, AIToolID.OPENCODE])
+def test_a_gateway_with_no_model_raises(tool: AIToolID, project: Path, home: Path) -> None:
+    with pytest.raises(RouteError, match="picks a model on its own; set `model`"):
+        _go(tool, None, project, home)
+
+
+@pytest.mark.parametrize("tool", [AIToolID.CURSOR, AIToolID.COPILOT])
+def test_a_gateway_with_an_unknown_model_raises(tool: AIToolID, project: Path, home: Path) -> None:
+    with pytest.raises(RouteError):
+        _go(tool, "my-alias", project, home)
+
+
+def test_opencode_adds_its_provider_between_itself_and_the_family(
+    project: Path, home: Path
+) -> None:
+    result = _go(AIToolID.OPENCODE, "openrouter/qwen-3", project, home)
+    assert (result.family, result.companies) == ("alibaba", ("opencode", "openrouter", "alibaba"))
+
+
+@pytest.mark.parametrize(
+    ("model", "companies"),
+    [
+        ("anthropic/claude-opus-5-5", ("opencode", "anthropic")),
+        ("github-copilot/gpt-6-sol", ("opencode", "github", "openai")),
+        ("amazon-bedrock/claude-opus-5-5", ("opencode", "amazon", "anthropic")),
+        ("azure/gpt-6-sol", ("opencode", "microsoft", "openai")),
+        ("google-vertex-anthropic/claude-opus-5-5", ("opencode", "google", "anthropic")),
+        ("google-vertex/gemini-4-argon", ("opencode", "google")),
+        ("opencode/gpt-6-sol", ("opencode", "openai")),
+        ("groq/llama-4", ("opencode", "groq", "meta")),
+        ("openrouter/anthropic/claude-opus-5-5", ("opencode", "openrouter", "anthropic")),
+    ],
+)
+def test_opencode_providers_name_their_companies(
+    model: str, companies: tuple[str, ...], project: Path, home: Path
+) -> None:
+    assert _go(AIToolID.OPENCODE, model, project, home).companies == companies
+
+
+@pytest.mark.parametrize("model", ["foo/bar", "claude-opus-5-5", "anthropic/", "/claude"])
+def test_opencode_models_that_are_not_a_known_provider_slash_model_raise(
+    model: str, project: Path, home: Path
+) -> None:
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, model, project, home)
+
+
+def test_opencode_with_an_unknown_model_family_raises(project: Path, home: Path) -> None:
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, "openrouter/my-alias", project, home)
+
+
+# -- other tools ----------------------------------------------------------------------
+
+
+def test_a_tool_with_no_known_route_raises(project: Path, home: Path) -> None:
+    with pytest.raises(RouteError, match="no known route for vscode"):
+        _go(AIToolID.VSCODE, "gpt-6-sol", project, home)
+
+
+# -- defaults, exports, weight --------------------------------------------------------
+
+
+def test_env_and_home_default_to_the_machines(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "fake-home"
+    _claude_settings(fake_home, {"CLAUDE_CODE_USE_VERTEX": "1"})
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("CLAUDE_CODE_USE_BEDROCK", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_USE_VERTEX", raising=False)
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    assert route(AIToolID.CLAUDE, None, project=project).companies == ("google", "anthropic")
+    monkeypatch.setenv("CLAUDE_CODE_USE_VERTEX", "0")
+    assert route(AIToolID.CLAUDE, None, project=project).companies == ("anthropic",)
+
+
+def test_a_route_is_frozen() -> None:
+    result = Route("anthropic", ("anthropic",), "somewhere")
+    with pytest.raises(AttributeError):
+        result.family = "openai"  # type: ignore[misc]
+
+
+def test_the_five_names_are_exported_from_crossby_api() -> None:
+    names = {"Route", "RouteError", "route", "family_of", "company_name"}
+    assert names <= set(api.__all__)
+    assert [getattr(api, name) for name in sorted(names)] == [
+        getattr(sys.modules["crossby.routes"], name) for name in sorted(names)
+    ]
+
+
+def test_importing_it_does_not_load_any_service() -> None:
+    probe = (
+        "import sys, crossby.routes;"
+        "print(*sorted(m for m in sys.modules if m.startswith('crossby')))"
+    )
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", probe], capture_output=True, text=True, check=True
+    )
+    loaded = done.stdout.split()
+    assert "crossby.routes" in loaded
+    assert [m for m in loaded if m.startswith(("crossby.services", "crossby.ai_tools"))] == []
