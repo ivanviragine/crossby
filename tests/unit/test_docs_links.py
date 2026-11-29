@@ -18,6 +18,9 @@ DOCS = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", *sorted((ROOT / "docs").gl
 FENCE = re.compile(r"^```.*?^```[^\n]*$", re.S | re.M)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 LINK = re.compile(r"\]\(\s*([^)\s]+)\s*\)")
+# The README is also the PyPI project page, which does not resolve relative links, so it
+# links to other files by this URL; the test maps it back onto the checkout.
+REPO_URL = "https://github.com/ivanviragine/crossby/blob/main/"
 HEADING = re.compile(r"^#{1,6} +(.*?) *#*$", re.M)
 
 
@@ -46,10 +49,14 @@ def _anchors(path: Path) -> set[str]:
 def _broken_links(path: Path) -> list[str]:
     problems: list[str] = []
     for target in LINK.findall(INLINE_CODE.sub("", _prose(path))):
-        if re.match(r"^(https?:|mailto:)", target):
+        in_repo = target.startswith(REPO_URL)
+        if re.match(r"^(https?:|mailto:)", target) and not in_repo:
             continue
-        file_part, _, anchor = target.partition("#")
-        destination = (path.parent / file_part).resolve() if file_part else path
+        file_part, _, anchor = target.removeprefix(REPO_URL).partition("#")
+        if in_repo:
+            destination = (ROOT / file_part).resolve()
+        else:
+            destination = (path.parent / file_part).resolve() if file_part else path
         if not destination.exists():
             problems.append(f"{target}: {destination.relative_to(ROOT)} does not exist")
         elif anchor and destination.suffix == ".md" and anchor not in _anchors(destination):
@@ -73,3 +80,10 @@ def test_every_docs_page_is_linked_from_the_readme() -> None:
 @pytest.mark.parametrize("doc", sorted((ROOT / "docs").glob("*.md")), ids=lambda doc: doc.name)
 def test_a_docs_page_has_exactly_one_top_level_heading(doc: Path) -> None:
     assert len(re.findall(r"^# .+$", _prose(doc), re.M)) == 1
+
+
+def test_the_readme_links_to_other_files_by_absolute_url() -> None:
+    """PyPI shows the README as the project page and does not resolve relative links."""
+    targets = LINK.findall(INLINE_CODE.sub("", _prose(ROOT / "README.md")))
+    relative = [t for t in targets if not re.match(r"^(https?:|mailto:|#)", t)]
+    assert relative == []

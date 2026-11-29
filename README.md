@@ -71,7 +71,7 @@ crossby sync --from claude
 crossby sync
 ```
 
-`--plan` and `--doctor` never write; `--dry-run` runs a real sync in shadow mode. See [Syncing configuration](docs/sync.md#syncing-configuration) for what gets written and what stays additive.
+`--plan` and `--doctor` never write; `--dry-run` runs a real sync in shadow mode. See [Syncing configuration](https://github.com/ivanviragine/crossby/blob/main/docs/sync.md#syncing-configuration) for what gets written and what stays additive.
 
 ### 2. Focus a session — scenes
 
@@ -89,7 +89,7 @@ crossby scene show pr-review
 crossby launch --scene pr-review --tool claude
 ```
 
-Use `crossby scene use <name>` to persist a scene across tools, or `crossby launch --scene <name>` for a session-scoped one. See [Scenes](docs/scenes.md#scenes).
+Use `crossby scene use <name>` to persist a scene across tools, or `crossby launch --scene <name>` for a session-scoped one. See [Scenes](https://github.com/ivanviragine/crossby/blob/main/docs/scenes.md#scenes).
 
 ### 3. Continue elsewhere — handoff
 
@@ -102,7 +102,7 @@ crossby handoff --from cursor --to copilot --no-launch
 crossby handoff --from claude --to codex
 ```
 
-Handoff sources are the tools with readable transcripts (**Claude, Cursor, Codex, Copilot**). See [Session handoff](docs/handoff.md#session-handoff).
+Handoff sources are the tools with readable transcripts (**Claude, Cursor, Codex, Copilot**). See [Session handoff](https://github.com/ivanviragine/crossby/blob/main/docs/handoff.md#session-handoff).
 
 ```bash
 # A few more one-offs:
@@ -121,7 +121,7 @@ crossby drives eight tools, but **not every tool does every job.** The tables be
 ### Direct sync targets
 
 The Agents checkmarks describe definition portability, independently of
-[runtime subagent readiness](docs/headless.md#runtime-subagent-readiness).
+[runtime subagent readiness](https://github.com/ivanviragine/crossby/blob/main/docs/headless.md#runtime-subagent-readiness).
 
 A sync **writer** exists for five tools. These are the only tools crossby writes configuration *into*:
 
@@ -158,27 +158,27 @@ Launching and handoff reach a wider set of tools than sync:
 - **The Antigravity IDE consumes the CLI's configuration transitively.** It reads the same project-level `.agents/` layout as **Antigravity CLI** (`AGENTS.md`, `.agents/skills`, `.agents/agents`, `.agents/mcp_config.json`), so syncing to `antigravity-cli` provisions the IDE too. There is no separate IDE sync target.
 - **"✓ auto" vs "manual" handoff.** For CLI targets, crossby launches the tool with the handoff summary pre-loaded as the initial prompt. GUI tools (VS Code, Antigravity IDE) can't take an initial message, so crossby **writes the handoff file and prints its path for you to open by hand** — it does not launch them with the context loaded.
 
-Per-tool flag mappings and adapter internals live in [CONTRIBUTING.md](CONTRIBUTING.md#tool-reference).
+Per-tool flag mappings and adapter internals live in [CONTRIBUTING.md](https://github.com/ivanviragine/crossby/blob/main/CONTRIBUTING.md#tool-reference).
 
 ## Documentation
 
-- [Sync](docs/sync.md) — what gets synced, strategies, manual-fix blocks, revocation.
-- [Scenes](docs/scenes.md) — task-shaped scenes, session-scoped launches, isolated worktrees, authoring.
-- [Handoff](docs/handoff.md) — continue a session in another tool.
-- [Ask](docs/ask.md) — ask another agent, consultations, read-only profiles, the event journal.
-- [Panels](docs/panels.md) — a lead consulting several members at once.
-- [Python API](docs/python-api.md) — `crossby.api`, persona folders, what each read-only profile blocks.
-- [Launch](docs/launch.md) — launch flags, autonomy modes, model translation, the Codex sandbox.
-- [Headless](docs/headless.md) — managed headless sessions, the verified support matrix, subagent readiness.
-- [Plan mode](docs/plan-mode.md) — native plan mode, collected plan sessions, interactive planning.
-- [Browser terminal](docs/ui.md) — the browser terminal, `crossby ui`.
-- [Configuration](docs/configuration.md) — `.crossby.yml`, updating installed tools, the agent runbook.
-- [CONTRIBUTING.md](CONTRIBUTING.md) — architecture, how to add a new tool, per-tool flag reference, release process.
-- Evidence and audits: [unattended headless sessions](docs/unattended-headless-verification.md), [brokered sessions](docs/brokered-headless-verification.md), [native plan launch](docs/native-plan-launch-verification.md), [Codex terminal plan](docs/codex-terminal-plan-verification.md), [isolated scene launches](docs/isolated-scene-launches.md), [MCP activation](docs/mcp-activation-discovery.md), [MCP environment references](docs/mcp-environment-references.md).
+- [Sync](https://github.com/ivanviragine/crossby/blob/main/docs/sync.md) — what gets synced, strategies, manual-fix blocks, revocation.
+- [Scenes](https://github.com/ivanviragine/crossby/blob/main/docs/scenes.md) — task-shaped scenes, session-scoped launches, isolated worktrees, authoring.
+- [Handoff](https://github.com/ivanviragine/crossby/blob/main/docs/handoff.md) — continue a session in another tool.
+- [Ask](https://github.com/ivanviragine/crossby/blob/main/docs/ask.md) — ask another agent, consultations, read-only profiles, the event journal.
+- [Panels](https://github.com/ivanviragine/crossby/blob/main/docs/panels.md) — a lead consulting several members at once.
+- [Python API](https://github.com/ivanviragine/crossby/blob/main/docs/python-api.md) — `crossby.api`, persona folders, what each read-only profile blocks.
+- [Launch](https://github.com/ivanviragine/crossby/blob/main/docs/launch.md) — launch flags, autonomy modes, model translation, the Codex sandbox.
+- [Headless](https://github.com/ivanviragine/crossby/blob/main/docs/headless.md) — managed headless sessions, the verified support matrix, subagent readiness.
+- [Plan mode](https://github.com/ivanviragine/crossby/blob/main/docs/plan-mode.md) — native plan mode, collected plan sessions, interactive planning.
+- [Browser terminal](https://github.com/ivanviragine/crossby/blob/main/docs/ui.md) — the browser terminal, `crossby ui`.
+- [Configuration](https://github.com/ivanviragine/crossby/blob/main/docs/configuration.md) — `.crossby.yml`, updating installed tools, the agent runbook.
+- [CONTRIBUTING.md](https://github.com/ivanviragine/crossby/blob/main/CONTRIBUTING.md) — architecture, how to add a new tool, per-tool flag reference, release process.
+- Evidence and audits: [unattended headless sessions](https://github.com/ivanviragine/crossby/blob/main/docs/unattended-headless-verification.md), [brokered sessions](https://github.com/ivanviragine/crossby/blob/main/docs/brokered-headless-verification.md), [native plan launch](https://github.com/ivanviragine/crossby/blob/main/docs/native-plan-launch-verification.md), [Codex terminal plan](https://github.com/ivanviragine/crossby/blob/main/docs/codex-terminal-plan-verification.md), [isolated scene launches](https://github.com/ivanviragine/crossby/blob/main/docs/isolated-scene-launches.md), [MCP activation](https://github.com/ivanviragine/crossby/blob/main/docs/mcp-activation-discovery.md), [MCP environment references](https://github.com/ivanviragine/crossby/blob/main/docs/mcp-environment-references.md).
 
 ## Contributing
 
-Issues and PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and architecture.
+Issues and PRs welcome. See [CONTRIBUTING.md](https://github.com/ivanviragine/crossby/blob/main/CONTRIBUTING.md) for development setup and architecture.
 
 ## License
 
