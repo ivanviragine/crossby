@@ -596,7 +596,7 @@ a single dispatcher thread; a sink that raises is dropped and recorded in
 and from the runtime event handler (content-free `turn.progress` only), so
 `emit` must stay bounded. The transcript and `--continue` are built by
 `result_from_journal`; a change to an event's fields needs that reader, the
-README table and `SCHEMA_VERSION` updated together. Continuing resumes the
+table in `docs/ask.md` and `SCHEMA_VERSION` updated together. Continuing resumes the
 recorded sessions and never replays: the next side gets only the message it
 was owed.
 
@@ -608,7 +608,7 @@ own sessions; the lead keeps its folder's normal policy. `parse_dispatch` reads
 only the lead's last non-blank line and never routes on member text. Replies
 are committed and combined in roster order, whatever order they finished in.
 The notice wording (`PANEL_NOTICE`, version `PANEL_NOTICE_VERSION`) is
-documented in the README; change both together. The same holds for the notice an
+documented in `docs/panels.md`; change both together. The same holds for the notice an
 agent member's first message starts with (`MEMBER_NOTICE`,
 `MEMBER_NOTICE_VERSION`); a member is never told its @id any other way.
 
@@ -628,7 +628,7 @@ prompting, so the messages it answers are already on screen.
 change to an exported name or signature needs a migration note in the release
 notes. Bump `SCHEMA_VERSION` when a serialized `AskResult` or `PreflightReport`
 changes shape, and `ENVELOPE_VERSION` when the instructions envelope's text
-changes; the README documents the envelope word for word. Public API tests
+changes; `docs/python-api.md` documents the envelope word for word. Public API tests
 (`tests/unit/test_services/test_ask.py`) import the product's use case from
 `crossby.api` only.
 
@@ -849,7 +849,7 @@ release, update the parser and positive/negative tests, then raise
 `verified_version` to the oldest release whose exact shape the adapter supports.
 Do not lower or bypass the runtime gate merely because a similarly named CLI
 flag exists in an older build. Record the newly verified selector and protocol
-shape in the README support matrix.
+shape in the support matrix in `docs/plan-mode.md`.
 
 Authenticated smoke tests are opt-in because they use the developer's normal
 CLI credentials and can consume paid model tokens. Authenticate each selected

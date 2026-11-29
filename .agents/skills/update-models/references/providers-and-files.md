@@ -30,7 +30,8 @@ and the source/test files touched during a model catalog refresh.
 | `src/crossby/config/defaults.py` | `TOOL_DEFAULTS` fallback mapping per tool and complexity tier. |
 | `src/crossby/data/skill/references/differences.md` | Cross-tool model translation table (`## Models`, `## Agents`). |
 | `CONTRIBUTING.md` | Model-catalog refresh notes (`## Running Checks`) and Antigravity CLI effort-tier docs. |
-| `README.md` | User-facing translation examples and minimum CLI version caveats. |
+| `docs/launch.md` | User-facing translation examples and minimum CLI version caveats (`## Cross-provider model translation`). |
+| `docs/configuration.md` | Example model IDs in the `.crossby.yml` sample. |
 
 ## Test Files to Update
 

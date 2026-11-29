@@ -3,7 +3,7 @@
 Isolation materializes committed HEAD into a Crossby-owned detached worktree.
 It does not grant a security boundary: Git metadata, normal tool environment,
 credentials and global configuration remain shared or accessible according to
-the tool's existing permissions. See [the user guide](../README.md#scenes).
+the tool's existing permissions. See [the user guide](scenes.md#scenes).
 
 ## Native contracts
 

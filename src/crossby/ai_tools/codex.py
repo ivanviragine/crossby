@@ -1608,7 +1608,7 @@ class CodexAdapter(AbstractAITool):
         0.152 removed per-command prompting entirely, so no surviving policy
         reproduces it. The workspace-write sandbox (owned by
         :meth:`sandbox_config_args`) — not a per-command prompt — is therefore
-        the enforced safety boundary; see the README's "Codex sandbox" section.
+        the enforced safety boundary; see "Codex sandbox" in ``docs/launch.md``.
         ``--approve-for-me`` is deliberately avoided as the more-autonomous
         option: it routes even those out-of-sandbox escalations through
         automatic review with no human prompt at all. ``on-request`` also

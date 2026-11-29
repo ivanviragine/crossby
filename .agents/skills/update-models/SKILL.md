@@ -126,7 +126,7 @@ Check these files and update only the sections affected by your changes:
 - `CONTRIBUTING.md`:
   - Antigravity CLI effort-tier prose if `_ANTIGRAVITY_CLI_EFFORT_TIERS` or `_ANTIGRAVITY_CLI_FIXED_SUFFIX_MODELS` changed.
   - Model-catalog probe guidance (under `## Running Checks`) if probe behavior or catalog policy changed.
-- `README.md` if translation examples, minimum CLI version notes, or example model IDs became stale.
+- `docs/launch.md` ("Cross-provider model translation") if translation examples or minimum CLI version notes became stale, and `docs/configuration.md` if the example model IDs in its `.crossby.yml` sample did.
 - Leave `.wade.yml` untouched unless explicitly asked to change Wade execution defaults.
 
 ## 9. Update Tests & Validate Everything
