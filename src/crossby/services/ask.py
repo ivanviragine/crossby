@@ -347,6 +347,19 @@ class AskError(Exception):
     """An ask was refused before any agent started."""
 
 
+class AskPreflightError(AskError):
+    """The ask could not be checked before it started, for a reason that may pass.
+
+    ``retryable`` is true when trying the same ask again later is reasonable, for
+    example because the CLI's ``--version`` probe timed out on a busy machine. It
+    says nothing about the installed build.
+    """
+
+    def __init__(self, message: str, *, retryable: bool) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+
+
 class AskRequestError(AskError):
     """The request is invalid, e.g. its folder is missing or its schema is malformed."""
 
@@ -772,8 +785,11 @@ def _translate_preflight(exc: BaseException) -> AskError:
         HeadlessRequestError,
         HeadlessRequirementError,
         HeadlessUnsupportedError,
+        HeadlessVersionProbeError,
     )
 
+    if isinstance(exc, HeadlessVersionProbeError):
+        return AskPreflightError(str(exc), retryable=True)
     if isinstance(exc, HeadlessProjectHooksError):
         return ProjectHooksError(str(exc), sources=exc.sources)
     if isinstance(exc, HeadlessRequirementError):

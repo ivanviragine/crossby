@@ -140,6 +140,16 @@ class HeadlessUnsupportedError(HeadlessPreflightError):
         )
 
 
+class HeadlessVersionProbeError(HeadlessPreflightError):
+    """The CLI did not answer its ``--version`` probe in time, even when asked again.
+
+    This says nothing about the installed build, so unlike
+    :class:`HeadlessUnsupportedError` it is worth trying again later.
+    """
+
+    retryable = True
+
+
 class HeadlessRequirementError(HeadlessUnsupportedError):
     """A channel the caller required blocked is not enforced on this build.
 

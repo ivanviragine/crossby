@@ -26,6 +26,7 @@ from crossby.ai_tools.headless import HeadlessTransportError
 from crossby.api import (
     ENVELOPE_VERSION,
     SCHEMA_VERSION,
+    AskPreflightError,
     AskRequest,
     AskRequestError,
     AskResult,
@@ -57,7 +58,12 @@ from crossby.models.ai import (
 )
 from crossby.services import ask as ask_service
 from crossby.services.converse import DEPTH_ENV
-from crossby.utils.versioning import BinaryVersion, parse_semver
+from crossby.utils.versioning import (
+    BinaryVersion,
+    VersionProbe,
+    VersionProbeStatus,
+    parse_semver,
+)
 from tests.unit.test_ai_tools.test_headless_adapters import CODEX_EVENTS, _jsonl
 
 CODEX_FLOOR = "0.166.0"
@@ -774,3 +780,51 @@ def test_an_ask_that_must_not_read_outside_its_folder_runs_isolated(tmp_path: Pa
         environment=child_environment(),
     )
     assert not plain.isolated and isolated.isolated
+
+
+# ---------------------------------------------------------------------------
+# A version probe that only ran slow is not an unsupported build
+# ---------------------------------------------------------------------------
+
+
+def _slow_probe(monkeypatch: pytest.MonkeyPatch, retry: VersionProbe) -> None:
+    """The first ``--version`` probe finds nothing; the second one gives ``retry``."""
+    monkeypatch.setattr(
+        "crossby.utils.versioning.detect_binary_version_info", lambda *_a, **_k: None
+    )
+    monkeypatch.setattr("crossby.utils.versioning.probe_binary_version", lambda *_a, **_k: retry)
+
+
+def test_a_probe_that_times_out_twice_is_a_retryable_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = _folder(tmp_path)
+    _slow_probe(monkeypatch, VersionProbe(VersionProbeStatus.TIMED_OUT))
+    with pytest.raises(AskPreflightError) as raised:
+        ask(_ask_codex(folder))
+    assert raised.value.retryable is True
+    assert not isinstance(raised.value, AskUnsupportedError)
+    with pytest.raises(AskPreflightError):
+        preflight(_ask_codex(folder))
+
+
+def test_a_probe_that_timed_out_once_and_then_answers_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = _folder(tmp_path)
+    found = BinaryVersion(parse_semver(CODEX_FLOOR) or (0, 0, 0), CODEX_FLOOR)
+    _slow_probe(monkeypatch, VersionProbe(VersionProbeStatus.FOUND, found))
+    report = preflight(_ask_codex(folder))
+    assert report.provenance.installed_version == CODEX_FLOOR
+
+
+def test_a_build_below_the_floor_is_still_unsupported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = _folder(tmp_path)
+    old = BinaryVersion((0, 1, 0), "codex-cli 0.1.0")
+    monkeypatch.setattr(
+        "crossby.utils.versioning.detect_binary_version_info", lambda *_a, **_k: old
+    )
+    with pytest.raises(AskUnsupportedError, match=r"0\.1\.0"):
+        ask(_ask_codex(folder))

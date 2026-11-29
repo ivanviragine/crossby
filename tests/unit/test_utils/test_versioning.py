@@ -193,3 +193,71 @@ class TestDetectBinaryVersion:
         assert versioning.detect_binary_version_info(str(probe), timeout_seconds=0.1) is None
         time.sleep(0.8)
         assert not marker.exists()
+
+
+class TestProbeBinaryVersion:
+    """``probe_binary_version`` says why a probe found no version."""
+
+    @staticmethod
+    def _installed(monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("crossby.utils.versioning.shutil.which", lambda _b: "/x")
+
+    def test_found(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._installed(monkeypatch)
+
+        def fake_run(*_a: object, **_k: object) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(args=[], returncode=0, stdout="v1.2.3", stderr="")
+
+        monkeypatch.setattr("crossby.utils.versioning._run_version_probe", fake_run)
+        probe = versioning.probe_binary_version("x")
+        assert probe.status is versioning.VersionProbeStatus.FOUND
+        assert probe.version is not None
+        assert probe.version.normalized == (1, 2, 3)
+
+    def test_not_installed(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("crossby.utils.versioning.shutil.which", lambda _b: None)
+        probe = versioning.probe_binary_version("x")
+        assert probe.status is versioning.VersionProbeStatus.NOT_INSTALLED
+        assert probe.version is None
+
+    def test_timed_out(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._installed(monkeypatch)
+
+        def boom(*_a: object, **_k: object) -> object:
+            raise subprocess.TimeoutExpired(cmd="x", timeout=5)
+
+        monkeypatch.setattr("crossby.utils.versioning._run_version_probe", boom)
+        probe = versioning.probe_binary_version("x")
+        assert probe.status is versioning.VersionProbeStatus.TIMED_OUT
+        assert probe.version is None
+
+    def test_a_bound_of_zero_counts_as_timed_out(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._installed(monkeypatch)
+        probe = versioning.probe_binary_version("x", timeout_seconds=0)
+        assert probe.status is versioning.VersionProbeStatus.TIMED_OUT
+
+    def test_failed_on_an_os_error_or_a_nonzero_exit(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._installed(monkeypatch)
+
+        def boom(*_a: object, **_k: object) -> object:
+            raise OSError("permission denied")
+
+        monkeypatch.setattr("crossby.utils.versioning._run_version_probe", boom)
+        assert versioning.probe_binary_version("x").status is versioning.VersionProbeStatus.FAILED
+
+        def nonzero(*_a: object, **_k: object) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(args=[], returncode=1, stdout="v9.9.9", stderr="")
+
+        monkeypatch.setattr("crossby.utils.versioning._run_version_probe", nonzero)
+        assert versioning.probe_binary_version("x").status is versioning.VersionProbeStatus.FAILED
+
+    def test_unparseable(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._installed(monkeypatch)
+
+        def fake_run(*_a: object, **_k: object) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(args=[], returncode=0, stdout="no number", stderr="")
+
+        monkeypatch.setattr("crossby.utils.versioning._run_version_probe", fake_run)
+        probe = versioning.probe_binary_version("x")
+        assert probe.status is versioning.VersionProbeStatus.UNPARSEABLE
+        assert probe.version is None

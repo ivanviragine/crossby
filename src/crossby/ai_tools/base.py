@@ -1325,8 +1325,14 @@ class AbstractAITool(ABC):
             HeadlessAdapterContractError,
             HeadlessPreflightError,
             HeadlessUnsupportedError,
+            HeadlessVersionProbeError,
         )
-        from crossby.utils.versioning import detect_binary_version_info, parse_semver
+        from crossby.utils.versioning import (
+            VersionProbeStatus,
+            detect_binary_version_info,
+            parse_semver,
+            probe_binary_version,
+        )
 
         caps = self.capabilities()
         capability = caps.headless
@@ -1340,9 +1346,25 @@ class AbstractAITool(ABC):
                 capability=capability,
             )
         detected = detect_binary_version_info(caps.binary, timeout_seconds=timeout_seconds)
+        probe_status: VersionProbeStatus | None = None
+        if detected is None:
+            # One more try, which also says why the first found nothing: a probe that
+            # only ran slow (a busy machine) is not an unsupported build.
+            remaining = timeout_seconds
+            if deadline is not None:
+                remaining = min(remaining, deadline - monotonic())
+            retry = probe_binary_version(caps.binary, timeout_seconds=max(remaining, 0.0))
+            detected, probe_status = retry.version, retry.status
         if deadline is not None and deadline - monotonic() <= 0:
             raise HeadlessPreflightError(
                 "Managed headless preflight timed out during version probing.",
+                tool_id=self.TOOL_ID,
+                capability=capability,
+            )
+        if detected is None and probe_status is VersionProbeStatus.TIMED_OUT:
+            raise HeadlessVersionProbeError(
+                f"{caps.display_name} did not answer `{caps.binary} --version` in time, "
+                "twice; the machine may be busy. Try again.",
                 tool_id=self.TOOL_ID,
                 capability=capability,
             )

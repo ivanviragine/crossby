@@ -16,6 +16,7 @@ import signal
 import subprocess
 from contextlib import suppress
 from dataclasses import dataclass
+from enum import StrEnum
 
 import structlog
 
@@ -97,32 +98,52 @@ def _run_version_probe(binary: str, *, timeout: float) -> subprocess.CompletedPr
     )
 
 
-def detect_binary_version_info(
-    binary: str, *, timeout_seconds: float = _VERSION_TIMEOUT_S
-) -> BinaryVersion | None:
-    """Run one bounded probe and retain normalized and original version text.
+class VersionProbeStatus(StrEnum):
+    """Why a version probe did or did not produce a version."""
 
-    Returns ``None`` when the binary is absent from PATH, the invocation fails
-    or times out, or no semver can be parsed. ``timeout_seconds`` can shorten,
-    but never extend, the normal probe bound. Never raises.
+    FOUND = "found"
+    NOT_INSTALLED = "not_installed"
+    TIMED_OUT = "timed_out"
+    FAILED = "failed"
+    UNPARSEABLE = "unparseable"
+
+
+@dataclass(frozen=True)
+class VersionProbe:
+    """The outcome of one bounded version probe: a version, or why there is none."""
+
+    status: VersionProbeStatus
+    version: BinaryVersion | None = None
+
+
+def probe_binary_version(
+    binary: str, *, timeout_seconds: float = _VERSION_TIMEOUT_S
+) -> VersionProbe:
+    """Run one bounded probe and say why it found no version, when it did not.
+
+    ``timeout_seconds`` can shorten, but never extend, the normal probe bound;
+    a bound of zero or less counts as a timeout. Never raises.
     """
     if shutil.which(binary) is None:
-        return None
+        return VersionProbe(VersionProbeStatus.NOT_INSTALLED)
     if timeout_seconds <= 0:
-        return None
+        return VersionProbe(VersionProbeStatus.TIMED_OUT)
     try:
         proc = _run_version_probe(
             binary,
             timeout=min(timeout_seconds, _VERSION_TIMEOUT_S),
         )
+    except subprocess.TimeoutExpired as exc:
+        logger.debug("version.probe_failed", binary=binary, error=str(exc))
+        return VersionProbe(VersionProbeStatus.TIMED_OUT)
     except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
         logger.debug("version.probe_failed", binary=binary, error=str(exc))
-        return None
+        return VersionProbe(VersionProbeStatus.FAILED)
     if proc.returncode != 0:
         # A failed --version is "unknown", not a version: error output can carry a
         # version-shaped string that would otherwise pass a feature/version gate.
         logger.debug("version.probe_nonzero", binary=binary, returncode=proc.returncode)
-        return None
+        return VersionProbe(VersionProbeStatus.FAILED)
     # Some tools print the version to stderr. Preserve the first complete line
     # that actually carried a parseable version rather than reconstructing a
     # lossy ``x.y.z`` string (date/build suffixes are meaningful provenance).
@@ -131,8 +152,23 @@ def detect_binary_version_info(
             text = line.strip()
             normalized = parse_semver(text)
             if normalized is not None:
-                return BinaryVersion(normalized=normalized, text=text)
-    return None
+                return VersionProbe(
+                    VersionProbeStatus.FOUND, BinaryVersion(normalized=normalized, text=text)
+                )
+    return VersionProbe(VersionProbeStatus.UNPARSEABLE)
+
+
+def detect_binary_version_info(
+    binary: str, *, timeout_seconds: float = _VERSION_TIMEOUT_S
+) -> BinaryVersion | None:
+    """Run one bounded probe and retain normalized and original version text.
+
+    Returns ``None`` when the binary is absent from PATH, the invocation fails
+    or times out, or no semver can be parsed; :func:`probe_binary_version` says
+    which. ``timeout_seconds`` can shorten, but never extend, the normal probe
+    bound. Never raises.
+    """
+    return probe_binary_version(binary, timeout_seconds=timeout_seconds).version
 
 
 def detect_binary_version(binary: str) -> tuple[int, int, int] | None:
