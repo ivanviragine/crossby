@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -79,6 +80,31 @@ def test_a_tracked_symlink_is_listed(repo: Path) -> None:
     (repo / "link.py").symlink_to("z.py")
     _git(repo, "add", "link.py")
     assert "link.py" in project_files(repo)[0]
+
+
+def _write_bytes_named(root: Path, name: bytes) -> str:
+    """Create a file whose name is not valid UTF-8; skip where the file system refuses one."""
+    try:
+        with open(os.fsencode(root) + b"/" + name, "wb") as handle:
+            handle.write(b"x")
+    except OSError:
+        pytest.skip("this file system does not allow a name that is not UTF-8")
+    return os.fsdecode(name)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Unix file names are bytes")
+def test_a_git_file_name_that_is_not_utf8_is_listed(repo: Path) -> None:
+    name = _write_bytes_named(repo, b"caf\xe9.py")
+    files, total = project_files(repo)
+    assert name in files
+    assert total == 7
+    assert (repo / name).exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Unix file names are bytes")
+def test_a_walked_file_name_that_is_not_utf8_is_listed(tmp_path: Path) -> None:
+    name = _write_bytes_named(tmp_path, b"caf\xe9.py")
+    assert project_files(tmp_path) == ([name], 1)
 
 
 def test_paths_are_shallowest_first_then_alphabetical(repo: Path) -> None:

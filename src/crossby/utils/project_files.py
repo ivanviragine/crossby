@@ -23,7 +23,9 @@ _WALK_FACTOR = 50
 def project_files(root: Path, limit: int = 300) -> tuple[list[str], int]:
     """Up to ``limit`` paths under ``root``, and how many there are in all.
 
-    Paths are relative to ``root``, POSIX strings, shallowest first and then alphabetical.
+    Paths are relative to ``root``, POSIX strings, shallowest first and then alphabetical. A
+    name that is not valid UTF-8 comes back as the file system decodes it (with surrogate
+    escapes on Unix), so it can still be used to open its file.
     In a Git checkout, or in a folder inside one such as a monorepo package, the list is what
     Git knows under ``root``: tracked files and untracked files that are not ignored, leaving
     out tracked paths that are gone from disk or are now directories. Elsewhere, or when Git
@@ -51,7 +53,8 @@ def _git_files(root: Path) -> list[str] | None:
         return None
     if done.returncode != 0:
         return None
-    names = (name.decode("utf-8", "replace") for name in done.stdout.split(b"\0") if name)
+    # Lossless, so a name that is not valid UTF-8 still points at its file.
+    names = (os.fsdecode(name) for name in done.stdout.split(b"\0") if name)
     # An indexed path that is gone, or is now a directory, is not a file to open; a symlink is
     # kept, as Git tracks it as one.
     return [name for name in names if _is_a_file(root / name)]
