@@ -533,6 +533,19 @@ def _adapter(tool: AIToolID) -> AbstractAITool:
     return AbstractAITool.get(tool)
 
 
+def has_search_tool(tool: AIToolID, *, search_commands: bool = False) -> bool:
+    """Whether a read-only session of ``tool`` has a search or list tool to find files with.
+
+    False for a tool that can only open paths it already knows (Antigravity CLI), unless
+    ``search_commands`` lets it run search commands and the tool supports that. A caller that
+    would rather give such a tool a file list can use :func:`crossby.api.project_files`.
+    """
+    adapter = _adapter(tool)
+    return adapter.HEADLESS_READ_ONLY_CAN_SEARCH or (
+        search_commands and bool(adapter.HEADLESS_SEARCH_COMMANDS_RESTRICTIONS)
+    )
+
+
 def _read_grants(request: AskRequest) -> tuple[Path, ...]:
     """The folders to grant on the tool's command line for ``readable_dirs``."""
     return read_grants(request.backend.tool, request.readable_dirs)

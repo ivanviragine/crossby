@@ -217,6 +217,10 @@ class AntigravityCLIAdapter(AbstractAITool):
         ),
     }
 
+    # agy declares no search or list tool in a headless session, so it can only open
+    # paths it already knows (docs/unattended-headless-verification.md#search-commands).
+    HEADLESS_READ_ONLY_CAN_SEARCH: ClassVar[bool] = False
+
     # With search commands allowed, a command line that starts with one runs
     # whatever else it holds; see _SEARCH_COMMANDS.
     HEADLESS_SEARCH_COMMANDS_RESTRICTIONS: ClassVar[

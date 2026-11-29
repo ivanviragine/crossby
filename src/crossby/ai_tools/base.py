@@ -220,6 +220,8 @@ class AbstractAITool(ABC):
     HEADLESS_SEARCH_COMMANDS_RESTRICTIONS: ClassVar[
         Mapping[RestrictionChannel, tuple[RestrictionState, str]]
     ] = {}
+    # Whether the unattended read-only profile has a search or list tool of its own.
+    HEADLESS_READ_ONLY_CAN_SEARCH: ClassVar[bool] = True
     # What ``isolated`` changes in that profile, verified live on
     # HEADLESS_ISOLATED_VERIFIED_VERSION; empty when the tool cannot keep a
     # session's reads inside its folders. Applied over the declarations above.

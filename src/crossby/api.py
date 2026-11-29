@@ -83,6 +83,7 @@ from crossby.services.ask import (
     WorkspaceChangedError,
     describe_session_status,
     failure_hint,
+    has_search_tool,
     read_grants,
     render_envelope,
     run_ask,
@@ -126,6 +127,7 @@ from crossby.services.workspaces import (
     provision,
 )
 from crossby.services.workspaces import verify as verify_workspace
+from crossby.utils.project_files import project_files
 
 __all__ = [
     "ENVELOPE_VERSION",
@@ -187,8 +189,10 @@ __all__ = [
     "continue_panel",
     "describe_session_status",
     "failure_hint",
+    "has_search_tool",
     "panel",
     "preflight",
+    "project_files",
     "provision",
     "read_conversation",
     "read_grants",
