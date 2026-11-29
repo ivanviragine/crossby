@@ -451,6 +451,48 @@ def test_the_panel_is_journaled_with_participant_ids(tmp_path: Path) -> None:
     assert "## Turn 2 · @cto → lead" in transcript
 
 
+def test_a_preflight_warning_reaches_the_participants_ready_event(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    class Warned(PanelRunner):
+        def preflight(self, tool: AIToolID, request: HeadlessSessionRequest) -> Any:
+            super().preflight(tool, request)
+            return SimpleNamespace(
+                detected_version="1.0.0", restrictions=(), warnings=("hooks will run",)
+            )
+
+    runner = Warned(
+        {
+            "lead": ["Q\nNEXT: ASK @cto", "x\nNEXT: DONE"],
+            "cto": ["a"],
+            "founder": [],
+            "buyer": [],
+        }
+    )
+    journal = Journal("panel-warned")
+    run_panel(_spec(tmp_path), runner=runner, journal=journal)
+    ready = [e.data for e in journal.events if e.type is EventType.PARTICIPANT_READY]
+    assert ready
+    assert all(item["warnings"] == ["hooks will run"] for item in ready)
+    # A runner that reports nothing (as FakeRunner does) journals an empty list.
+    quiet = Journal("panel-quiet")
+    run_panel(
+        _spec(tmp_path),
+        runner=PanelRunner(
+            {
+                "lead": ["Q\nNEXT: ASK @cto", "x\nNEXT: DONE"],
+                "cto": ["a"],
+                "founder": [],
+                "buyer": [],
+            }
+        ),
+        journal=quiet,
+    )
+    assert all(
+        e.data["warnings"] == [] for e in quiet.events if e.type is EventType.PARTICIPANT_READY
+    )
+
+
 def test_the_notice_wording_is_replaceable_but_not_the_grammar(tmp_path: Path) -> None:
     spec = _spec(tmp_path, protocol_notice="{goal} | {roster} | {count} | {max_rounds}")
     assert render_notice(spec) == (

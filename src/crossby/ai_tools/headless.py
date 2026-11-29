@@ -175,8 +175,10 @@ class HeadlessRequirementError(HeadlessUnsupportedError):
 class HeadlessProjectHooksError(HeadlessUnsupportedError):
     """A read-only session's folder has hooks the tool would run.
 
-    ``sources`` names them, relative to the folder; a hook is a command that
-    can change files whatever the read-only profile blocks.
+    No longer raised: such a session now runs and reports the hooks as a warning.
+    Kept so existing ``except`` clauses and imports keep working. ``sources`` names
+    them, relative to the folder; a hook is a command that can change files
+    whatever the read-only profile blocks.
     """
 
     def __init__(

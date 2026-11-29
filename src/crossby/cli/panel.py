@@ -56,7 +56,7 @@ def panel(
     allow_project_hooks: bool = typer.Option(
         False,
         "--allow-project-hooks",
-        help="Let read-only members run their folder's own hooks, which can change files.",
+        help="Do not warn when a read-only member's folder has hooks, which can change files.",
     ),
     path: Path = typer.Option(Path("."), "--path", help="Project root (where .crossby.yml is)."),
 ) -> None:

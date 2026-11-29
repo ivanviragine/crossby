@@ -784,6 +784,7 @@ def run_conversation(
                     if report is not None
                     else {}
                 ),
+                warnings=list(report.warnings) if report is not None else [],
             )
 
     def relay() -> ConversationResult:

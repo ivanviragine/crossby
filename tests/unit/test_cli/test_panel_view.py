@@ -138,6 +138,28 @@ def _human_spec(tmp_path: Path) -> Any:
     )
 
 
+def test_a_hook_warning_is_shown_once_after_the_tools(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    view = PanelView(_spec(tmp_path), live=False, typed_here=True)
+    warning = "Cursor will run this folder's own hooks (.cursor/hooks.json)."
+    for seq, member in enumerate(["cto", "founder"], start=1):
+        view(
+            _event(
+                seq,
+                EventType.PARTICIPANT_READY,
+                participant=member,
+                tool="cursor",
+                version="2026.11.05",
+                warnings=[warning],
+            )
+        )
+    view(_event(3, EventType.TURN_STARTED, participant="lead", turn=1, tool="claude"))
+    flat = " ".join(capsys.readouterr().err.split())
+    assert flat.count("own hooks (.cursor/hooks.json)") == 1
+    assert flat.index("tools: cursor") < flat.index("own hooks")
+
+
 def test_nothing_is_printed_while_a_person_types(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

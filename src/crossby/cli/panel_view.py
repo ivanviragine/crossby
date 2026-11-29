@@ -21,6 +21,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from crossby.cli.converse import _duration, _escape, _stderr
@@ -193,6 +194,7 @@ class PanelView:
         self._live: Live | None = None
         self.activity: _Activity | None = None
         self._versions: dict[str, str | None] = {}
+        self._warnings: dict[str, None] = {}
         self._versions_shown = False
         self._announced = threading.Condition()
         self._requests: set[str] = set()
@@ -279,6 +281,7 @@ class PanelView:
 
     def _ready(self, data: dict[str, Any]) -> None:
         self._versions.setdefault(str(data["tool"]), version_number(data.get("version")))
+        self._warnings.update(dict.fromkeys(data.get("warnings") or ()))
 
     def _turn_started(self, data: dict[str, Any]) -> None:
         self._show_versions()
@@ -388,6 +391,8 @@ class PanelView:
             name + (f" {version}" if version else "") for name, version in self._versions.items()
         )
         self._print(lambda: _stderr(f"[dim]      tools: {_escape(tools)}[/]"))
+        for warning in self._warnings:
+            self._print(partial(_stderr, f"[warning]      ! {_escape(str(warning))}[/]"))
 
     def _find(self, member_id: str) -> _Seat | None:
         activity = self.activity

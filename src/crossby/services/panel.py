@@ -1308,6 +1308,7 @@ def run_panel(
                     if report is not None
                     else {}
                 ),
+                warnings=list(report.warnings) if report is not None else [],
             )
 
     def fan_out(

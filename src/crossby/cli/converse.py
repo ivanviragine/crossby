@@ -61,8 +61,8 @@ def ask(
         False,
         "--allow-project-hooks",
         help=(
-            "Run even if the folder has hooks the tool would run, which can change files "
-            "(refused by default on tools whose read-only profile keeps hooks)."
+            "Do not warn when the folder has hooks the tool would run, which can change files "
+            "(the session runs and warns by default on tools whose read-only profile keeps hooks)."
         ),
     ),
     as_json: bool = typer.Option(False, "--json", help="Print a JSON result object."),
@@ -129,6 +129,11 @@ def ask(
         raise typer.Exit(1) from None
 
     text = result.text
+    if not as_json:
+        # On stderr: stdout carries only the answer, so it can be piped. With
+        # --json the same warnings are in the payload.
+        for warning in result.warnings:
+            console.warn(_escape(warning))
     if as_json:
         payload = result.model_dump(mode="json")
         _print_json(
@@ -232,8 +237,8 @@ def converse(
         False,
         "--allow-project-hooks",
         help=(
-            "Let a read-only responder or summarizer run the folder's own hooks, which can "
-            "change files (refused by default on tools whose read-only profile keeps hooks)."
+            "Do not warn when a read-only responder or summarizer's folder has hooks the tool "
+            "would run, which can change files (it runs and warns by default)."
         ),
     ),
     path: Path = typer.Option(Path("."), "--path", help="Project root directory (the asker's)."),
@@ -664,13 +669,17 @@ def _show_tools(events: Sequence[ConversationEvent]) -> None:
     from crossby.services.journal import EventType
 
     versions: dict[str, str | None] = {}
+    warnings: dict[str, None] = {}
     for event in events:
         if event.type is EventType.PARTICIPANT_READY:
             tool = str(event.data.get("tool"))
             versions.setdefault(tool, version_number(event.data.get("version")))
+            warnings.update(dict.fromkeys(event.data.get("warnings") or ()))
     if versions:
         tools = " · ".join(name + (f" {v}" if v else "") for name, v in versions.items())
         _stderr(f"[dim]      tools: {_escape(tools)}[/]")
+    for warning in warnings:
+        console.warn(_escape(str(warning)))
 
 
 def _duration(seconds: float) -> str:

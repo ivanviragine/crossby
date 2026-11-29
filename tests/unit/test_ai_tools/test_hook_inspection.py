@@ -1,8 +1,10 @@
-"""A read-only session never starts in a folder whose own hooks the tool would run.
+"""A read-only session in a folder whose own hooks the tool would run says so.
 
 On Cursor, Copilot, OpenCode and Antigravity CLI the read-only profile keeps
 hooks enabled, and a hook is a command that can change files (verified with
 sentinel hooks; see ``docs/unattended-headless-verification.md#project-hooks``).
+The session runs and reports the hooks as a warning; a caller that wants a
+refusal requires the ``hooks`` channel blocked.
 """
 
 from __future__ import annotations
@@ -13,9 +15,17 @@ from pathlib import Path
 import pytest
 
 from crossby.ai_tools.base import AbstractAITool
-from crossby.ai_tools.headless import HeadlessProjectHooksError
 from crossby.ai_tools.hook_inspection import project_hook_sources
-from crossby.api import AskRequest, CliBackend, ProjectHooksError, ProjectWorkspace, ask
+from crossby.api import (
+    AskRequest,
+    AskUnsupportedError,
+    CliBackend,
+    ProjectWorkspace,
+    RequirementNotMetError,
+    RestrictionChannel,
+    ask,
+    preflight,
+)
 from crossby.models.ai import AIToolID, HeadlessTerminalStatus
 from crossby.services import converse
 from crossby.services.converse import DEPTH_ENV
@@ -116,7 +126,7 @@ def _at_floor(monkeypatch: pytest.MonkeyPatch, tool: AIToolID, argv: list[str]) 
     return adapter
 
 
-def test_a_read_only_session_is_refused_before_anything_starts(
+def test_a_read_only_session_runs_and_warns_about_the_folders_hooks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write(tmp_path, ".cursor/hooks.json", HOOK)
@@ -124,20 +134,21 @@ def test_a_read_only_session_is_refused_before_anything_starts(
     adapter = _at_floor(
         monkeypatch, AIToolID.CURSOR, _recording_cli(record, SUCCESS[AIToolID.CURSOR], ())
     )
-    with pytest.raises(HeadlessProjectHooksError) as raised:
-        adapter.run_headless_session(_request(tmp_path, read_only=True))
-    assert raised.value.sources == (".cursor/hooks.json",)
-    assert "would run this folder's own hooks (.cursor/hooks.json)" in str(raised.value)
-    assert not record.exists()
-    # The same refusal surfaces at preflight.
-    with pytest.raises(HeadlessProjectHooksError):
-        adapter.preflight_headless_session(_request(tmp_path, read_only=True))
-    # Accepting the hooks explicitly runs the session.
+    result = adapter.run_headless_session(_request(tmp_path, read_only=True))
+    assert result.status is HeadlessTerminalStatus.SUCCEEDED
+    assert record.exists()
+    assert any(
+        "will run this folder's own hooks (.cursor/hooks.json)" in w for w in result.warnings
+    )
+    # Preflight reports the same warning, and starts nothing.
+    ready = adapter.preflight_headless_session(_request(tmp_path, read_only=True))
+    assert any("own hooks (.cursor/hooks.json)" in w for w in ready.warnings)
+    # Accepting the hooks explicitly runs the session without the warning.
     accepted = adapter.run_headless_session(
         _request(tmp_path, read_only=True, allow_project_hooks=True)
     )
     assert accepted.status is HeadlessTerminalStatus.SUCCEEDED
-    assert record.exists()
+    assert not any("own hooks" in w for w in accepted.warnings)
 
 
 def test_sessions_that_may_write_and_tools_that_disable_hooks_are_not_checked(
@@ -164,7 +175,17 @@ def test_sessions_that_may_write_and_tools_that_disable_hooks_are_not_checked(
     assert result.status is HeadlessTerminalStatus.SUCCEEDED
 
 
-def test_ask_names_the_hooks_and_honors_the_override(
+def _agy_request(folder: Path, **updates: object) -> AskRequest:
+    values: dict[str, object] = {
+        "backend": CliBackend(tool="antigravity-cli"),
+        "prompt": "q",
+        "workspace": ProjectWorkspace(path=folder),
+    }
+    values.update(updates)
+    return AskRequest(**values)  # type: ignore[arg-type]
+
+
+def test_ask_reports_the_hooks_and_honors_the_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write(tmp_path, ".agents/hooks.json", AGY_HOOK)
@@ -173,16 +194,54 @@ def test_ask_names_the_hooks_and_honors_the_override(
         AIToolID.ANTIGRAVITY_CLI,
         _recording_cli(tmp_path / "ran.json", SUCCESS[AIToolID.ANTIGRAVITY_CLI], ()),
     )
+    result = ask(_agy_request(tmp_path))
+    assert result.succeeded
+    assert any(".agents/hooks.json" in w for w in result.warnings)
+    accepted = ask(_agy_request(tmp_path, allow_project_hooks=True))
+    assert accepted.succeeded
+    assert not any("hooks.json" in w for w in accepted.warnings)
+
+
+def test_ask_preflight_reports_the_hooks_without_starting_the_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(tmp_path, ".agents/hooks.json", AGY_HOOK)
+    record = tmp_path / "ran.json"
+    _at_floor(
+        monkeypatch,
+        AIToolID.ANTIGRAVITY_CLI,
+        _recording_cli(record, SUCCESS[AIToolID.ANTIGRAVITY_CLI], ()),
+    )
+    report = preflight(_agy_request(tmp_path))
+    assert any(".agents/hooks.json" in w for w in report.warnings)
+    assert not record.exists()
+
+
+def test_requiring_the_hooks_channel_blocked_still_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(tmp_path, ".cursor/hooks.json", HOOK)
+    record = tmp_path / "ran.json"
+    _at_floor(monkeypatch, AIToolID.CURSOR, _recording_cli(record, SUCCESS[AIToolID.CURSOR], ()))
     request = AskRequest(
-        backend=CliBackend(tool="antigravity-cli"),
+        backend=CliBackend(tool="cursor"),
         prompt="q",
         workspace=ProjectWorkspace(path=tmp_path),
+        require_blocked=frozenset({RestrictionChannel.HOOKS}),
     )
-    with pytest.raises(ProjectHooksError) as raised:
+    with pytest.raises(RequirementNotMetError) as raised:
         ask(request)
-    assert raised.value.sources == (".agents/hooks.json",)
-    accepted = ask(request.model_copy(update={"allow_project_hooks": True}))
-    assert accepted.succeeded
+    assert [item.channel for item in raised.value.unmet] == [RestrictionChannel.HOOKS]
+    assert not record.exists()
+
+
+def test_the_old_refusal_errors_stay_importable() -> None:
+    from crossby.ai_tools import HeadlessProjectHooksError
+    from crossby.api import ProjectHooksError
+
+    assert issubclass(ProjectHooksError, AskUnsupportedError)
+    assert HeadlessProjectHooksError.__doc__ is not None
+    assert "No longer raised" in HeadlessProjectHooksError.__doc__
 
 
 def test_converse_passes_the_override_to_every_read_only_session(tmp_path: Path) -> None:
