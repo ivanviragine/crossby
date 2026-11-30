@@ -304,13 +304,13 @@ def _gateway(
         provider_company = _OPENCODE_PROVIDERS.get(provider.lower())
         if provider_company is None:
             raise RouteError(f"unknown OpenCode provider {provider!r}")
-        base_url = _opencode_base_url(provider, project, environment, home)
         domain = _PROVIDER_DOMAINS.get(provider.lower())
-        if base_url and not (domain and _host_in(base_url, domain)):
-            raise RouteError(
-                f"OpenCode provider {provider!r} is configured with baseURL {base_url!r}, "
-                "so the prompt does not go to that provider's own address"
-            )
+        for key, url in _opencode_endpoints(provider, name, project, environment, home).items():
+            if not (domain and _host_in(url, domain)):
+                raise RouteError(
+                    f"OpenCode provider {provider!r} is configured with {key} {url!r}, "
+                    "so the prompt does not go to that provider's own address"
+                )
     family = family_of(model)
     if family is None:
         raise RouteError(f"cannot tell which company's model {model!r} is")
@@ -318,27 +318,56 @@ def _gateway(
     return Route(family, companies, "the model name")
 
 
-def _opencode_base_url(
-    provider: str, project: Path, environment: Mapping[str, str], home: Path | None
-) -> str | None:
-    """The ``provider.<id>.options.baseURL`` OpenCode would use for ``provider``, if any.
+def _opencode_endpoints(
+    provider: str, model: str, project: Path, environment: Mapping[str, str], home: Path | None
+) -> dict[str, str]:
+    """The endpoint overrides OpenCode would use for ``provider`` and ``model``, by config key.
 
-    OpenCode layers its configuration, later layers winning: the user's
-    ``opencode.json[c]`` (under ``$XDG_CONFIG_HOME`` or ``~/.config``), the file named by
-    ``OPENCODE_CONFIG``, each ``opencode.json[c]`` from the Git root down to ``project``, the
-    ``.opencode`` folders' (``~/.opencode``, then each from the Git root down, then
-    ``OPENCODE_CONFIG_DIR``), and the inline ``OPENCODE_CONFIG_CONTENT``. A layer that cannot
-    be read raises :class:`RouteError`: an override in it would go unseen.
+    The keys are ``options.baseURL`` and ``api`` of ``provider.<id>``, and the model's own
+    ``models.<model>.provider.api``. Each is the value of the last layer that sets it, and all
+    of them are returned rather than the one OpenCode would pick, so none can hide another.
+
+    OpenCode layers its configuration, later layers winning: the user's ``config.json``,
+    ``opencode.json`` and ``opencode.jsonc`` (under ``$XDG_CONFIG_HOME`` or ``~/.config``), the
+    file named by ``OPENCODE_CONFIG``, each ``opencode.json[c]`` from the Git root down to
+    ``project``, the ``.opencode`` folders' (``~/.opencode``, then each from the Git root down,
+    then ``OPENCODE_CONFIG_DIR``), the inline ``OPENCODE_CONFIG_CONTENT``, and last the managed
+    ``opencode.json[c]`` of the system folder. A layer that cannot be read raises
+    :class:`RouteError`: an override in it would go unseen. Configuration delivered another way
+    (a remote ``.well-known`` or organization config, a macOS managed-preferences profile) is
+    not visible here.
     """
-    base_url: str | None = None
+    found: dict[str, str] = {}
     for config in _opencode_configs(project, environment, home):
         providers = config.get("provider")
         entry = providers.get(provider) if isinstance(providers, dict) else None
-        options = entry.get("options") if isinstance(entry, dict) else None
-        value = options.get("baseURL") if isinstance(options, dict) else None
-        if isinstance(value, str) and value:
-            base_url = value
-    return base_url
+        if not isinstance(entry, dict):
+            continue
+        options = entry.get("options")
+        models = entry.get("models")
+        model_entry = models.get(model) if isinstance(models, dict) else None
+        model_provider = model_entry.get("provider") if isinstance(model_entry, dict) else None
+        candidates = {
+            "options.baseURL": options.get("baseURL") if isinstance(options, dict) else None,
+            "api": entry.get("api"),
+            f"models.{model}.provider.api": (
+                model_provider.get("api") if isinstance(model_provider, dict) else None
+            ),
+        }
+        for key, value in candidates.items():
+            if isinstance(value, str) and value:
+                found[key] = value
+    return found
+
+
+def _opencode_managed_dir(environment: Mapping[str, str], platform: str | None = None) -> Path:
+    """The folder an administrator puts OpenCode's managed configuration in."""
+    system = sys.platform if platform is None else platform
+    if system == "darwin":
+        return Path("/Library/Application Support/opencode")
+    if system == "win32":
+        return Path(environment.get("ProgramData") or "C:/ProgramData") / "opencode"
+    return Path("/etc/opencode")
 
 
 def _opencode_configs(
@@ -347,7 +376,7 @@ def _opencode_configs(
     """OpenCode's configuration layers, lowest precedence first."""
     xdg = environment.get("XDG_CONFIG_HOME")
     user = (Path(xdg) if xdg else _home(home) / ".config") / "opencode"
-    paths = [user / "opencode.json", user / "opencode.jsonc"]
+    paths = [user / "config.json", user / "opencode.json", user / "opencode.jsonc"]
     if environment.get("OPENCODE_CONFIG"):
         paths.append(Path(environment["OPENCODE_CONFIG"]))
     folders = list(reversed(_up_to_git_root(project)))
@@ -360,6 +389,15 @@ def _opencode_configs(
         directories.append(Path(environment["OPENCODE_CONFIG_DIR"]))
     for directory in directories:
         paths += [directory / "opencode.json", directory / "opencode.jsonc"]
+    yield from _opencode_files(paths)
+    inline = environment.get("OPENCODE_CONFIG_CONTENT", "").strip()
+    if inline:
+        yield _opencode_config(inline, "OPENCODE_CONFIG_CONTENT")
+    managed = _opencode_managed_dir(environment)
+    yield from _opencode_files([managed / "opencode.json", managed / "opencode.jsonc"])
+
+
+def _opencode_files(paths: list[Path]) -> Iterator[dict[str, Any]]:
     for path in paths:
         if path.exists():
             try:
@@ -367,9 +405,6 @@ def _opencode_configs(
             except (OSError, UnicodeDecodeError) as error:
                 raise RouteError(f"cannot read {path}: {error}") from error
             yield _opencode_config(text, str(path))
-    inline = environment.get("OPENCODE_CONFIG_CONTENT", "").strip()
-    if inline:
-        yield _opencode_config(inline, "OPENCODE_CONFIG_CONTENT")
 
 
 def _opencode_config(text: str, where: str) -> dict[str, Any]:

@@ -20,6 +20,7 @@ from crossby.routes import Route, RouteError, company_name, family_of, route
 
 REAL_MANAGED_DIR = routes_module._claude_managed_dir
 REAL_CODEX_SYSTEM_CONFIG = routes_module._codex_system_config
+REAL_OPENCODE_MANAGED_DIR = routes_module._opencode_managed_dir
 
 
 class System(NamedTuple):
@@ -27,16 +28,22 @@ class System(NamedTuple):
 
     claude: Path  # a folder holding managed-settings.json and managed-settings.d/
     codex: Path  # the config.toml
+    opencode: Path  # a folder holding opencode.json[c]
 
 
 @pytest.fixture(autouse=True)
 def system(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> System:
     """Point the system-wide locations at empty folders, so no test reads the real machine."""
     found = System(
-        tmp_path / "system" / "claude-code", tmp_path / "system" / "codex" / "config.toml"
+        tmp_path / "system" / "claude-code",
+        tmp_path / "system" / "codex" / "config.toml",
+        tmp_path / "system" / "opencode",
     )
     monkeypatch.setattr(routes_module, "_claude_managed_dir", lambda platform=None: found.claude)
     monkeypatch.setattr(routes_module, "_codex_system_config", lambda platform=None: found.codex)
+    monkeypatch.setattr(
+        routes_module, "_opencode_managed_dir", lambda environment, platform=None: found.opencode
+    )
     return found
 
 
@@ -1101,6 +1108,140 @@ def test_jsonc_comments_are_removed_outside_strings_only() -> None:
     assert json.loads(_comments(text)) == {"a": "x // not a comment", "b": "/* nor this */", "c": 1}
     assert json.loads(_comments('{"a": "q\\" // still inside"}')) == {"a": 'q" // still inside'}
     assert json.loads(_trailing_commas('{"a": [1, 2,], "b": "x,}",}')) == {"a": [1, 2], "b": "x,}"}
+
+
+def _model_api(url: str, provider: str = "openai", model: str = "gpt-6-sol") -> str:
+    return json.dumps({"provider": {provider: {"models": {model: {"provider": {"api": url}}}}}})
+
+
+def test_a_model_specific_api_endpoint_is_an_unknown_recipient(project: Path, home: Path) -> None:
+    with pytest.raises(RouteError, match=r"models\.gpt-6-sol\.provider\.api.*gw\.example\.com"):
+        _go(
+            AIToolID.OPENCODE,
+            OPENAI,
+            project,
+            home,
+            OPENCODE_CONFIG_CONTENT=_model_api(GATEWAY),
+        )
+
+
+def test_a_model_specific_api_endpoint_at_the_providers_own_address_is_fine(
+    project: Path, home: Path
+) -> None:
+    result = _go(
+        AIToolID.OPENCODE,
+        OPENAI,
+        project,
+        home,
+        OPENCODE_CONFIG_CONTENT=_model_api("https://api.openai.com/v1"),
+    )
+    assert result.companies == ("opencode", "openai")
+
+
+def test_another_models_api_endpoint_does_not_matter(project: Path, home: Path) -> None:
+    result = _go(
+        AIToolID.OPENCODE,
+        OPENAI,
+        project,
+        home,
+        OPENCODE_CONFIG_CONTENT=_model_api(GATEWAY, model="gpt-other"),
+    )
+    assert result.companies == ("opencode", "openai")
+
+
+def test_a_model_name_with_a_slash_is_looked_up_whole(project: Path, home: Path) -> None:
+    with pytest.raises(RouteError, match=r"models\.anthropic/claude-opus-5-5\.provider\.api"):
+        _go(
+            AIToolID.OPENCODE,
+            "openrouter/anthropic/claude-opus-5-5",
+            project,
+            home,
+            OPENCODE_CONFIG_CONTENT=_model_api(
+                GATEWAY, provider="openrouter", model="anthropic/claude-opus-5-5"
+            ),
+        )
+
+
+def test_a_provider_level_api_endpoint_is_an_unknown_recipient(project: Path, home: Path) -> None:
+    config = json.dumps({"provider": {"openai": {"api": GATEWAY}}})
+    with pytest.raises(RouteError, match=r"api .*gw\.example\.com"):
+        _go(AIToolID.OPENCODE, OPENAI, project, home, OPENCODE_CONFIG_CONTENT=config)
+
+
+def test_a_first_party_base_url_does_not_hide_a_model_specific_gateway(
+    project: Path, home: Path
+) -> None:
+    # Every endpoint key is checked, so whichever OpenCode picks, none can hide another.
+    _write(project / "opencode.json", _opencode_config("https://api.openai.com/v1"))
+    with pytest.raises(RouteError, match=r"models\.gpt-6-sol\.provider\.api"):
+        _go(AIToolID.OPENCODE, OPENAI, project, home, OPENCODE_CONFIG_CONTENT=_model_api(GATEWAY))
+
+
+def test_the_global_config_json_counts_and_is_the_lowest_global_file(
+    project: Path, home: Path
+) -> None:
+    user = home / ".config" / "opencode"
+    first_party = _opencode_config("https://api.openai.com/v1")
+    _write(user / "config.json", _opencode_config(GATEWAY))
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, OPENAI, project, home)
+    # opencode.json is merged after config.json, so it wins.
+    _write(user / "opencode.json", first_party)
+    assert _go(AIToolID.OPENCODE, OPENAI, project, home).companies == ("opencode", "openai")
+    # ...and the other way round the gateway is the one in effect.
+    _write(user / "config.json", first_party)
+    _write(user / "opencode.json", _opencode_config(GATEWAY))
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, OPENAI, project, home)
+
+
+def test_the_managed_config_counts(project: Path, home: Path, system: System) -> None:
+    _write(system.opencode / "opencode.json", _opencode_config(GATEWAY))
+    with pytest.raises(RouteError, match=r"gw\.example\.com"):
+        _go(AIToolID.OPENCODE, OPENAI, project, home)
+    (system.opencode / "opencode.json").unlink()
+    _write(system.opencode / "opencode.jsonc", "// managed\n" + _opencode_config(GATEWAY))
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, OPENAI, project, home)
+
+
+def test_the_managed_config_wins_over_every_other_layer_including_the_inline_one(
+    project: Path, home: Path, system: System
+) -> None:
+    first_party = _opencode_config("https://api.openai.com/v1")
+    _write(system.opencode / "opencode.json", _opencode_config(GATEWAY))
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, OPENAI, project, home, OPENCODE_CONFIG_CONTENT=first_party)
+    # A managed first-party address overrides a gateway set lower down.
+    _write(system.opencode / "opencode.json", first_party)
+    _write(project / "opencode.json", _opencode_config(GATEWAY))
+    result = _go(
+        AIToolID.OPENCODE, OPENAI, project, home, OPENCODE_CONFIG_CONTENT=_opencode_config(GATEWAY)
+    )
+    assert result.companies == ("opencode", "openai")
+
+
+def test_an_unreadable_managed_opencode_config_raises(
+    project: Path, home: Path, system: System
+) -> None:
+    _write(system.opencode / "opencode.json", "{not json")
+    with pytest.raises(RouteError, match=r"opencode\.json"):
+        _go(AIToolID.OPENCODE, OPENAI, project, home)
+
+
+@pytest.mark.parametrize(
+    ("platform", "environment", "folder"),
+    [
+        ("linux", {}, "/etc/opencode"),
+        ("darwin", {}, "/Library/Application Support/opencode"),
+        ("win32", {}, "C:/ProgramData/opencode"),
+        ("win32", {"ProgramData": "D:/Data"}, "D:/Data/opencode"),
+    ],
+)
+def test_the_managed_opencode_folder_is_per_platform(
+    platform: str, environment: dict[str, str], folder: str
+) -> None:
+    assert REAL_OPENCODE_MANAGED_DIR(environment, platform) == Path(folder)
 
 
 # -- other tools ----------------------------------------------------------------------
