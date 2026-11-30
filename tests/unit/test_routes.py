@@ -702,6 +702,34 @@ def test_a_foreign_openai_base_url_raises_from_the_environment_or_the_config(
         _go(AIToolID.CODEX, None, project, home)
 
 
+def test_a_first_party_environment_address_does_not_hide_a_configured_gateway(
+    project: Path, home: Path, system: System
+) -> None:
+    _codex_config(home / ".codex", 'openai_base_url = "https://gw.example.com/v1"\n')
+    with pytest.raises(RouteError, match=r"openai_base_url.*gw\.example\.com"):
+        _go(AIToolID.CODEX, None, project, home, OPENAI_BASE_URL="https://api.openai.com/v1")
+    (home / ".codex" / "config.toml").unlink()
+    _codex_system(system, 'openai_base_url = "https://gw.example.com/v1"\n')
+    with pytest.raises(RouteError, match="openai_base_url"):
+        _go(AIToolID.CODEX, None, project, home, OPENAI_BASE_URL="https://api.openai.com/v1")
+
+
+def test_a_configured_first_party_address_does_not_hide_an_environment_gateway(
+    project: Path, home: Path
+) -> None:
+    _codex_config(home / ".codex", 'openai_base_url = "https://api.openai.com/v1"\n')
+    with pytest.raises(RouteError, match=r"OPENAI_BASE_URL.*gw\.example\.com"):
+        _go(AIToolID.CODEX, None, project, home, OPENAI_BASE_URL="https://gw.example.com/v1")
+
+
+def test_first_party_addresses_in_both_places_are_fine(project: Path, home: Path) -> None:
+    _codex_config(home / ".codex", 'openai_base_url = "https://api.openai.com/v1"\n')
+    result = _go(
+        AIToolID.CODEX, None, project, home, OPENAI_BASE_URL="https://eu.api.openai.com/v1"
+    )
+    assert result.companies == ("openai",)
+
+
 def test_the_bare_openai_apex_is_not_an_openai_api_address(project: Path, home: Path) -> None:
     with pytest.raises(RouteError):
         _go(AIToolID.CODEX, None, project, home, OPENAI_BASE_URL="https://openai.com/v1")

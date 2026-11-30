@@ -253,9 +253,14 @@ def _codex(model: str | None, environment: Mapping[str, str], home: Path | None)
 
     if provider != "openai":
         raise RouteError(f"Codex model_provider is {provider!r}, not openai ({source})")
-    base_url = environment.get("OPENAI_BASE_URL") or base_url
-    if base_url and not _host_in(str(base_url), "openai.com"):
-        raise RouteError(f"Codex base URL {str(base_url)!r} is not an OpenAI address")
+    # Both are checked, so neither can hide the other: the environment's first-party address
+    # must not mask a configured gateway, nor the other way round.
+    for name, url in (
+        ("OPENAI_BASE_URL", environment.get("OPENAI_BASE_URL")),
+        ("openai_base_url", base_url),
+    ):
+        if url and not _host_in(str(url), "openai.com"):
+            raise RouteError(f"Codex {name} {str(url)!r} is not an OpenAI address")
     if chatgpt_url and not (
         _host_in(str(chatgpt_url), "chatgpt.com", allow_apex=True)
         or _host_in(str(chatgpt_url), "openai.com")
