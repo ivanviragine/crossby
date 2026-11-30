@@ -1,8 +1,7 @@
 """The helpers that multi-turn callers build on are public API.
 
-``converse`` and ``panel`` run every turn through ``crossby.ai_tools`` sessions
-and a handful of helpers from ``crossby.services.ask``. A program that runs its
-own protocol the same way needs those helpers from a supported module.
+Programs that run their own discussion protocol use ``crossby.ai_tools``
+sessions and public helpers from ``crossby.api``.
 """
 
 from __future__ import annotations

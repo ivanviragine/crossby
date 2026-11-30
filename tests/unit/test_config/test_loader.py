@@ -63,6 +63,16 @@ class TestLoadConfig:
         config = load_config(tmp_path)
         assert isinstance(config, CrossbyConfig)
 
+    def test_legacy_panel_config_warns_and_keeps_other_settings(self, tmp_path):
+        (tmp_path / ".crossby.yml").write_text(
+            "ai:\n  default_tool: claude\npanels:\n  old_recipe: missing_fields\n"
+        )
+        with pytest.warns(UserWarning, match=r"panels:.*Comitia") as notices:
+            config = load_config(tmp_path)
+        assert len(notices) == 1
+        assert config.ai.default_tool == "claude"
+        assert "panels" not in config.model_dump()
+
     def test_full_config(self, tmp_path):
         data = {
             "version": 1,

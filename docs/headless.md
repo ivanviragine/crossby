@@ -74,10 +74,13 @@ names the build where it was verified.
 `resume_id` continues that exact native session; the result must report the
 same session, or it is invalid output. `read_only=True` applies the adapter's
 verified read-only profile, or refuses the request; it is never approximated
-with prompt text. Both are listed per tool, with their verified builds, under
-[Agent conversations](ask.md#agent-conversations), and the live evidence is in
-[unattended verification](unattended-headless-verification.md). Every
-unattended child also gets `PWD` set to its working directory: OpenCode takes
+with prompt text. The ask guide lists the read-only profiles by tool
+and build. [Read-only profiles](ask.md#read-only-profiles)
+
+The runtime evidence covers both read-only profiles and native resume.
+[Unattended verification](unattended-headless-verification.md)
+
+Every unattended child also gets `PWD` set to its working directory: OpenCode takes
 its working directory from an inherited `PWD` rather than from the process
 cwd, so it would otherwise act on the caller's folder.
 

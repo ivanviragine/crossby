@@ -847,11 +847,11 @@ def run_ask(
         HeadlessPreflightError,
         HeadlessTransportError,
     )
-    from crossby.services.converse import ConverseDepthError, check_depth, child_environment
+    from crossby.services.depth import DepthLimitError, check_depth, child_environment
 
     try:
         check_depth()
-    except ConverseDepthError as exc:
+    except DepthLimitError as exc:
         raise NestedAskError(str(exc)) from None
     active: SessionRunner = runner or AdapterRunner()
     started = clock()
@@ -915,7 +915,7 @@ def run_preflight(
 ) -> PreflightReport:
     """Check an ask without starting the agent; see :func:`crossby.api.preflight`."""
     from crossby.ai_tools.headless import HeadlessPreflightError, HeadlessRequirementError
-    from crossby.services.converse import PREFLIGHT_RESUME_ID, child_environment
+    from crossby.services.depth import PREFLIGHT_RESUME_ID, child_environment
 
     active: SessionRunner = runner or AdapterRunner()
     session = session_request(
@@ -924,9 +924,8 @@ def run_preflight(
         environment=child_environment(),
     )
     # Resolve every channel even when some required one is unmet: the report
-    # says what would block the ask instead of raising. A resumed probe is
-    # checked as a panel's later turns run, which refuses a build whose
-    # unattended resume was not verified; only the ID's shape is checked.
+    # says what would block the ask instead of raising. A resumed probe
+    # checks the tool's unattended resume support with a placeholder ID.
     probe = session.model_copy(
         update={
             "require_blocked": frozenset(),

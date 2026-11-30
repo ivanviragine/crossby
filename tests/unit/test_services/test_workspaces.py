@@ -34,7 +34,7 @@ from crossby.api import (
     verify_workspace,
 )
 from crossby.models.ai import AIToolID, HeadlessSessionRequest
-from crossby.services.converse import DEPTH_ENV
+from crossby.services.depth import DEPTH_ENV
 from crossby.utils.versioning import BinaryVersion, parse_semver
 from tests.unit.test_ai_tools.test_headless_adapters import CODEX_EVENTS, _jsonl
 
