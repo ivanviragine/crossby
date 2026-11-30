@@ -272,6 +272,12 @@ def converse(
         crossby converse claude codex --goal "Check whether this diagnosis is sound: ..."
         crossby converse claude cursor --goal-file goal.md --max-rounds 3 --json
     """
+    console.warn(
+        "`crossby converse` is deprecated and will be removed in a later release. "
+        "Run `comitia converse` with the same flags.",
+        soft_wrap=True,
+    )
+
     from crossby.services import converse as engine
     from crossby.services.journal import (
         JOURNAL_FILE,

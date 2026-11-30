@@ -70,6 +70,12 @@ def panel(
     gets it provisioned with its instructions and skills in its tool's own
     layout. Exit codes are those of `converse`.
     """
+    console.warn(
+        "`crossby panel` is deprecated and will be removed in a later release. "
+        "Run `comitia panel` with the same flags.",
+        soft_wrap=True,
+    )
+
     from crossby.config.loader import ConfigError, load_config
     from crossby.services.journal import (
         JOURNAL_FILE,

@@ -2,6 +2,8 @@
 
 `crossby.api` is the supported interface for programs that use crossby as a library. Everything it exports is the contract, and so are the exports of `crossby.ai_tools` and [`crossby.hooks`](hooks.md); every other module is internal. Before 1.0, patch releases keep it compatible and a minor release may change it only with a migration note, so pin a minor series (for example `crossby>=0.46,<0.47`). Serialized results carry a `schema_version` of their own.
 
+`crossby.api.panel`, `crossby.api.continue_panel`, `crossby.api.read_panel`, and `crossby.api.read_conversation` are deprecated and will be removed in a later release. Import the matching functions and their discussion types from `comitia.api` in an environment that satisfies Comitia’s Crossby dependency. [Comitia](https://github.com/ivanviragine/comitia)
+
 ```python
 from pathlib import Path
 

@@ -950,7 +950,11 @@ def test_the_api_reads_a_consultation_from_its_journal(tmp_path: Path) -> None:
     )
     journal.close()
 
-    read = api.read_conversation(path)
+    with pytest.warns(
+        DeprecationWarning,
+        match=r"crossby\.api\.read_conversation.*comitia\.api\.read_conversation",
+    ):
+        read = api.read_conversation(path)
     assert read.goal == GOAL and read.answered
     assert read.responder == api.ConverseParticipant(
         tool=AIToolID.CODEX, role=api.ConverseRole.RESPONDER, model="gpt-6"

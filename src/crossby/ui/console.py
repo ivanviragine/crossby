@@ -104,9 +104,9 @@ class Console:
         """Red error line to stderr."""
         self.err.print(f"  [error]{self.ERR} Error:[/] {message}")
 
-    def warn(self, message: str) -> None:
+    def warn(self, message: str, *, soft_wrap: bool | None = None) -> None:
         """Yellow warning line to stderr."""
-        self.err.print(f"  [warning]{self.WARN}[/] {message}")
+        self.err.print(f"  [warning]{self.WARN}[/] {message}", soft_wrap=soft_wrap)
 
     def info(self, message: str) -> None:
         """Info line to stdout."""
