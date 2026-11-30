@@ -151,7 +151,7 @@ def route(
     if tool is AIToolID.CLAUDE:
         return _claude(model, project, environment, home)
     if tool is AIToolID.CODEX:
-        return _codex(model, project, environment, home)
+        return _codex(model, environment, home)
     if tool in (AIToolID.ANTIGRAVITY_CLI, AIToolID.ANTIGRAVITY):
         return _antigravity(model)
     if tool in _GATEWAYS:
@@ -229,18 +229,17 @@ def _claude_managed_settings() -> list[Path]:
     return [folder / "managed-settings.json", *extra]
 
 
-def _codex(
-    model: str | None, project: Path, environment: Mapping[str, str], home: Path | None
-) -> Route:
+def _codex(model: str | None, environment: Mapping[str, str], home: Path | None) -> Route:
     codex_home = environment.get("CODEX_HOME")
     user_path = (Path(codex_home) if codex_home else _home(home) / ".codex") / "config.toml"
-    # Lowest precedence first: the system's, the user's, then each project's from the root down.
-    layers = [_codex_system_config(), user_path]
-    layers += [folder / ".codex" / "config.toml" for folder in reversed(_up_to_git_root(project))]
+    # Lowest precedence first: the system's, then the user's. A project's ``.codex/config.toml``
+    # is not read: Codex ignores ``model_provider``, ``model_providers``, ``openai_base_url`` and
+    # ``chatgpt_base_url`` there, so a project cannot change where prompts go.
     provider: Any = "openai"
     base_url: Any = None
+    chatgpt_url: Any = None
     source = "Codex defaults"
-    for path in layers:
+    for path in (_codex_system_config(), user_path):
         if path is None or not path.exists():
             continue
         try:
@@ -250,12 +249,18 @@ def _codex(
         source = str(path)
         provider = config.get("model_provider", provider)
         base_url = config.get("openai_base_url", base_url)
+        chatgpt_url = config.get("chatgpt_base_url", chatgpt_url)
 
     if provider != "openai":
         raise RouteError(f"Codex model_provider is {provider!r}, not openai ({source})")
     base_url = environment.get("OPENAI_BASE_URL") or base_url
     if base_url and not _host_in(str(base_url), "openai.com"):
         raise RouteError(f"Codex base URL {str(base_url)!r} is not an OpenAI address")
+    if chatgpt_url and not (
+        _host_in(str(chatgpt_url), "chatgpt.com", allow_apex=True)
+        or _host_in(str(chatgpt_url), "openai.com")
+    ):
+        raise RouteError(f"Codex chatgpt_base_url {str(chatgpt_url)!r} is not a ChatGPT address")
     family = family_of(model)
     if family not in (None, "openai"):
         raise RouteError(f"Codex sends prompts to OpenAI, not to {family} ({model!r})")
@@ -438,7 +443,11 @@ def _truthy(value: str | None) -> bool:
     return value is not None and value.strip().lower() not in ("", "0", "false", "no")
 
 
-def _host_in(url: str, domain: str) -> bool:
-    """Whether ``url`` points at a subdomain of ``domain``, such as ``api.`` + ``domain``."""
+def _host_in(url: str, domain: str, *, allow_apex: bool = False) -> bool:
+    """Whether ``url`` points at a subdomain of ``domain``, such as ``api.`` + ``domain``.
+
+    ``allow_apex`` accepts ``domain`` itself too, for a provider whose own address has no
+    subdomain (``chatgpt.com``).
+    """
     host = (urlparse(url).hostname or "").lower()
-    return host.endswith(f".{domain}")
+    return host.endswith(f".{domain}") or (allow_apex and host == domain)

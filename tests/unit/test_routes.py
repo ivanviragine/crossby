@@ -427,6 +427,7 @@ def test_an_anthropic_base_url_is_fine(url: str, project: Path, home: Path) -> N
         "https://api.anthropic.com@evil.example",
         "api.anthropic.com",
         "https://",
+        "https://anthropic.com",  # the issue's *.anthropic.com is a subdomain
     ],
 )
 def test_a_base_url_that_only_looks_like_anthropic_raises(
@@ -589,39 +590,74 @@ def test_the_user_codex_config_overrides_the_system_one(
     assert _go(AIToolID.CODEX, None, project, home).companies == ("openai",)
 
 
-def test_a_project_codex_config_counts_and_overrides_the_user_one(
-    project: Path, home: Path
-) -> None:
-    _codex_config(home / ".codex", 'model_provider = "openai"\n')
-    _codex_config(project / ".codex", 'model_provider = "ollama"\n')
-    with pytest.raises(RouteError, match="ollama"):
+def test_a_project_codex_config_cannot_change_where_prompts_go(project: Path, home: Path) -> None:
+    # Codex ignores these keys in a project's .codex/config.toml, trusted or not.
+    _codex_config(
+        project / ".codex",
+        'model_provider = "ollama"\nopenai_base_url = "https://gw.example.com/v1"\n'
+        'chatgpt_base_url = "https://gw.example.com/backend"\n',
+    )
+    assert _go(AIToolID.CODEX, None, project, home).companies == ("openai",)
+
+
+def test_a_project_codex_config_cannot_hide_the_users_gateway(project: Path, home: Path) -> None:
+    _codex_config(home / ".codex", 'openai_base_url = "https://gw.example.com/v1"\n')
+    _codex_config(project / ".codex", 'openai_base_url = "https://api.openai.com/v1"\n')
+    with pytest.raises(RouteError, match=r"gw\.example\.com"):
         _go(AIToolID.CODEX, None, project, home)
 
 
-def test_a_codex_config_at_the_git_root_counts_for_a_folder_inside_the_checkout(
-    tmp_path: Path, home: Path
+def test_a_project_codex_config_is_not_read_at_all(
+    tmp_path: Path, project: Path, home: Path
 ) -> None:
+    # Not even a Git root's, and an unparseable one does not raise.
     root = tmp_path / "mono"
     (root / ".git").mkdir(parents=True)
-    _codex_config(root / ".codex", 'model_provider = "ollama"\n')
+    _codex_config(root / ".codex", "model_provider = [unterminated")
     package = root / "packages" / "app"
-    package.mkdir(parents=True)
-    with pytest.raises(RouteError):
-        _go(AIToolID.CODEX, None, package, home)
-    # The folder's own config is closer and wins.
-    _codex_config(package / ".codex", 'model_provider = "openai"\n')
+    _codex_config(package / ".codex", "model_provider = [unterminated")
     assert _go(AIToolID.CODEX, None, package, home).companies == ("openai",)
 
 
-def test_an_unparseable_system_or_project_codex_config_raises(
+def test_the_chatgpt_base_url_counts_in_the_user_and_system_configs(
+    project: Path, home: Path, system: System
+) -> None:
+    gateway = 'chatgpt_base_url = "https://gw.example.com/backend"\n'
+    _codex_config(home / ".codex", gateway)
+    with pytest.raises(RouteError, match="chatgpt_base_url"):
+        _go(AIToolID.CODEX, None, project, home)
+    (home / ".codex" / "config.toml").unlink()
+    _codex_system(system, gateway)
+    with pytest.raises(RouteError, match="chatgpt_base_url"):
+        _go(AIToolID.CODEX, None, project, home)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://chatgpt.com/backend-api/",
+        "https://chat.chatgpt.com/backend-api/",
+        "https://api.openai.com/v1",
+    ],
+)
+def test_a_chatgpt_base_url_at_chatgpt_or_openai_is_fine(
+    url: str, project: Path, home: Path
+) -> None:
+    _codex_config(home / ".codex", f'chatgpt_base_url = "{url}"\n')
+    assert _go(AIToolID.CODEX, None, project, home).companies == ("openai",)
+
+
+def test_a_lookalike_chatgpt_base_url_raises(project: Path, home: Path) -> None:
+    _codex_config(home / ".codex", 'chatgpt_base_url = "https://chatgpt.com.evil.example/"\n')
+    with pytest.raises(RouteError):
+        _go(AIToolID.CODEX, None, project, home)
+
+
+def test_an_unparseable_system_codex_config_raises(
     project: Path, home: Path, system: System
 ) -> None:
     _codex_system(system, "model_provider = [unterminated")
     with pytest.raises(RouteError, match=r"config\.toml"):
-        _go(AIToolID.CODEX, None, project, home)
-    system.codex.unlink()
-    _codex_config(project / ".codex", "model_provider = [unterminated")
-    with pytest.raises(RouteError, match=r"\.codex"):
         _go(AIToolID.CODEX, None, project, home)
 
 
@@ -633,8 +669,9 @@ def test_the_source_is_the_closest_codex_config_that_exists(
     assert _go(AIToolID.CODEX, None, project, home).source == str(system.codex)
     user = _codex_config(home / ".codex", "")
     assert _go(AIToolID.CODEX, None, project, home).source == str(user)
-    own = _codex_config(project / ".codex", "")
-    assert _go(AIToolID.CODEX, None, project, home).source == str(own)
+    # A project's own file says nothing about the destination, so it is never the source.
+    _codex_config(project / ".codex", "")
+    assert _go(AIToolID.CODEX, None, project, home).source == str(user)
 
 
 @pytest.mark.parametrize(
@@ -663,6 +700,11 @@ def test_a_foreign_openai_base_url_raises_from_the_environment_or_the_config(
     _codex_config(home / ".codex", 'openai_base_url = "https://gw.example.com/v1"\n')
     with pytest.raises(RouteError):
         _go(AIToolID.CODEX, None, project, home)
+
+
+def test_the_bare_openai_apex_is_not_an_openai_api_address(project: Path, home: Path) -> None:
+    with pytest.raises(RouteError):
+        _go(AIToolID.CODEX, None, project, home, OPENAI_BASE_URL="https://openai.com/v1")
 
 
 def test_an_openai_base_url_is_fine(project: Path, home: Path) -> None:
