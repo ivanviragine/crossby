@@ -598,6 +598,74 @@ def test_a_folder_inside_a_checkout_overrides_the_root_config(tmp_path: Path, ho
     assert _go(AIToolID.OPENCODE, OPENAI, package, home).companies == ("opencode", "openai")
 
 
+def test_a_dot_opencode_config_in_the_project_counts(project: Path, home: Path) -> None:
+    _write(project / ".opencode" / "opencode.json", _opencode_config(GATEWAY))
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, OPENAI, project, home)
+    (project / ".opencode" / "opencode.json").unlink()
+    _write(
+        project / ".opencode" / "opencode.jsonc", "{ // gateway\n" + _opencode_config(GATEWAY)[1:]
+    )
+    with pytest.raises(RouteError, match=r"gw\.example\.com"):
+        _go(AIToolID.OPENCODE, OPENAI, project, home)
+
+
+def test_a_dot_opencode_config_at_the_git_root_counts_for_a_folder_inside(
+    tmp_path: Path, home: Path
+) -> None:
+    root = tmp_path / "mono"
+    (root / ".git").mkdir(parents=True)
+    _write(root / ".opencode" / "opencode.json", _opencode_config(GATEWAY))
+    package = root / "packages" / "app"
+    package.mkdir(parents=True)
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, OPENAI, package, home)
+
+
+def test_the_home_dot_opencode_and_opencode_config_dir_count(
+    project: Path, home: Path, tmp_path: Path
+) -> None:
+    _write(home / ".opencode" / "opencode.json", _opencode_config(GATEWAY))
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, OPENAI, project, home)
+    (home / ".opencode" / "opencode.json").unlink()
+    custom = tmp_path / "custom-config"
+    _write(custom / "opencode.json", _opencode_config(GATEWAY))
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, OPENAI, project, home, OPENCODE_CONFIG_DIR=str(custom))
+
+
+def test_dot_opencode_overrides_the_project_config_and_the_inline_config_overrides_both(
+    project: Path, home: Path
+) -> None:
+    first_party = _opencode_config("https://api.openai.com/v1")
+    # The project's own file points at a gateway; its .opencode folder points back.
+    _write(project / "opencode.json", _opencode_config(GATEWAY))
+    _write(project / ".opencode" / "opencode.json", first_party)
+    assert _go(AIToolID.OPENCODE, OPENAI, project, home).companies == ("opencode", "openai")
+    # And the other way round: .opencode wins, so the gateway is the one in effect.
+    _write(project / "opencode.json", first_party)
+    _write(project / ".opencode" / "opencode.json", _opencode_config(GATEWAY))
+    with pytest.raises(RouteError):
+        _go(AIToolID.OPENCODE, OPENAI, project, home)
+    # The inline config wins over .opencode.
+    assert _go(
+        AIToolID.OPENCODE, OPENAI, project, home, OPENCODE_CONFIG_CONTENT=first_party
+    ).companies == ("opencode", "openai")
+
+
+def test_a_missing_home_folder_does_not_stop_opencode_discovery(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_home() -> Path:
+        raise RuntimeError("no home")
+
+    monkeypatch.setattr(Path, "home", staticmethod(no_home))
+    xdg = tmp_path / "xdg"
+    result = route(AIToolID.OPENCODE, OPENAI, project=project, env={"XDG_CONFIG_HOME": str(xdg)})
+    assert result.companies == ("opencode", "openai")
+
+
 def test_a_config_above_a_folder_that_is_in_no_checkout_is_not_read(
     tmp_path: Path, home: Path
 ) -> None:

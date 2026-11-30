@@ -17,6 +17,7 @@ import os
 import re
 import tomllib
 from collections.abc import Iterator, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -256,9 +257,10 @@ def _opencode_base_url(
 
     OpenCode layers its configuration, later layers winning: the user's
     ``opencode.json[c]`` (under ``$XDG_CONFIG_HOME`` or ``~/.config``), the file named by
-    ``OPENCODE_CONFIG``, each ``opencode.json[c]`` from the Git root down to ``project``, and
-    the inline ``OPENCODE_CONFIG_CONTENT``. A layer that cannot be read raises
-    :class:`RouteError`: an override in it would go unseen.
+    ``OPENCODE_CONFIG``, each ``opencode.json[c]`` from the Git root down to ``project``, the
+    ``.opencode`` folders' (``~/.opencode``, then each from the Git root down, then
+    ``OPENCODE_CONFIG_DIR``), and the inline ``OPENCODE_CONFIG_CONTENT``. A layer that cannot
+    be read raises :class:`RouteError`: an override in it would go unseen.
     """
     base_url: str | None = None
     for config in _opencode_configs(project, environment, home):
@@ -280,8 +282,16 @@ def _opencode_configs(
     paths = [user / "opencode.json", user / "opencode.jsonc"]
     if environment.get("OPENCODE_CONFIG"):
         paths.append(Path(environment["OPENCODE_CONFIG"]))
-    for folder in reversed(_up_to_git_root(project)):
+    folders = list(reversed(_up_to_git_root(project)))
+    for folder in folders:
         paths += [folder / "opencode.json", folder / "opencode.jsonc"]
+    directories = [folder / ".opencode" for folder in folders]
+    with suppress(RouteError):  # without a home folder, ~/.opencode cannot be found
+        directories.insert(0, _home(home) / ".opencode")
+    if environment.get("OPENCODE_CONFIG_DIR"):
+        directories.append(Path(environment["OPENCODE_CONFIG_DIR"]))
+    for directory in directories:
+        paths += [directory / "opencode.json", directory / "opencode.jsonc"]
     for path in paths:
         if path.exists():
             try:
