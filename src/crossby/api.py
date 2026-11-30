@@ -58,6 +58,7 @@ from crossby.models.ai import (
     HeadlessFailureReason as FailureReason,
 )
 from crossby.models.config import MCPServerConfig
+from crossby.routes import Route, RouteError, company_name, family_of, route
 from crossby.services.ask import (
     ENVELOPE_VERSION,
     SCHEMA_VERSION,
@@ -176,6 +177,8 @@ __all__ = [
     "Restriction",
     "RestrictionChannel",
     "RestrictionState",
+    "Route",
+    "RouteError",
     "StopReason",
     "TextOutput",
     "UsageReport",
@@ -186,9 +189,11 @@ __all__ = [
     "WorkspaceError",
     "ask",
     "cleanup",
+    "company_name",
     "continue_panel",
     "describe_session_status",
     "failure_hint",
+    "family_of",
     "has_search_tool",
     "panel",
     "preflight",
@@ -199,6 +204,7 @@ __all__ = [
     "read_panel",
     "render_envelope",
     "render_panel_transcript",
+    "route",
     "run_cancellable",
     "verify_workspace",
 ]
