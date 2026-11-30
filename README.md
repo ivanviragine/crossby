@@ -38,7 +38,7 @@ The answer comes from a fresh session under that tool's own read-only mode, and 
 crossby handoff --from claude --to codex
 ```
 
-crossby summarizes your latest session and starts the other tool with it. Sources: Claude Code, Cursor, Codex, Copilot. [More](https://github.com/ivanviragine/crossby/blob/main/docs/handoff.md)
+Crossby summarizes a session from Claude Code, Cursor, Codex, Copilot, or Antigravity CLI and starts the other tool with it. [More](https://github.com/ivanviragine/crossby/blob/main/docs/handoff.md)
 
 ## Launch any tool the same way
 
@@ -132,7 +132,7 @@ Launching and handoff reach a wider set of tools than sync:
 | Cursor | ✓ | ✓ | ✓ | ✓ auto |
 | Copilot | ✓ | ✓ | ✓ | ✓ auto |
 | Codex | ✓ | ✓ | ✓ | ✓ auto |
-| Antigravity CLI | ✓ | ✓ | — | ✓ auto |
+| Antigravity CLI | ✓ | ✓ | ✓ | ✓ auto |
 | OpenCode | — | ✓ | — | ✓ auto |
 | Antigravity IDE | via Antigravity CLI | ✓ (GUI) | — | manual |
 | VS Code | — | ✓ (GUI) | — | manual |

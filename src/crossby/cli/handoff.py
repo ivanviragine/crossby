@@ -12,12 +12,8 @@ import typer
 
 from crossby.ui.console import console
 
-_UNSUPPORTED_SOURCES = {"antigravity-cli", "opencode", "antigravity", "vscode"}
+_UNSUPPORTED_SOURCES = {"opencode", "antigravity", "vscode"}
 _UNSUPPORTED_REASONS = {
-    "antigravity-cli": (
-        "Antigravity CLI stores conversations as opaque per-conversation SQLite "
-        "databases that are not yet supported (see follow-up issue)."
-    ),
     "opencode": (
         "OpenCode stores sessions in a SQLite database that is not yet supported "
         "(see follow-up issue)."
@@ -43,7 +39,8 @@ def handoff(
         "--session-id",
         help=(
             "Session ID to use. When omitted, an interactive picker is shown on TTY "
-            "when multiple matching sessions exist; otherwise the latest session is used."
+            "when multiple matching sessions exist; otherwise the latest session is used. "
+            "Antigravity CLI sessions without workspace metadata require this option."
         ),
     ),
     output: Path | None = typer.Option(
@@ -158,13 +155,15 @@ def handoff(
     # --- Locate source session --------------------------------------------
     source_adapter = AbstractAITool.get(source_id)
     try:
-        sessions = source_adapter.locate_sessions(project_root)
+        if session_id is not None:
+            chosen = source_adapter.locate_session(project_root, session_id)
+        else:
+            sessions = source_adapter.locate_sessions(project_root)
     except NotImplementedError:
         console.error(f"{source_id} does not support session handoff as a source.")
         raise typer.Exit(1) from None
 
     if session_id is not None:
-        chosen = next((s for s in sessions if s.session_id == session_id), None)
         if chosen is None:
             console.error(f"No {source_id} session with id '{session_id}' in {project_root}.")
             raise typer.Exit(1)
@@ -188,7 +187,11 @@ def handoff(
     console.step(f"Using {source_id} session {chosen.session_id} from {chosen.started_at}")
 
     # --- Read & summarize -------------------------------------------------
-    transcript = source_adapter.read_session(chosen)
+    try:
+        transcript = source_adapter.read_session(chosen)
+    except OSError as exc:
+        console.error(f"Could not read {source_id} session {chosen.session_id}: {exc}")
+        raise typer.Exit(1) from None
     if not transcript.turns:
         console.error(
             f"{source_id} session {chosen.session_id} has no readable turns — nothing to hand off."

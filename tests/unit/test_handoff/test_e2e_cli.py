@@ -1,14 +1,15 @@
-"""End-to-end test for `crossby handoff` — Claude source → Codex target.
+"""End-to-end tests for `crossby handoff`.
 
 Mocks only the external-process boundaries: `AbstractAITool.detect_installed`
 (so both adapters pass the installed check) and `subprocess.run` in the
-summarizer + CLI launch path. The Claude reader, the handoff writer, path
+summarizer + CLI launch path. The source readers, handoff writer, path
 resolution, and the Typer CLI itself all run for real.
 """
 
 from __future__ import annotations
 
 import errno
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -226,9 +227,62 @@ def test_handoff_output_from_different_cwd(
 
 def test_handoff_rejects_unsupported_source() -> None:
     runner = CliRunner()
-    result = runner.invoke(app, ["handoff", "--from", "antigravity-cli", "--to", "claude"])
+    result = runner.invoke(app, ["handoff", "--from", "antigravity", "--to", "claude"])
     assert result.exit_code == 1
-    assert "antigravity cli" in result.output.lower()
+    assert "Antigravity IDE sessions" in result.output
+
+
+@pytest.mark.parametrize("explicit", [True, False], ids=["explicit-id", "matched-workspace"])
+def test_handoff_antigravity_cli_to_codex(
+    fixtures_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, explicit: bool
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    home = tmp_path / "home"
+    monkeypatch.setattr(Path, "home", lambda: home)
+    storage = home / ".gemini" / "antigravity-cli"
+    logs = storage / "brain" / "example" / ".system_generated" / "logs"
+    logs.mkdir(parents=True)
+    shutil.copyfile(fixtures_dir / "antigravity_cli_full.jsonl", logs / "transcript_full.jsonl")
+
+    runner = CliRunner()
+    args = ["handoff", "--from", "antigravity-cli", "--to", "codex", "--path", str(project)]
+    args.append("--no-launch")
+    if explicit:
+        result = runner.invoke(app, args)
+        assert result.exit_code == 1
+        assert "No antigravity-cli sessions" in result.output
+        assert "--session-id" in result.output
+        args.extend(["--session-id", "example"])
+    else:
+        (storage / "history.jsonl").write_text(
+            json.dumps({"conversationId": "example", "workspace": str(project)}), encoding="utf-8"
+        )
+
+    prompts: list[str] = []
+
+    def run_agy(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert cmd[0] == "agy"
+        assert kwargs["cwd"] == project.resolve()
+        prompts.append(cmd[cmd.index("--print") + 1])
+        return subprocess.CompletedProcess(cmd, 0, stdout=_JSON_SUMMARY, stderr="")
+
+    with (
+        patch.object(AbstractAITool, "detect_installed", return_value=[AIToolID.ANTIGRAVITY_CLI]),
+        patch("subprocess.run", side_effect=run_agy),
+    ):
+        result = runner.invoke(app, args)
+
+    assert result.exit_code == 0, result.output
+    assert len(prompts) == 1
+    prompt = prompts[0]
+    assert "Check the unit tests." in prompt
+    assert "tool_call: run_command" in prompt
+    assert "12 tests passed." in prompt
+    assert "Injected" not in prompt
+    assert "Internal reasoning." not in prompt
+    (handoff,) = (project / ".crossby" / "handoffs").glob("HANDOFF-*.md")
+    assert "antigravity-cli → codex" in handoff.read_text(encoding="utf-8")
 
 
 def test_handoff_rejects_non_headless_summarizer_tool(

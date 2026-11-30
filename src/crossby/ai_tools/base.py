@@ -1891,6 +1891,13 @@ class AbstractAITool(ABC):
         """
         raise NotImplementedError(f"{self.TOOL_ID} does not support session handoff")
 
+    def locate_session(self, project_path: Path, session_id: str) -> SessionRef | None:
+        """Look up an explicitly requested session for handoff."""
+        return next(
+            (ref for ref in self.locate_sessions(project_path) if ref.session_id == session_id),
+            None,
+        )
+
     def read_session(self, ref: SessionRef) -> ConversationTranscript:
         """Parse the session pointed to by ``ref`` into a ConversationTranscript.
 

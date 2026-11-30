@@ -1335,11 +1335,13 @@ Session IDs are extracted automatically from transcripts when `--transcript` is 
 
 ### Handoff Sources & Targets
 
-Handoff readers return only user messages and visible assistant responses,
-including progress updates. Filter reasoning, tool calls/results, source
-system/developer instructions, and empty turns before token-budget truncation.
-Use the source event and content-block types: Claude tool results use `user`
-events, so filtering roles alone is insufficient.
+Handoff readers return user messages and visible assistant responses, including
+progress updates. Antigravity CLI also returns tool calls and results, including
+recognized background task completions. Filter reasoning, source instructions,
+and empty turns before token-budget truncation. Check source event and content
+types because Claude tool results can use `user` events. Antigravity CLI uses
+the native history's conversation ID and absolute workspace path for automatic
+selection. Conversations without a verified workspace require `--session-id`.
 
 | Tool                                  | Source (read)                                        | Target (launch) |
 | ------------------------------------- | ---------------------------------------------------- | --------------- |
@@ -1347,7 +1349,8 @@ events, so filtering roles alone is insufficient.
 | Cursor                                | ✓ (`~/.cursor/projects/<encoded>/**/*.json`, chat-shaped) | ✓        |
 | Codex                                 | ✓ (`~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`)   | ✓               |
 | Copilot                               | ✓ (`~/.copilot/session-state/<id>/events.jsonl`)     | ✓               |
-| Antigravity CLI, OpenCode, Antigravity IDE, VS Code| —                                        | ✓               |
+| Antigravity CLI                       | ✓ (`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript{_full,}.jsonl`) | ✓ |
+| OpenCode, Antigravity IDE, VS Code     | —                                                    | ✓               |
 
 ### Agent conversations (`crossby ask` / `crossby converse`)
 
