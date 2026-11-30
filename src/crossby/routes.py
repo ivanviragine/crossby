@@ -26,7 +26,7 @@ from urllib.parse import urlparse
 
 from crossby.models.ai import AIToolID
 
-__all__ = ["Route", "RouteError", "company_name", "family_of", "route"]
+__all__ = ["COMPANIES", "Route", "RouteError", "company_name", "family_of", "route"]
 
 
 @dataclass(frozen=True)
@@ -75,6 +75,10 @@ _COMPANY_NAMES = {
     "microsoft": "Microsoft",
     "openrouter": "OpenRouter",
 }
+
+COMPANIES: tuple[str, ...] = tuple(_COMPANY_NAMES)
+"""Company keys with explicit display names in :func:`company_name`."""
+
 
 # Claude Code's cloud-provider switches, in the order they are checked: who each adds, the
 # variable that points it at a gateway instead (https://code.claude.com/docs/en/llm-gateway-connect),

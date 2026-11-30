@@ -30,7 +30,7 @@ from pathlib import Path
 
 from crossby.models.ai import AIToolID
 
-__all__ = ["AgentProcess", "agent_ancestors", "nearest_agent", "under_agent"]
+__all__ = ["AgentProcess", "agent_ancestors", "nearest_agent", "parent_program", "under_agent"]
 
 _MAX_LEVELS = 64
 _COMMAND_TIMEOUT_SECONDS = 5.0
@@ -84,6 +84,14 @@ def agent_ancestors() -> tuple[AgentProcess, ...]:
 def nearest_agent() -> AgentProcess | None:
     """The coding agent closest above this process, or ``None`` when there is none."""
     return next(_agents(), None)
+
+
+def parent_program() -> str | None:
+    """The OS-reported short name of the immediate parent, or ``None`` when unavailable."""
+    found = _parent_and_name(_parent_pid())
+    if found is None:
+        return None
+    return os.path.basename(found[1].strip()) or None
 
 
 def under_agent(env: Mapping[str, str] | None = None) -> bool:

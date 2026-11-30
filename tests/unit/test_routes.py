@@ -70,6 +70,12 @@ def _go(tool: AIToolID, model: str | None, project: Path, home: Path, **env: str
     return route(tool, model, project=project, env=env, home=home)
 
 
+def test_companies_lists_the_keys_with_display_names() -> None:
+    assert "COMPANIES" in api.__all__
+    assert isinstance(api.COMPANIES, tuple)
+    assert list(api.COMPANIES) == list(routes_module._COMPANY_NAMES)
+
+
 # -- family_of ------------------------------------------------------------------------
 
 FAMILIES = [

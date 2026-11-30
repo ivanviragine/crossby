@@ -40,6 +40,14 @@ def test_the_exports_are_the_real_functions(name: str) -> None:
     assert getattr(api, name) is getattr(ask_service, name)
 
 
+@pytest.mark.parametrize("tool", list(AIToolID))
+def test_tool_display_name_uses_the_registered_adapter(tool: AIToolID) -> None:
+    assert "tool_display_name" in api.__all__
+    assert (
+        api.tool_display_name(tool) == ai_tools.AbstractAITool.get(tool).capabilities().display_name
+    )
+
+
 def test_token_usage_is_exported_from_ai_tools() -> None:
     assert "TokenUsage" in ai_tools.__all__
     assert ai_tools.TokenUsage is ModelTokenUsage
