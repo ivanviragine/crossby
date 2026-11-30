@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import tomllib
 from collections.abc import Iterator, Mapping
 from contextlib import suppress
@@ -150,7 +151,7 @@ def route(
     if tool is AIToolID.CLAUDE:
         return _claude(model, project, environment, home)
     if tool is AIToolID.CODEX:
-        return _codex(model, environment, home)
+        return _codex(model, project, environment, home)
     if tool in (AIToolID.ANTIGRAVITY_CLI, AIToolID.ANTIGRAVITY):
         return _antigravity(model)
     if tool in _GATEWAYS:
@@ -166,10 +167,13 @@ def _claude(
     if family not in (None, "anthropic"):
         raise RouteError(f"Claude Code sends prompts to Anthropic, not to {family} ({model!r})")
     settings: dict[str, str] = {}
+    # Lowest precedence first: the user's, the shared project's, the project's own, then the
+    # managed settings, which no other level overrides.
     for path in (
         _claude_user_settings(environment, home),
         project / ".claude" / "settings.json",
         project / ".claude" / "settings.local.json",
+        *_claude_managed_settings(),
     ):
         settings.update(_settings_env(path))
     # A variable in a settings file's ``env`` block wins over the same one in the shell.
@@ -197,27 +201,71 @@ def _claude_user_settings(environment: Mapping[str, str], home: Path | None) -> 
     return _home(home) / ".claude" / "settings.json"
 
 
-def _codex(model: str | None, environment: Mapping[str, str], home: Path | None) -> Route:
-    codex_home = environment.get("CODEX_HOME")
-    config_path = (Path(codex_home) if codex_home else _home(home) / ".codex") / "config.toml"
-    config: dict[str, Any] = {}
-    if config_path.exists():
-        try:
-            config = tomllib.loads(config_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
-            raise RouteError(f"cannot read {config_path}: {error}") from error
+def _claude_managed_dir(platform: str | None = None) -> Path:
+    """The folder an administrator puts Claude Code's managed settings in."""
+    system = sys.platform if platform is None else platform
+    if system == "darwin":
+        return Path("/Library/Application Support/ClaudeCode")
+    if system == "win32":
+        return Path("C:/Program Files/ClaudeCode")
+    return Path("/etc/claude-code")
 
-    provider = config.get("model_provider", "openai")
+
+def _claude_managed_settings() -> list[Path]:
+    """``managed-settings.json``, then each ``managed-settings.d/*.json`` in name order.
+
+    Settings that an organization delivers another way (its server, a macOS configuration
+    profile, the Windows registry) are not files and cannot be seen here.
+    """
+    folder = _claude_managed_dir()
+    drop_ins = folder / "managed-settings.d"
+    try:
+        extra = sorted(
+            (p for p in drop_ins.glob("*.json") if not p.name.startswith(".")),
+            key=lambda p: p.name,
+        )
+    except OSError as error:
+        raise RouteError(f"cannot read {drop_ins}: {error}") from error
+    return [folder / "managed-settings.json", *extra]
+
+
+def _codex(
+    model: str | None, project: Path, environment: Mapping[str, str], home: Path | None
+) -> Route:
+    codex_home = environment.get("CODEX_HOME")
+    user_path = (Path(codex_home) if codex_home else _home(home) / ".codex") / "config.toml"
+    # Lowest precedence first: the system's, the user's, then each project's from the root down.
+    layers = [_codex_system_config(), user_path]
+    layers += [folder / ".codex" / "config.toml" for folder in reversed(_up_to_git_root(project))]
+    provider: Any = "openai"
+    base_url: Any = None
+    source = "Codex defaults"
+    for path in layers:
+        if path is None or not path.exists():
+            continue
+        try:
+            config = tomllib.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+            raise RouteError(f"cannot read {path}: {error}") from error
+        source = str(path)
+        provider = config.get("model_provider", provider)
+        base_url = config.get("openai_base_url", base_url)
+
     if provider != "openai":
-        raise RouteError(f"Codex model_provider is {provider!r}, not openai ({config_path})")
-    base_url = environment.get("OPENAI_BASE_URL") or config.get("openai_base_url")
+        raise RouteError(f"Codex model_provider is {provider!r}, not openai ({source})")
+    base_url = environment.get("OPENAI_BASE_URL") or base_url
     if base_url and not _host_in(str(base_url), "openai.com"):
         raise RouteError(f"Codex base URL {str(base_url)!r} is not an OpenAI address")
     family = family_of(model)
     if family not in (None, "openai"):
         raise RouteError(f"Codex sends prompts to OpenAI, not to {family} ({model!r})")
-    source = str(config_path) if config_path.exists() else "Codex defaults"
     return Route("openai", ("openai",), source)
+
+
+def _codex_system_config(platform: str | None = None) -> Path | None:
+    """Codex's system-wide configuration file, which only Unix has."""
+    system = sys.platform if platform is None else platform
+    return None if system == "win32" else Path("/etc/codex/config.toml")
 
 
 def _antigravity(model: str | None) -> Route:

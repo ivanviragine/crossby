@@ -9,12 +9,35 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
 import crossby.api as api
+import crossby.routes as routes_module
 from crossby.models.ai import AIToolID
 from crossby.routes import Route, RouteError, company_name, family_of, route
+
+REAL_MANAGED_DIR = routes_module._claude_managed_dir
+REAL_CODEX_SYSTEM_CONFIG = routes_module._codex_system_config
+
+
+class System(NamedTuple):
+    """Where the tools' system-wide settings are, for the test."""
+
+    claude: Path  # a folder holding managed-settings.json and managed-settings.d/
+    codex: Path  # the config.toml
+
+
+@pytest.fixture(autouse=True)
+def system(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> System:
+    """Point the system-wide locations at empty folders, so no test reads the real machine."""
+    found = System(
+        tmp_path / "system" / "claude-code", tmp_path / "system" / "codex" / "config.toml"
+    )
+    monkeypatch.setattr(routes_module, "_claude_managed_dir", lambda platform=None: found.claude)
+    monkeypatch.setattr(routes_module, "_codex_system_config", lambda platform=None: found.codex)
+    return found
 
 
 @pytest.fixture
@@ -275,6 +298,107 @@ def test_claude_platform_on_aws_is_not_modeled(project: Path, home: Path) -> Non
         _go(AIToolID.CLAUDE, None, project, home, CLAUDE_CODE_USE_ANTHROPIC_AWS="1")
 
 
+def _managed(system: System, env: dict[str, str], name: str = "managed-settings.json") -> Path:
+    path = system.claude / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"env": env}), encoding="utf-8")
+    return path
+
+
+def test_a_managed_gateway_is_an_unknown_recipient(
+    project: Path, home: Path, system: System
+) -> None:
+    _managed(system, {"ANTHROPIC_BASE_URL": "https://gw.example.com"})
+    with pytest.raises(RouteError, match=r"gw\.example\.com"):
+        _go(AIToolID.CLAUDE, None, project, home)
+
+
+def test_managed_settings_win_over_every_other_level_and_the_shell(
+    project: Path, home: Path, system: System
+) -> None:
+    off = {"CLAUDE_CODE_USE_BEDROCK": "0"}
+    _claude_settings(home, off)
+    _claude_settings(project, off)
+    _claude_settings(project, off, "settings.local.json")
+    _managed(system, {"CLAUDE_CODE_USE_BEDROCK": "1"})
+    result = _go(AIToolID.CLAUDE, None, project, home, CLAUDE_CODE_USE_BEDROCK="0")
+    assert result.companies == ("amazon", "anthropic")
+
+
+def test_a_managed_first_party_address_overrides_a_gateway_set_lower_down(
+    project: Path, home: Path, system: System
+) -> None:
+    _claude_settings(project, {"ANTHROPIC_BASE_URL": "https://gw.example.com"})
+    _managed(system, {"ANTHROPIC_BASE_URL": "https://api.anthropic.com"})
+    assert _go(AIToolID.CLAUDE, None, project, home).companies == ("anthropic",)
+
+
+def test_managed_drop_ins_apply_after_the_main_file_in_name_order(
+    project: Path, home: Path, system: System
+) -> None:
+    gateway = {"ANTHROPIC_BASE_URL": "https://gw.example.com"}
+    first_party = {"ANTHROPIC_BASE_URL": "https://api.anthropic.com"}
+    _managed(system, gateway)
+    _managed(system, first_party, "managed-settings.d/20-b.json")
+    assert _go(AIToolID.CLAUDE, None, project, home).companies == ("anthropic",)
+    # Name order decides: the later name wins, whichever file was written first.
+    _managed(system, first_party, "managed-settings.d/10-a.json")
+    _managed(system, gateway, "managed-settings.d/30-c.json")
+    with pytest.raises(RouteError):
+        _go(AIToolID.CLAUDE, None, project, home)
+
+
+def test_managed_drop_ins_that_are_hidden_or_not_json_are_ignored(
+    project: Path, home: Path, system: System
+) -> None:
+    gateway = {"ANTHROPIC_BASE_URL": "https://gw.example.com"}
+    _managed(system, gateway, "managed-settings.d/.hidden.json")
+    (system.claude / "managed-settings.d" / "notes.txt").write_text("{not json", encoding="utf-8")
+    assert _go(AIToolID.CLAUDE, None, project, home).companies == ("anthropic",)
+
+
+def test_managed_env_blocks_merge_key_by_key_across_files(
+    project: Path, home: Path, system: System
+) -> None:
+    _managed(system, {"CLAUDE_CODE_USE_BEDROCK": "1"})
+    _managed(
+        system,
+        {"ANTHROPIC_BEDROCK_BASE_URL": "https://gateway.example.com"},
+        "managed-settings.d/10-gateway.json",
+    )
+    with pytest.raises(RouteError, match="ANTHROPIC_BEDROCK_BASE_URL"):
+        _go(AIToolID.CLAUDE, None, project, home)
+
+
+@pytest.mark.parametrize("content", ["{not json", "[]"])
+def test_an_unreadable_managed_settings_file_raises(
+    content: str, project: Path, home: Path, system: System
+) -> None:
+    system.claude.mkdir(parents=True)
+    (system.claude / "managed-settings.json").write_text(content, encoding="utf-8")
+    with pytest.raises(RouteError, match=r"managed-settings\.json"):
+        _go(AIToolID.CLAUDE, None, project, home)
+
+
+def test_an_unreadable_managed_drop_in_raises(project: Path, home: Path, system: System) -> None:
+    (system.claude / "managed-settings.d").mkdir(parents=True)
+    (system.claude / "managed-settings.d" / "10-bad.json").write_text("{nope", encoding="utf-8")
+    with pytest.raises(RouteError, match=r"10-bad\.json"):
+        _go(AIToolID.CLAUDE, None, project, home)
+
+
+@pytest.mark.parametrize(
+    ("platform", "folder"),
+    [
+        ("linux", "/etc/claude-code"),
+        ("darwin", "/Library/Application Support/ClaudeCode"),
+        ("win32", "C:/Program Files/ClaudeCode"),
+    ],
+)
+def test_the_managed_settings_folder_is_per_platform(platform: str, folder: str) -> None:
+    assert REAL_MANAGED_DIR(platform) == Path(folder)
+
+
 def test_a_foreign_anthropic_base_url_raises(project: Path, home: Path) -> None:
     with pytest.raises(RouteError, match=r"gw\.example\.com"):
         _go(AIToolID.CLAUDE, None, project, home, ANTHROPIC_BASE_URL="https://gw.example.com")
@@ -435,6 +559,94 @@ def test_codex_home_is_honored(project: Path, home: Path, tmp_path: Path) -> Non
     assert _go(AIToolID.CODEX, None, project, home).source == str(home / ".codex" / "config.toml")
     with pytest.raises(RouteError, match="ollama"):
         _go(AIToolID.CODEX, None, project, home, CODEX_HOME=str(elsewhere))
+
+
+def _codex_system(system: System, text: str) -> Path:
+    system.codex.parent.mkdir(parents=True, exist_ok=True)
+    system.codex.write_text(text, encoding="utf-8")
+    return system.codex
+
+
+def test_the_system_codex_config_counts(project: Path, home: Path, system: System) -> None:
+    _codex_system(system, 'model_provider = "azure"\n')
+    with pytest.raises(RouteError, match="azure"):
+        _go(AIToolID.CODEX, None, project, home)
+    _codex_system(system, 'openai_base_url = "https://gw.example.com/v1"\n')
+    with pytest.raises(RouteError, match=r"gw\.example\.com"):
+        _go(AIToolID.CODEX, None, project, home)
+
+
+def test_the_user_codex_config_overrides_the_system_one(
+    project: Path, home: Path, system: System
+) -> None:
+    _codex_system(
+        system, 'model_provider = "azure"\nopenai_base_url = "https://gw.example.com/v1"\n'
+    )
+    _codex_config(
+        home / ".codex",
+        'model_provider = "openai"\nopenai_base_url = "https://api.openai.com/v1"\n',
+    )
+    assert _go(AIToolID.CODEX, None, project, home).companies == ("openai",)
+
+
+def test_a_project_codex_config_counts_and_overrides_the_user_one(
+    project: Path, home: Path
+) -> None:
+    _codex_config(home / ".codex", 'model_provider = "openai"\n')
+    _codex_config(project / ".codex", 'model_provider = "ollama"\n')
+    with pytest.raises(RouteError, match="ollama"):
+        _go(AIToolID.CODEX, None, project, home)
+
+
+def test_a_codex_config_at_the_git_root_counts_for_a_folder_inside_the_checkout(
+    tmp_path: Path, home: Path
+) -> None:
+    root = tmp_path / "mono"
+    (root / ".git").mkdir(parents=True)
+    _codex_config(root / ".codex", 'model_provider = "ollama"\n')
+    package = root / "packages" / "app"
+    package.mkdir(parents=True)
+    with pytest.raises(RouteError):
+        _go(AIToolID.CODEX, None, package, home)
+    # The folder's own config is closer and wins.
+    _codex_config(package / ".codex", 'model_provider = "openai"\n')
+    assert _go(AIToolID.CODEX, None, package, home).companies == ("openai",)
+
+
+def test_an_unparseable_system_or_project_codex_config_raises(
+    project: Path, home: Path, system: System
+) -> None:
+    _codex_system(system, "model_provider = [unterminated")
+    with pytest.raises(RouteError, match=r"config\.toml"):
+        _go(AIToolID.CODEX, None, project, home)
+    system.codex.unlink()
+    _codex_config(project / ".codex", "model_provider = [unterminated")
+    with pytest.raises(RouteError, match=r"\.codex"):
+        _go(AIToolID.CODEX, None, project, home)
+
+
+def test_the_source_is_the_closest_codex_config_that_exists(
+    project: Path, home: Path, system: System
+) -> None:
+    assert _go(AIToolID.CODEX, None, project, home).source == "Codex defaults"
+    _codex_system(system, "")
+    assert _go(AIToolID.CODEX, None, project, home).source == str(system.codex)
+    user = _codex_config(home / ".codex", "")
+    assert _go(AIToolID.CODEX, None, project, home).source == str(user)
+    own = _codex_config(project / ".codex", "")
+    assert _go(AIToolID.CODEX, None, project, home).source == str(own)
+
+
+@pytest.mark.parametrize(
+    ("platform", "path"),
+    [
+        ("linux", Path("/etc/codex/config.toml")),
+        ("darwin", Path("/etc/codex/config.toml")),
+        ("win32", None),
+    ],
+)
+def test_the_system_codex_config_is_unix_only(platform: str, path: Path | None) -> None:
+    assert REAL_CODEX_SYSTEM_CONFIG(platform) == path
 
 
 def test_an_unparseable_codex_config_raises(project: Path, home: Path) -> None:
