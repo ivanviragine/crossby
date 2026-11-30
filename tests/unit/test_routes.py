@@ -163,10 +163,116 @@ def test_claude_settings_merge_with_later_files_winning(project: Path, home: Pat
     assert _go(AIToolID.CLAUDE, None, project, home).companies == ("anthropic",)
 
 
-def test_the_process_environment_wins_over_every_settings_file(project: Path, home: Path) -> None:
+def test_a_settings_file_wins_over_the_process_environment(project: Path, home: Path) -> None:
+    # Claude Code applies a settings file's env block over the same variable in the shell.
     _claude_settings(project, {"CLAUDE_CODE_USE_BEDROCK": "1"})
     result = _go(AIToolID.CLAUDE, None, project, home, CLAUDE_CODE_USE_BEDROCK="0")
+    assert result.companies == ("amazon", "anthropic")
+    _claude_settings(project, {"CLAUDE_CODE_USE_BEDROCK": "0"})
+    result = _go(AIToolID.CLAUDE, None, project, home, CLAUDE_CODE_USE_BEDROCK="1")
     assert result.companies == ("anthropic",)
+
+
+def test_the_process_environment_counts_where_no_settings_file_sets_the_variable(
+    project: Path, home: Path
+) -> None:
+    _claude_settings(project, {"UNRELATED": "x"})
+    result = _go(AIToolID.CLAUDE, None, project, home, CLAUDE_CODE_USE_VERTEX="1")
+    assert result.companies == ("google", "anthropic")
+
+
+def test_a_settings_gateway_wins_over_an_anthropic_address_in_the_shell(
+    project: Path, home: Path
+) -> None:
+    _claude_settings(project, {"ANTHROPIC_BASE_URL": "https://gw.example.com"})
+    with pytest.raises(RouteError, match=r"gw\.example\.com"):
+        _go(AIToolID.CLAUDE, None, project, home, ANTHROPIC_BASE_URL="https://api.anthropic.com")
+
+
+@pytest.mark.parametrize(
+    ("switch", "gateway_variable", "own_address", "company"),
+    [
+        (
+            "CLAUDE_CODE_USE_BEDROCK",
+            "ANTHROPIC_BEDROCK_BASE_URL",
+            "https://bedrock-runtime.us-east-1.amazonaws.com",
+            "amazon",
+        ),
+        (
+            "CLAUDE_CODE_USE_VERTEX",
+            "ANTHROPIC_VERTEX_BASE_URL",
+            "https://us-east5-aiplatform.googleapis.com/v1",
+            "google",
+        ),
+        (
+            "CLAUDE_CODE_USE_FOUNDRY",
+            "ANTHROPIC_FOUNDRY_BASE_URL",
+            "https://my-resource.services.ai.azure.com/anthropic",
+            "microsoft",
+        ),
+    ],
+)
+def test_a_cloud_gateway_is_an_unknown_recipient_but_the_clouds_own_address_is_not(
+    switch: str,
+    gateway_variable: str,
+    own_address: str,
+    company: str,
+    project: Path,
+    home: Path,
+) -> None:
+    with pytest.raises(RouteError, match=gateway_variable):
+        _go(
+            AIToolID.CLAUDE,
+            None,
+            project,
+            home,
+            **{switch: "1", gateway_variable: "https://gateway.example.com"},
+        )
+    result = _go(
+        AIToolID.CLAUDE, None, project, home, **{switch: "1", gateway_variable: own_address}
+    )
+    assert result.companies == (company, "anthropic")
+
+
+def test_a_lookalike_cloud_address_raises(project: Path, home: Path) -> None:
+    with pytest.raises(RouteError):
+        _go(
+            AIToolID.CLAUDE,
+            None,
+            project,
+            home,
+            CLAUDE_CODE_USE_BEDROCK="1",
+            ANTHROPIC_BEDROCK_BASE_URL="https://amazonaws.com.evil.example",
+        )
+
+
+def test_another_clouds_gateway_variable_does_not_matter(project: Path, home: Path) -> None:
+    result = _go(
+        AIToolID.CLAUDE,
+        None,
+        project,
+        home,
+        CLAUDE_CODE_USE_BEDROCK="1",
+        ANTHROPIC_VERTEX_BASE_URL="https://gateway.example.com",
+    )
+    assert result.companies == ("amazon", "anthropic")
+
+
+def test_a_cloud_gateway_in_a_settings_file_counts(project: Path, home: Path) -> None:
+    _claude_settings(
+        project,
+        {
+            "CLAUDE_CODE_USE_BEDROCK": "1",
+            "ANTHROPIC_BEDROCK_BASE_URL": "https://gateway.example.com",
+        },
+    )
+    with pytest.raises(RouteError):
+        _go(AIToolID.CLAUDE, None, project, home)
+
+
+def test_claude_platform_on_aws_is_not_modeled(project: Path, home: Path) -> None:
+    with pytest.raises(RouteError, match="Claude Platform on AWS"):
+        _go(AIToolID.CLAUDE, None, project, home, CLAUDE_CODE_USE_ANTHROPIC_AWS="1")
 
 
 def test_a_foreign_anthropic_base_url_raises(project: Path, home: Path) -> None:
@@ -736,8 +842,12 @@ def test_env_and_home_default_to_the_machines(
     monkeypatch.delenv("CLAUDE_CODE_USE_VERTEX", raising=False)
     monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
     assert route(AIToolID.CLAUDE, None, project=project).companies == ("google", "anthropic")
+    # The settings file wins over the shell for a variable both set...
     monkeypatch.setenv("CLAUDE_CODE_USE_VERTEX", "0")
-    assert route(AIToolID.CLAUDE, None, project=project).companies == ("anthropic",)
+    assert route(AIToolID.CLAUDE, None, project=project).companies == ("google", "anthropic")
+    # ...and the real environment still counts for one the settings are silent about.
+    monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
+    assert route(AIToolID.CLAUDE, None, project=project).companies == ("amazon", "anthropic")
 
 
 def test_a_route_is_frozen() -> None:

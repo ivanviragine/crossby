@@ -75,12 +75,16 @@ _COMPANY_NAMES = {
     "openrouter": "OpenRouter",
 }
 
-# Claude Code's cloud-provider switches, in the order they are checked, and who they add.
+# Claude Code's cloud-provider switches, in the order they are checked: who each adds, the
+# variable that points it at a gateway instead (https://code.claude.com/docs/en/llm-gateway-connect),
+# and the domain of the cloud's own endpoints.
 _CLAUDE_CLOUDS = (
-    ("CLAUDE_CODE_USE_BEDROCK", "amazon"),
-    ("CLAUDE_CODE_USE_VERTEX", "google"),
-    ("CLAUDE_CODE_USE_FOUNDRY", "microsoft"),
+    ("CLAUDE_CODE_USE_BEDROCK", "amazon", "ANTHROPIC_BEDROCK_BASE_URL", "amazonaws.com"),
+    ("CLAUDE_CODE_USE_VERTEX", "google", "ANTHROPIC_VERTEX_BASE_URL", "googleapis.com"),
+    ("CLAUDE_CODE_USE_FOUNDRY", "microsoft", "ANTHROPIC_FOUNDRY_BASE_URL", "azure.com"),
 )
+# Claude Platform on AWS is a fourth way to reach Claude whose recipients are not modeled here.
+_CLAUDE_PLATFORM_ON_AWS = "CLAUDE_CODE_USE_ANTHROPIC_AWS"
 
 # The company behind each OpenCode provider id.
 _OPENCODE_PROVIDERS = {
@@ -168,11 +172,17 @@ def _claude(
         project / ".claude" / "settings.local.json",
     ):
         settings.update(_settings_env(path))
-    merged = {**settings, **environment}
+    # A variable in a settings file's ``env`` block wins over the same one in the shell.
+    merged = {**environment, **settings}
 
-    for variable, company in _CLAUDE_CLOUDS:
+    for variable, company, gateway_variable, domain in _CLAUDE_CLOUDS:
         if _truthy(merged.get(variable)):
+            gateway = merged.get(gateway_variable)
+            if gateway and not _host_in(gateway, domain):
+                raise RouteError(f"{gateway_variable} {gateway!r} is not a {company} address")
             return Route("anthropic", (company, "anthropic"), source)
+    if _truthy(merged.get(_CLAUDE_PLATFORM_ON_AWS)):
+        raise RouteError("Claude Code is set to use Claude Platform on AWS, which is not modeled")
     base_url = merged.get("ANTHROPIC_BASE_URL")
     if base_url and not _host_in(base_url, "anthropic.com"):
         raise RouteError(f"ANTHROPIC_BASE_URL {base_url!r} is not an Anthropic address")
