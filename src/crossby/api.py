@@ -128,12 +128,14 @@ from crossby.services.workspaces import (
     provision,
 )
 from crossby.services.workspaces import verify as verify_workspace
+from crossby.utils.agent_process import AgentProcess, agent_ancestors, nearest_agent, under_agent
 from crossby.utils.project_files import project_files
 
 __all__ = [
     "ENVELOPE_VERSION",
     "SCHEMA_VERSION",
     "AIToolID",
+    "AgentProcess",
     "AskError",
     "AskPreflightError",
     "AskRequest",
@@ -187,6 +189,7 @@ __all__ = [
     "WorkspaceConflictError",
     "WorkspaceDriftError",
     "WorkspaceError",
+    "agent_ancestors",
     "ask",
     "cleanup",
     "company_name",
@@ -195,6 +198,7 @@ __all__ = [
     "failure_hint",
     "family_of",
     "has_search_tool",
+    "nearest_agent",
     "panel",
     "preflight",
     "project_files",
@@ -206,6 +210,7 @@ __all__ = [
     "render_panel_transcript",
     "route",
     "run_cancellable",
+    "under_agent",
     "verify_workspace",
 ]
 
