@@ -49,7 +49,8 @@ def main(
 
 # Register subcommands
 from crossby.cli.agents import agents_app  # noqa: E402
-from crossby.cli.converse import ask, converse  # noqa: E402
+from crossby.cli.ask import ask  # noqa: E402
+from crossby.cli.converse import converse  # noqa: E402
 from crossby.cli.convert import convert  # noqa: E402
 from crossby.cli.handoff import handoff  # noqa: E402
 from crossby.cli.init import init  # noqa: E402

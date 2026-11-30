@@ -28,7 +28,7 @@ from crossby.api import (
 )
 from crossby.models.ai import AIToolID, HeadlessTerminalStatus
 from crossby.services import converse
-from crossby.services.converse import DEPTH_ENV
+from crossby.services.depth import DEPTH_ENV
 from crossby.utils.versioning import BinaryVersion, parse_semver
 from tests.unit.test_ai_tools.test_restrictions import SUCCESS, _recording_cli, _request
 
@@ -271,8 +271,7 @@ def test_the_cli_flag_reaches_the_request(tmp_path: Path, monkeypatch: pytest.Mo
     from typer.testing import CliRunner
 
     from crossby.cli.main import app
-    from tests.unit.test_cli.test_converse_cmd import _use_ask_runner
-    from tests.unit.test_services.test_converse import FakeRunner
+    from tests.unit.test_cli.test_ask_cmd import FakeRunner, _use_ask_runner
 
     fake = _use_ask_runner(monkeypatch, FakeRunner(["ok"]))
     result = CliRunner().invoke(

@@ -16,13 +16,13 @@ import pytest
 from crossby.models.ai import AIToolID, HeadlessEventKind, HeadlessTerminalStatus
 from crossby.services import converse
 from crossby.services.converse import (
-    DEPTH_ENV,
     ConverseError,
     Role,
     StopReason,
     render_transcript,
     result_from_journal,
 )
+from crossby.services.depth import DEPTH_ENV
 from crossby.services.journal import (
     JOURNAL_FILE,
     ConversationEvent,

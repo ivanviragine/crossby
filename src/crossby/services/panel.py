@@ -59,15 +59,14 @@ from crossby.services.ask import CliBackend, ProjectWorkspace, Workspace, render
 from crossby.services.converse import (
     EXIT_CODES,
     MIN_TURN_SECONDS,
-    PREFLIGHT_RESUME_ID,
     ConverseError,
     HeadlessTurnRunner,
     StopReason,
     TurnRunner,
     _usage_data,
     check_depth,
-    child_environment,
 )
+from crossby.services.depth import PREFLIGHT_RESUME_ID, child_environment
 from crossby.services.workspaces import OwnedWorkspace
 
 if TYPE_CHECKING:

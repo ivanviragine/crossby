@@ -19,7 +19,8 @@ from crossby.models.ai import (
     RestrictionChannel,
 )
 from crossby.services.ask import CliBackend, ProjectWorkspace
-from crossby.services.converse import DEPTH_ENV, StopReason
+from crossby.services.converse import StopReason
+from crossby.services.depth import DEPTH_ENV
 from crossby.services.journal import EventType, Journal, read_journal
 from crossby.services.panel import (
     FINAL_NUDGE,

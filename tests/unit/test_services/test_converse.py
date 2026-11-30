@@ -22,9 +22,8 @@ from crossby.models.ai import (
     HeadlessSessionResult,
     HeadlessTerminalStatus,
 )
-from crossby.services import converse
+from crossby.services import converse, depth
 from crossby.services.converse import (
-    DEPTH_ENV,
     ConversationResult,
     ConverseDepthError,
     ConverseError,
@@ -33,6 +32,7 @@ from crossby.services.converse import (
     Role,
     StopReason,
 )
+from crossby.services.depth import DEPTH_ENV
 
 Reply = str | HeadlessTerminalStatus | BaseException
 GOAL = "Check whether the PFO diagnosis is sound"
@@ -437,8 +437,8 @@ def test_preflight_validates_each_side_as_a_resumed_session(tmp_path: Path) -> N
     runner = FakeRunner(ANSWERING)
     _run(runner, tmp_path)
     assert [req.resume_id for req in runner.preflight_requests] == [
-        converse.PREFLIGHT_RESUME_ID,
-        converse.PREFLIGHT_RESUME_ID,
+        depth.PREFLIGHT_RESUME_ID,
+        depth.PREFLIGHT_RESUME_ID,
     ]
 
 
@@ -689,7 +689,7 @@ def test_agents_run_one_level_deeper_without_changing_the_parent(tmp_path: Path)
 def test_the_depth_counts_up_from_the_callers_own(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(converse, "MAX_DEPTH", 3)
+    monkeypatch.setattr(depth, "MAX_DEPTH", 3)
     monkeypatch.setenv(DEPTH_ENV, "2")
     runner = FakeRunner(["q\nNEXT: ASK", "a", "done\nNEXT: DONE"])
     _run(runner, tmp_path)

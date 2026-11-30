@@ -57,7 +57,7 @@ from crossby.models.ai import (
     TokenUsage,
 )
 from crossby.services import ask as ask_service
-from crossby.services.converse import DEPTH_ENV
+from crossby.services.depth import DEPTH_ENV
 from crossby.utils.versioning import (
     BinaryVersion,
     VersionProbe,
@@ -735,7 +735,7 @@ def test_a_resumed_preflight_checks_the_seat_as_a_later_panel_turn(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from crossby.ai_tools.headless import HeadlessUnsupportedError
-    from crossby.services.converse import PREFLIGHT_RESUME_ID
+    from crossby.services.depth import PREFLIGHT_RESUME_ID
 
     class Probe:
         def __init__(self) -> None:
@@ -768,7 +768,7 @@ def test_a_resumed_preflight_checks_the_seat_as_a_later_panel_turn(
 
 
 def test_an_ask_that_must_not_read_outside_its_folder_runs_isolated(tmp_path: Path) -> None:
-    from crossby.services.converse import child_environment
+    from crossby.services.depth import child_environment
 
     folder = _folder(tmp_path)
     plain = ask_service.session_request(

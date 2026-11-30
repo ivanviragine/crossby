@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 
 from crossby.cli.main import app
 from crossby.services import panel as panel_service
-from crossby.services.converse import DEPTH_ENV
+from crossby.services.depth import DEPTH_ENV
 from tests.unit.test_services.test_panel import PanelRunner
 
 runner = CliRunner()

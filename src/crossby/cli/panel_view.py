@@ -24,7 +24,8 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from crossby.cli.converse import _duration, _escape, _stderr
+from crossby.cli.ask import _duration, _escape
+from crossby.cli.converse import _stderr
 from crossby.ui.console import console
 
 if TYPE_CHECKING:
