@@ -17,6 +17,8 @@ from crossby.ai_tools.plan_mode import (
     parse_plan_question_options,
     validate_plan_option_selection,
 )
+from crossby.handoff.models import ConversationTranscript, SessionRef
+from crossby.handoff.readers import antigravity_cli as antigravity_cli_reader
 from crossby.models.ai import (
     AIToolCapabilities,
     AIToolID,
@@ -1245,15 +1247,17 @@ class AntigravityCLIAdapter(AbstractAITool):
 
         return f"{base}-{eff.value}"
 
+    def locate_sessions(self, project_path: Path) -> list[SessionRef]:
+        return antigravity_cli_reader.locate_sessions(project_path)
+
+    def locate_session(self, project_path: Path, session_id: str) -> SessionRef | None:
+        return antigravity_cli_reader.locate_session(project_path, session_id)
+
+    def read_session(self, ref: SessionRef) -> ConversationTranscript:
+        return antigravity_cli_reader.read_session(ref)
+
     def parse_transcript(self, transcript_path: Path) -> TokenUsage:
-        """Antigravity CLI persists conversations as opaque per-conversation
-        SQLite databases (protobuf-like blob columns) under
-        ``~/.gemini/antigravity-cli/conversations/`` — verified locally via
-        ``agy --print`` + inspecting that directory, this is the real
-        install path (Antigravity CLI is a Gemini-family product, hence the
-        ``~/.gemini/`` prefix), not a leftover Gemini-CLI reference. Not
-        parseable text, so this mirrors the known Gemini-CLI
-        transcript-persistence limitation for a different underlying reason."""
+        """Terminal captures have no supported token usage format."""
         return TokenUsage()
 
 

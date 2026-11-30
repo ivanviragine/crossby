@@ -5,7 +5,7 @@ and ``read_session(ref)`` — that the adapter's methods delegate to. Keeping
 readers out of the adapter files keeps the adapter classes focused on
 launch/capabilities concerns.
 
-Readers return only user messages and visible assistant responses. Filter
-reasoning, tool activity, source instructions, and empty turns at the source
-before summarization applies the transcript token budget.
+Readers return user messages and visible assistant responses. The Antigravity
+CLI reader also returns tool calls and results. Filter reasoning, source
+instructions, and empty turns before summarization applies the token budget.
 """
