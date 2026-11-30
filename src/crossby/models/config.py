@@ -326,79 +326,6 @@ class HandoffDefaults(BaseModel):
     token_budget: int | None = Field(default=None, gt=0)
 
 
-class PanelLeadConfig(BaseModel):
-    """``panels.<name>.lead``: the agent that holds the goal."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    # A person leads instead of an agent (crossby panel reads the terminal).
-    human: bool = False
-    tool: str | None = None
-    model: str | None = None
-    effort: str | None = None
-    # The lead's folder, relative to the project root.
-    folder: str = "."
-
-    @model_validator(mode="after")
-    def _tool_or_human(self) -> PanelLeadConfig:
-        if self.human == (self.tool is not None):
-            raise ValueError("set either tool or human: true")
-        return self
-
-
-class PanelMemberConfig(BaseModel):
-    """``panels.<name>.members[]``: one read-only member.
-
-    With ``persona_folder`` crossby provisions that folder in the tool's own
-    layout (``instructions`` becomes its instruction file, ``skills`` its
-    skills, ``files`` maps material paths to source files). Otherwise the
-    member answers from ``folder`` and ``instructions`` travels in the
-    envelope.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: str
-    name: str | None = None
-    # A person takes this seat instead of an agent.
-    human: bool = False
-    tool: str | None = None
-    model: str | None = None
-    effort: str | None = None
-    folder: str = "."
-    persona_folder: str | None = None
-    instructions: str | None = None
-    skills: list[str] = Field(default_factory=list)
-    files: dict[str, str] = Field(default_factory=dict)
-
-    @model_validator(mode="after")
-    def _tool_or_human(self) -> PanelMemberConfig:
-        if self.human == (self.tool is not None):
-            raise ValueError("set either tool or human: true")
-        if self.human and (self.persona_folder or self.instructions or self.skills or self.files):
-            raise ValueError("a human member takes no folder, instructions, skills or files")
-        return self
-
-
-class PanelConfig(BaseModel):
-    """``panels.<name>``: a recipe for ``crossby panel``."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    lead: PanelLeadConfig
-    members: list[PanelMemberConfig]
-    visibility: Literal["private", "shared"] = "private"
-    max_rounds: int = Field(default=5, ge=1)
-    concurrency: int = Field(default=4, ge=1)
-    timeout: float = Field(default=1800.0, gt=0)
-    turn_timeout: float = Field(default=600.0, gt=0)
-    # A file whose text replaces the lead's opening notice wording.
-    notice: str | None = None
-    require_blocked: list[str] = Field(default_factory=list)
-    # Seconds a human seat may take to reply.
-    human_timeout: float = Field(default=1800.0, gt=0)
-
-
 class CrossbyConfig(BaseModel):
     """Full configuration from .crossby.yml.
 
@@ -415,7 +342,6 @@ class CrossbyConfig(BaseModel):
     models: dict[str, ComplexityModelMapping] = {}
     profiles: dict[str, ProfileConfig] = Field(default_factory=dict)
     scenes: dict[str, SceneConfig] = Field(default_factory=dict)
-    panels: dict[str, PanelConfig] = Field(default_factory=dict)
     sync_defaults: SyncDefaults = Field(default_factory=SyncDefaults)
     handoff_defaults: HandoffDefaults = Field(default_factory=HandoffDefaults)
 

@@ -731,7 +731,7 @@ def test_a_recognized_failure_reason_and_reported_cost_reach_the_result(tmp_path
     assert AskResult.model_validate_json(result.model_dump_json()) == result
 
 
-def test_a_resumed_preflight_checks_the_seat_as_a_later_panel_turn(
+def test_a_resumed_preflight_checks_the_tools_resume_support(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from crossby.ai_tools.headless import HeadlessUnsupportedError

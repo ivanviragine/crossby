@@ -924,9 +924,8 @@ def run_preflight(
         environment=child_environment(),
     )
     # Resolve every channel even when some required one is unmet: the report
-    # says what would block the ask instead of raising. A resumed probe is
-    # checked as a panel's later turns run, which refuses a build whose
-    # unattended resume was not verified; only the ID's shape is checked.
+    # says what would block the ask instead of raising. A resumed probe
+    # checks the tool's unattended resume support with a placeholder ID.
     probe = session.model_copy(
         update={
             "require_blocked": frozenset(),

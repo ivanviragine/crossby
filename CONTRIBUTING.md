@@ -545,7 +545,7 @@ validation. `run_managed_command(extra_env=...)` merges
 `extra_env`, then `PWD`, so an adapter-owned variable such as `NO_COLOR` or
 OpenCode's session config always wins. Never mutate `os.environ` to reach a
 child: concurrent sessions in one process would see and undo each other's
-values (`ask`/`converse` pass `CROSSBY_CONVERSE_DEPTH` this way).
+values (`ask` passes `CROSSBY_CONVERSE_DEPTH` this way).
 
 #### Failure reasons
 
@@ -586,40 +586,6 @@ but no longer raised. Add a
 source only with a sentinel probe recorded in
 `docs/unattended-headless-verification.md#project-hooks`; an unparseable file
 is reported, never treated as clear, and user-level files are not inspected.
-
-#### The conversation journal
-
-`services/journal.py` sequences `ConversationEvent`s under one lock, appends
-each to `events.jsonl` with a flush before returning, and hands it to sinks on
-a single dispatcher thread; a sink that raises is dropped and recorded in
-`sink_errors`, never propagated. `run_conversation` emits from its own thread
-and from the runtime event handler (content-free `turn.progress` only), so
-`emit` must stay bounded. The transcript and `--continue` are built by
-`result_from_journal`; a change to an event's fields needs that reader, the
-table in `docs/ask.md` and `SCHEMA_VERSION` updated together. Continuing resumes the
-recorded sessions and never replays: the next side gets only the message it
-was owed.
-
-#### Panels
-
-`services/panel.py` is a separate engine from the two-party `converse`
-(unifying them is a follow-up). Members are always read-only and resume their
-own sessions; the lead keeps its folder's normal policy. `parse_dispatch` reads
-only the lead's last non-blank line and never routes on member text. Replies
-are committed and combined in roster order, whatever order they finished in.
-The notice wording (`PANEL_NOTICE`, version `PANEL_NOTICE_VERSION`) is
-documented in `docs/panels.md`; change both together. The same holds for the notice an
-agent member's first message starts with (`MEMBER_NOTICE`,
-`MEMBER_NOTICE_VERSION`); a member is never told its @id any other way.
-
-`crossby panel`'s terminal output lives in `cli/panel_view.py`: `PanelView` is
-an event sink, so everything it shows comes from journal events, never from the
-engine directly. It runs on the journal's dispatcher thread; the live line's
-`__rich__` reads only the current `_Activity` (replaced whole, never mutated)
-and never takes the view's lock, because stopping the live display joins rich's
-refresh thread. A human seat takes `PanelView.hold()` while the person types, so
-nothing is drawn over their input, and waits for `wait_announced` before
-prompting, so the messages it answers are already on screen.
 
 #### The public API (`crossby.api`)
 
@@ -1352,70 +1318,17 @@ selection. Conversations without a verified workspace require `--session-id`.
 | Antigravity CLI                       | ✓ (`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript{_full,}.jsonl`) | ✓ |
 | OpenCode, Antigravity IDE, VS Code     | —                                                    | ✓               |
 
-### Agent conversations (`crossby ask` / `crossby converse`)
+### Ask another agent
 
-`services/converse.py` holds the engine and `cli/converse.py` the commands.
-Every turn calls `run_headless_session()` in `UNATTENDED` mode through the
-`TurnRunner` protocol. The default `HeadlessTurnRunner` runs the session in a
-worker thread, so Ctrl-C sets the runtime's `cancel_event` and the native
-process group is torn down before the interrupt propagates. Tests inject a
-fake runner and never start a native CLI.
+`cli/ask.py` reads the question and calls `crossby.api.ask`. The service in
+`services/ask.py` starts a fresh unattended read-only session, reports the
+restrictions it applied, and passes cancellation through to the managed
+runtime. The CLI writes the answer or JSON result to stdout and diagnostics
+to stderr. The Python API and CLI share the same service.
 
-- **Roles.** The asker's opening (`converse_asker.md`) is the goal plus the
-  bare mechanics: replies are sent as is, end each with `NEXT: ASK` or
-  `NEXT: DONE` (`parse_next`), and the message limit. Add no advice to either
-  side; behavior belongs in the user's goal. The responder never sees the
-  goal and gets the asker's messages verbatim, as `ask` sends its question;
-  the asker gets each answer verbatim, plus `FINAL_NUDGE` only after the last
-  allowed message. A missing marker is sent on as a message, never taken as
-  the final answer; a marker with no text fails the consultation.
-- **Folders.** The asker runs in `working_dir`, the responder in
-  `responder_dir` (`--responder-path`, default the same folder), each with
-  that folder's own files and setup. The transcript stays with the asker.
-- **Sessions.** `native_supports_resume()` reads the unattended profile's
-  `supports_resume`. A resumable side passes `resume_id` from its second turn
-  on and sends only the other agent's latest message; a side that gets no
-  session handle back falls back to replay. Replay (`replay_prompt`) rebuilds
-  a fresh session's context from that side's earlier exchanges, newest kept
-  first; the message being answered is sent once, never also in the history.
-- **Claude resume.** Claude's unattended profile declares
-  `supports_resume=True`. Every new session gets `--session-id <uuid>`: a
-  `claude` started inside another Claude Code session otherwise inherits the
-  parent's session ID (`CLAUDE_CODE_SESSION_ID` and the hosting environment),
-  so two agents would share one session. `--resume` continues a session, a
-  reported ID that differs from the requested one is `INVALID_OUTPUT`, and
-  a non-UUID resume ID is rejected before spawning. Verified on 2.1.316,
-  later than the unattended floor (2.1.263), so `headless_resume_supported()`
-  allows resume only from 2.1.316 and `_validate_headless_mode_version()`
-  refuses a resume request on an older build. `converse` reads the version
-  each side's first turn ran on (`native_resume_supported_on`) and replays
-  instead of resuming on an older build.
-- **Stop rules.** `NEXT: DONE` ends with `ANSWERED` (exit 0). After the last
-  allowed round the asker gets `FINAL_NUDGE`; no answer then is `ROUND_LIMIT`
-  (exit 2). A turn that times out because the overall deadline bounded it, or
-  whose startup raises after the deadline, is `TIMEOUT` (exit 2); a turn that
-  hits its own `--turn-timeout` is `FAILED` (exit 1).
-- **Summary (opt-in).** `summarize_conversation()` is one more `UNATTENDED`
-  session through the same `TurnRunner`, never `HandoffSummarizer`'s plain
-  `subprocess.run()`. `build_summary_prompt()` reuses the handoff
-  `render_turn()` and `truncate_transcript()`, then trims to
-  `SUMMARY_PROMPT_CHARS` and the summarizer's own transport limit.
-- **Prompt size.** Cursor, Copilot and Antigravity CLI receive the prompt as
-  an argument, which the runtime limits by encoded bytes (POSIX) or
-  command-line units (Windows), not characters;
-  `AbstractAITool.headless_prompt_fits()` applies the same measure as
-  `_validate_headless_request()`. A turn's current message is never shortened:
-  only replayed history halves until the prompt fits, down to the floor and
-  then to nothing (a one-line omission note), and only a message that does
-  not fit on its own fails the consultation with an explicit error. The opt-in
-  summary prompt, a separate artifact, drops and clips old turns instead.
-- **Interrupts and persistence.** `run_conversation()` catches Ctrl-C around
-  the whole relay, including caller callbacks, and returns the completed
-  turns. The CLI rewrites `transcript.md` after every turn, before printing
-  it, with `atomic_write_text()`; a failed per-turn save only warns.
-- **Recursion guard:** `child_depth()` raises `CROSSBY_CONVERSE_DEPTH` for
-  child processes, including the summarizer, and `check_depth()` refuses at
-  `MAX_DEPTH`.
+`services/depth.py` passes `CROSSBY_CONVERSE_DEPTH` in the child's environment
+and refuses to start another ask at the depth limit. Keep that environment
+key compatible with existing callers, including Comitia.
 
 ### Library API (not exposed via CLI)
 

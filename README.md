@@ -32,7 +32,7 @@ git diff | crossby ask claude -
 
 The answer comes from a fresh session under that tool's own read-only mode, and crossby reports which channels were really blocked (`enforced`, `not_enforced` or `unknown`) instead of assuming. `--require-blocked CHANNEL` refuses to start unless a channel is blocked. [More](https://github.com/ivanviragine/crossby/blob/main/docs/ask.md)
 
-`crossby converse` and `crossby panel` are deprecated and will be removed in a later release. Install Comitia with `uv tool install comitia` and run `comitia converse` or `comitia panel` with the same flags. [Comitia](https://github.com/ivanviragine/comitia)
+For multi-agent consultations and panels, see [Comitia](https://github.com/ivanviragine/comitia).
 
 ## Continue in another tool
 
@@ -150,8 +150,7 @@ Per-tool flag mappings and adapter internals live in [CONTRIBUTING.md](https://g
 - [Sync](https://github.com/ivanviragine/crossby/blob/main/docs/sync.md) — what gets synced, strategies, manual-fix blocks, revocation.
 - [Scenes](https://github.com/ivanviragine/crossby/blob/main/docs/scenes.md) — task-shaped scenes, session-scoped launches, isolated worktrees, authoring.
 - [Handoff](https://github.com/ivanviragine/crossby/blob/main/docs/handoff.md) — continue a session in another tool.
-- [Ask](https://github.com/ivanviragine/crossby/blob/main/docs/ask.md) — ask another agent, consultations, read-only profiles, the event journal.
-- [Panels](https://github.com/ivanviragine/crossby/blob/main/docs/panels.md) — a lead consulting several members at once.
+- [Ask](https://github.com/ivanviragine/crossby/blob/main/docs/ask.md) — questions, instructions files, and read-only profiles.
 - [Python API](https://github.com/ivanviragine/crossby/blob/main/docs/python-api.md) — `crossby.api`, persona folders, what each read-only profile blocks.
 - [Launch](https://github.com/ivanviragine/crossby/blob/main/docs/launch.md) — launch flags, autonomy modes, model translation, the Codex sandbox.
 - [Headless](https://github.com/ivanviragine/crossby/blob/main/docs/headless.md) — managed headless sessions, the verified support matrix, subagent readiness.

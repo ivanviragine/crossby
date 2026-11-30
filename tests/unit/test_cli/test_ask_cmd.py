@@ -13,11 +13,18 @@ from typer.testing import CliRunner
 from crossby.ai_tools.base import AbstractAITool
 from crossby.ai_tools.headless import HeadlessRequirementError
 from crossby.cli.main import app
-from crossby.models.ai import AIToolID, HeadlessTerminalStatus, RestrictionChannel
+from crossby.models.ai import (
+    AIToolID,
+    HeadlessEvent,
+    HeadlessEventKind,
+    HeadlessSessionRequest,
+    HeadlessSessionResult,
+    HeadlessTerminalStatus,
+    Restriction,
+    RestrictionChannel,
+)
 from crossby.services import ask as ask_service
 from crossby.services.depth import DEPTH_ENV
-from tests.unit.test_cli.test_converse_cmd import HOOK_WARNING, _WarnedSessions
-from tests.unit.test_services.test_converse import FakeRunner
 
 runner = CliRunner()
 
@@ -31,24 +38,67 @@ def _invoke(tmp_path: Path, *args: str, input: str | None = None) -> Any:
     return runner.invoke(app, [*args, "--path", str(tmp_path)], input=input)
 
 
-class _AskBridge:
-    """Runs ``crossby ask`` sessions through a scripted FakeRunner."""
+HOOK_WARNING = (
+    "Cursor will run this folder's own hooks (.cursor/hooks.json) during this "
+    "read-only session, and a hook can change files."
+)
 
-    def __init__(self, fake: FakeRunner) -> None:
-        self.fake = fake
+
+class FakeRunner:
+    def __init__(self, replies: list[str | HeadlessTerminalStatus | BaseException]) -> None:
+        self.replies = list(replies)
+        self.calls: list[tuple[AIToolID, HeadlessSessionRequest]] = []
+        self.depths: list[str | None] = []
 
     def preflight(self, *_args: Any) -> Any:  # pragma: no cover - not used by ask
         raise AssertionError("ask does not preflight separately")
 
-    def run(self, tool: AIToolID, request: Any, cancel: threading.Event | None) -> Any:
-        return self.fake.run(tool, request, cancel or threading.Event())
+    def run(
+        self,
+        tool: AIToolID,
+        request: HeadlessSessionRequest,
+        cancel_event: threading.Event | None,
+    ) -> HeadlessSessionResult:
+        self.calls.append((tool, request))
+        self.depths.append(request.environment.get(DEPTH_ENV))
+        reply = self.replies.pop(0)
+        if isinstance(reply, BaseException):
+            raise reply
+        if isinstance(reply, HeadlessTerminalStatus):
+            status, text = reply, None
+        else:
+            status, text = HeadlessTerminalStatus.SUCCEEDED, reply
+        return HeadlessSessionResult(
+            tool=tool,
+            version="1.0.0",
+            status=status,
+            events=(
+                HeadlessEvent(sequence=1, kind=HeadlessEventKind.TERMINAL, terminal_status=status),
+            ),
+            duration_seconds=1.0,
+            final_text=text,
+            session_id="session-1" if text is not None else None,
+        )
 
-    def restrictions(self, tool: AIToolID, request: Any, version: str | None) -> Any:
+    def restrictions(
+        self, tool: AIToolID, request: HeadlessSessionRequest, version: str | None
+    ) -> tuple[Restriction, ...]:
         return AbstractAITool.get(tool).headless_restrictions(request, version)
 
 
+class _WarnedSessions(FakeRunner):
+    def run(
+        self,
+        tool: AIToolID,
+        request: HeadlessSessionRequest,
+        cancel_event: threading.Event | None,
+    ) -> HeadlessSessionResult:
+        result = super().run(tool, request, cancel_event)
+        return result.model_copy(update={"warnings": (HOOK_WARNING,)})
+
+
 def _use_ask_runner(monkeypatch: pytest.MonkeyPatch, fake: FakeRunner) -> FakeRunner:
-    monkeypatch.setattr(ask_service, "AdapterRunner", lambda: _AskBridge(fake))
+    monkeypatch.setattr(ask_service, "AdapterRunner", lambda: fake)
     return fake
 
 
@@ -172,7 +222,7 @@ def test_ask_refuses_to_nest(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
 
 
 def test_ask_failure_shows_what_to_do(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from crossby.models.ai import HeadlessEvent, HeadlessEventKind, HeadlessFailureReason
+    from crossby.models.ai import HeadlessFailureReason
     from crossby.models.ai import HeadlessSessionResult as Result
 
     status = HeadlessTerminalStatus.FAILED

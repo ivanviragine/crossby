@@ -134,7 +134,7 @@ def test_text_output_rejects_a_different_reported_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Text is read from the JSON envelope, so the session check applies to it
-    # too: converse, which always asks for text, depends on it.
+    # too. Multi-turn callers may request plain text on every turn.
     adapter, _calls = _recording_adapter(monkeypatch, {**CLAUDE_RESULT, "result": "OK"})
     result = adapter.run_headless_session(_request(tmp_path, resume_id=OTHER))
     assert result.status is HeadlessTerminalStatus.INVALID_OUTPUT

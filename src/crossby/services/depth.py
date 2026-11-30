@@ -5,14 +5,12 @@ from __future__ import annotations
 import os
 
 DEPTH_ENV = "CROSSBY_CONVERSE_DEPTH"
-# Agents started by ``ask``/``converse`` may not start another one: the depth
-# counter is inherited by child processes, so this stops agents from consulting
-# each other in an unbounded chain.
+# Keep the environment key shared with existing callers, including Comitia.
+# The inherited depth stops agents from starting one another in a loop.
 MAX_DEPTH = 1
 
-# Preflight validates each side as the resumed session every turn after its
-# first will be: the adapter then refuses a build whose resume is unverified.
-# Only the ID's shape is checked (some tools require a UUID); nothing is opened.
+# Preflight uses a placeholder ID to check whether a tool can resume.
+# Some tools require a UUID. No session is opened.
 PREFLIGHT_RESUME_ID = "00000000-0000-4000-8000-000000000000"
 
 
@@ -32,7 +30,7 @@ def check_depth() -> None:
     """Refuse to start agents from inside an agent that crossby started."""
     if current_depth() >= MAX_DEPTH:
         raise DepthLimitError(
-            "crossby ask/converse was called from an agent that crossby itself started "
+            "crossby ask was called from an agent that crossby itself started "
             f"({DEPTH_ENV}={current_depth()}). Nested consultations are disabled to "
             "prevent agents from calling each other in a loop."
         )
@@ -43,6 +41,6 @@ def child_environment() -> dict[str, str]:
 
     They travel in each session request, so only that agent's process gets
     them: the caller's own environment never changes, and concurrent
-    consultations in one process cannot see or undo each other's.
+    asks in one process cannot see or undo each other's.
     """
     return {DEPTH_ENV: str(current_depth() + 1)}

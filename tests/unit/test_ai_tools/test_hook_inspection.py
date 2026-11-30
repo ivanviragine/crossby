@@ -27,7 +27,6 @@ from crossby.api import (
     preflight,
 )
 from crossby.models.ai import AIToolID, HeadlessTerminalStatus
-from crossby.services import converse
 from crossby.services.depth import DEPTH_ENV
 from crossby.utils.versioning import BinaryVersion, parse_semver
 from tests.unit.test_ai_tools.test_restrictions import SUCCESS, _recording_cli, _request
@@ -242,29 +241,6 @@ def test_the_old_refusal_errors_stay_importable() -> None:
     assert issubclass(ProjectHooksError, AskUnsupportedError)
     assert HeadlessProjectHooksError.__doc__ is not None
     assert "No longer raised" in HeadlessProjectHooksError.__doc__
-
-
-def test_converse_passes_the_override_to_every_read_only_session(tmp_path: Path) -> None:
-    from tests.unit.test_services.test_converse import FakeRunner
-
-    runner = FakeRunner(["q\nNEXT: ASK", "a", "done\nNEXT: DONE"])
-    converse.run_conversation(
-        "goal",
-        converse.make_participants(AIToolID.CLAUDE, AIToolID.CURSOR),
-        working_dir=tmp_path,
-        runner=runner,
-        allow_project_hooks=True,
-    )
-    assert all(request.allow_project_hooks for _tool, request in runner.calls)
-    assert all(request.allow_project_hooks for request in runner.preflight_requests)
-    default = FakeRunner(["q\nNEXT: ASK", "a", "done\nNEXT: DONE"])
-    converse.run_conversation(
-        "goal",
-        converse.make_participants(AIToolID.CLAUDE, AIToolID.CURSOR),
-        working_dir=tmp_path,
-        runner=default,
-    )
-    assert not any(request.allow_project_hooks for _tool, request in default.calls)
 
 
 def test_the_cli_flag_reaches_the_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

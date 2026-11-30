@@ -194,7 +194,7 @@ What the probes established:
   on the resumed turn did not get past the empty allow list: the write was
   denied and no file was created.
 
-End to end, `crossby converse claude <tool>` ran two-round consultations with
+Before consultations moved to Comitia, `crossby converse claude <tool>` ran two-round consultations with
 each tool as the responder in its own folder. Both sides resumed, the asker
 recovered the codeword from the responder's instructions and a date from its
 `notes.txt`, the responder's write attempt failed, and the responder's folder
@@ -417,9 +417,6 @@ A session with MCP servers is refused when:
   read-only settings, and without it the server loads and every call is
   denied.
 
-`panel` passes a persona member's servers on its first and resumed turns and
-on the check before the panel starts, the same way `ask` does.
-
 ## Tool steps
 
 Verified 2026-11-13 on macOS. `usage.tool_steps` says how many times the agent
@@ -489,7 +486,7 @@ directory: `.claude/skills/` for Claude Code, `.cursor/skills/` for Cursor,
 `.github/skills/` for Copilot, and `.agents/skills/` for Codex, Antigravity CLI
 and OpenCode (which reads the shared copy). Every folder stayed clean.
 
-End to end, two-round `crossby converse` runs (resume only, nothing replayed)
+Before the command moved to Comitia, two-round `crossby converse` runs with native resume
 put each changed tool on both sides: Claude Code asking Copilot, Cursor and
 Antigravity CLI, each also writing the `--summary`; Cursor asking Codex;
 Antigravity CLI asking Claude Code; Copilot asking OpenCode. Every run
