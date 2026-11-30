@@ -310,6 +310,24 @@ def test_under_agent_reads_the_process_environment_by_default(
     assert under_agent() is True
 
 
+def test_parent_program_reports_the_immediate_launcher(
+    processes: Callable[[Table, int], None],
+) -> None:
+    table, parent = _tree(
+        ("claude", ("claude",), None),
+        ("/usr/local/bin/uv", ("claude", "run"), None),
+    )
+    processes(table, parent)
+    assert api.parent_program() == "uv"
+
+
+def test_parent_program_returns_none_when_unreadable(
+    processes: Callable[[Table, int], None],
+) -> None:
+    processes({}, 99)
+    assert api.parent_program() is None
+
+
 # -- the readers: pure parsers ---------------------------------------------------------
 
 
@@ -523,8 +541,8 @@ def test_a_process_that_does_not_exist_is_unreadable() -> None:
 # -- exports ---------------------------------------------------------------------------
 
 
-def test_the_four_names_are_exported_from_crossby_api() -> None:
-    names = ("AgentProcess", "agent_ancestors", "nearest_agent", "under_agent")
+def test_the_process_helpers_are_exported_from_crossby_api() -> None:
+    names = ("AgentProcess", "agent_ancestors", "nearest_agent", "parent_program", "under_agent")
     assert set(names) <= set(api.__all__)
     assert [getattr(api, name) for name in names] == [
         getattr(agent_process, name) for name in names

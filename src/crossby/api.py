@@ -48,6 +48,7 @@ import warnings
 from pathlib import Path
 from typing import Any
 
+from crossby.ai_tools import AbstractAITool
 from crossby.models.ai import (
     AIToolID,
     EffortLevel,
@@ -59,7 +60,7 @@ from crossby.models.ai import (
     HeadlessFailureReason as FailureReason,
 )
 from crossby.models.config import MCPServerConfig
-from crossby.routes import Route, RouteError, company_name, family_of, route
+from crossby.routes import COMPANIES, Route, RouteError, company_name, family_of, route
 from crossby.services.ask import (
     ENVELOPE_VERSION,
     SCHEMA_VERSION,
@@ -129,10 +130,17 @@ from crossby.services.workspaces import (
     provision,
 )
 from crossby.services.workspaces import verify as verify_workspace
-from crossby.utils.agent_process import AgentProcess, agent_ancestors, nearest_agent, under_agent
+from crossby.utils.agent_process import (
+    AgentProcess,
+    agent_ancestors,
+    nearest_agent,
+    parent_program,
+    under_agent,
+)
 from crossby.utils.project_files import project_files
 
 __all__ = [
+    "COMPANIES",
     "ENVELOPE_VERSION",
     "SCHEMA_VERSION",
     "AIToolID",
@@ -201,6 +209,7 @@ __all__ = [
     "has_search_tool",
     "nearest_agent",
     "panel",
+    "parent_program",
     "preflight",
     "project_files",
     "provision",
@@ -211,9 +220,15 @@ __all__ = [
     "render_panel_transcript",
     "route",
     "run_cancellable",
+    "tool_display_name",
     "under_agent",
     "verify_workspace",
 ]
+
+
+def tool_display_name(tool: AIToolID) -> str:
+    """The adapter's display name for a tool, even when its program is missing."""
+    return AbstractAITool.get(tool).capabilities().display_name
 
 
 def ask(request: AskRequest, *, cancel: threading.Event | None = None) -> AskResult:
