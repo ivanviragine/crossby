@@ -783,7 +783,11 @@ def test_the_api_reports_no_journal_error_when_all_was_saved(
         {"lead": ["Q?\nNEXT: ASK @cto", "ok\nNEXT: DONE"], "cto": ["a"], "founder": [], "buyer": []}
     )
     monkeypatch.setattr(panel_service, "HeadlessTurnRunner", lambda: runner)
-    result = run_api_panel(_spec(tmp_path), events_path=tmp_path / "events.jsonl")
+    with pytest.warns(
+        DeprecationWarning, match=r"crossby\.api\.panel.*comitia\.api\.panel"
+    ) as seen:
+        result = run_api_panel(_spec(tmp_path), events_path=tmp_path / "events.jsonl")
+    assert seen[0].filename == __file__
     assert result.answered
     assert result.journal_error is None and result.sink_errors == ()
 
@@ -1254,11 +1258,20 @@ def test_the_api_continues_a_panel_from_its_journal(
     monkeypatch.setattr(panel_service, "HeadlessTurnRunner", lambda: runner)
     seen: list[str] = []
 
-    result = api.continue_panel(spec, path, on_event=lambda event: seen.append(event.type.value))
+    with pytest.warns(
+        DeprecationWarning, match=r"crossby\.api\.continue_panel.*comitia\.api\.continue_panel"
+    ):
+        result = api.continue_panel(
+            spec, path, on_event=lambda event: seen.append(event.type.value)
+        )
 
     assert result.answered
     assert seen[0] == "conversation.continued"
-    assert api.read_panel(spec, path).final_answer == "Done."
+    with pytest.warns(
+        DeprecationWarning, match=r"crossby\.api\.read_panel.*comitia\.api\.read_panel"
+    ):
+        read = api.read_panel(spec, path)
+    assert read.final_answer == "Done."
     with pytest.raises(api.PanelError, match="already has its final answer"):
         api.continue_panel(spec, path)
 

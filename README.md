@@ -32,6 +32,8 @@ git diff | crossby ask claude -
 
 The answer comes from a fresh session under that tool's own read-only mode, and crossby reports which channels were really blocked (`enforced`, `not_enforced` or `unknown`) instead of assuming. `--require-blocked CHANNEL` refuses to start unless a channel is blocked. [More](https://github.com/ivanviragine/crossby/blob/main/docs/ask.md)
 
+`crossby converse` and `crossby panel` are deprecated and will be removed in a later release. Install Comitia with `uv tool install comitia` and run `comitia converse` or `comitia panel` with the same flags. [Comitia](https://github.com/ivanviragine/comitia)
+
 ## Continue in another tool
 
 ```bash

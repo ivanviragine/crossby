@@ -1,5 +1,7 @@
 # Panels
 
+> **Deprecated.** `crossby panel` will be removed in a later release. Install Comitia with `uv tool install comitia` and run `comitia panel` with the same flags. Comitia can read existing panel recipes from `.crossby.yml`. The deprecation notice appears on stderr even with `--quiet`. [Comitia](https://github.com/ivanviragine/comitia)
+
 `crossby panel NAME --goal "…"` lets a **lead** agent consult several **members** at once. The recipe lives in `.crossby.yml`:
 
 ```yaml

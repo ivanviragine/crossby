@@ -44,6 +44,7 @@ gets its own process, environment and cancellation.
 from __future__ import annotations
 
 import threading
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -273,6 +274,12 @@ def panel(
     says why the events file is missing or incomplete, and ``sink_errors``
     lists each ``on_event`` failure that dropped the sink.
     """
+    warnings.warn(
+        "crossby.api.panel is deprecated. Use comitia.api.panel.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+
     import uuid
 
     from crossby.services.journal import Journal, JournalError, JournalExistsError
@@ -317,6 +324,12 @@ def continue_panel(
     ``events_path``, which no other process may be writing. The result holds
     the whole panel, turns from before included.
     """
+    warnings.warn(
+        "crossby.api.continue_panel is deprecated. Use comitia.api.continue_panel.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+
     from crossby.services.journal import Journal, JournalError
     from crossby.services.panel import result_from_journal, run_panel
 
@@ -347,6 +360,12 @@ def read_panel(spec: PanelSpec, events_path: Path) -> PanelResult:
     ``spec`` names the panel's seats, as for :func:`continue_panel`. A panel
     that never recorded its end reads as ``interrupted``.
     """
+    warnings.warn(
+        "crossby.api.read_panel is deprecated. Use comitia.api.read_panel.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+
     from crossby.services.journal import JournalError, read_journal
     from crossby.services.panel import result_from_journal
 
@@ -365,6 +384,12 @@ def read_conversation(events_path: Path) -> ConversationResult:
     reads as ``interrupted``. Raises :class:`ConverseError` when the file is
     not a consultation's journal.
     """
+    warnings.warn(
+        "crossby.api.read_conversation is deprecated. Use comitia.api.read_conversation.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+
     from crossby.services.converse import result_from_journal
     from crossby.services.journal import JournalError, read_journal
 

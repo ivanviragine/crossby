@@ -1,5 +1,7 @@
 # Agent conversations
 
+> **Deprecated.** `crossby converse` will be removed in a later release. Install Comitia with `uv tool install comitia` and run `comitia converse` with the same flags. The deprecation notice appears on stderr even with `--quiet`. [Comitia](https://github.com/ivanviragine/comitia)
+
 `crossby converse ASKER RESPONDER --goal "…"` lets one agent consult another. The **asker** holds the goal: it decides what to ask, judges each answer, asks follow-up questions, and ends with its final answer. The goal is never sent to the **responder**; it only answers. `crossby ask` is the single-question version.
 
 ```bash

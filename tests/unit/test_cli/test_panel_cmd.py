@@ -52,7 +52,8 @@ def _use(monkeypatch: pytest.MonkeyPatch, fake: PanelRunner) -> PanelRunner:
     return fake
 
 
-def test_panel_runs_a_recipe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("quiet", [False, True])
+def test_panel_runs_a_recipe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, quiet: bool) -> None:
     root = _project(tmp_path, RECIPE)
     lead_folder = root.name
     fake = _use(
@@ -66,8 +67,19 @@ def test_panel_runs_a_recipe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         ),
     )
     out = root / "out"
-    result = _invoke(root, "pricing", "-g", "Would it sell?", "--output-dir", str(out), "--json")
+    args = ["pricing", "-g", "Would it sell?", "--output-dir", str(out), "--json"]
+    if quiet:
+        args.append("--quiet")
+    result = _invoke(root, *args)
     assert result.exit_code == 0, result.output
+    notice, *progress = result.stderr.splitlines()
+    assert notice.endswith(
+        "`crossby panel` is deprecated and will be removed in a later release. "
+        "Run `comitia panel` with the same flags."
+    )
+    assert "deprecated" not in "\n".join(progress)
+    if quiet:
+        assert not progress
     payload = json.loads(result.stdout)
     assert payload["status"] == "answered"
     assert payload["final_answer"] == "Both agree."

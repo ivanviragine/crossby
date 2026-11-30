@@ -107,7 +107,8 @@ def test_converse_opens_with_who_consults_whom_and_where_the_transcript_goes(
     _use_runner(monkeypatch, FakeRunner(CONSULTING))
     result = _invoke(tmp_path, "converse", "claude", "codex", "--goal", "g", "--max-rounds", "3")
     assert result.exit_code == 0, result.output
-    head = result.stderr.splitlines()[:3]
+    notice, *head = result.stderr.splitlines()[:4]
+    assert "`crossby converse` is deprecated" in notice
     assert "claude asks codex (read-only, in the asker's folder)" in head[0]
     assert "limits: up to 3 questions, 30m in all, 10m per turn" in head[1]
     assert "transcript: " in head[2] and head[2].endswith("transcript.md")
@@ -250,7 +251,11 @@ def test_converse_json_output(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     }
     assert payload["transcript_path"] == str(out_dir.resolve() / "transcript.md")
     assert payload["summary_path"] is None
-    assert "is writing" not in result.stderr
+    (notice,) = result.stderr.splitlines()
+    assert notice.endswith(
+        "`crossby converse` is deprecated and will be removed in a later release. "
+        "Run `comitia converse` with the same flags."
+    )
 
 
 def test_converse_summary_failure_is_a_warning_not_a_failure(
@@ -564,6 +569,7 @@ def test_ask_prints_answer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     result = _invoke(tmp_path, "ask", "codex", "Is there a race?")
     assert result.exit_code == 0, result.output
     assert result.stdout.strip() == "It is a race."
+    assert "deprecated" not in result.stderr
     ((_tool, request),) = fake.calls
     assert request.prompt == "Is there a race?"
     assert request.read_only
