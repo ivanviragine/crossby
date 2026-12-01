@@ -31,6 +31,7 @@ from crossby.config.skills import SKILLS_DIR
 from crossby.models.ai import AIToolID
 
 SKILL_NAME = "crossby-sync"
+BUNDLED_SKILLS = (SKILL_NAME, "crossby-ask", "crossby-handoff")
 
 
 @dataclass(frozen=True)
@@ -38,16 +39,21 @@ class SkillInstallResult:
     """Outcome of writing the bundle into one target skill directory."""
 
     target_dir: Path
-    action: str  # "created" | "updated" | "skipped"
+    action: str  # "created" | "updated" | "skipped" | "preserved"
 
 
-def bundled_skill_root() -> Path:
+def bundled_skill_root(name: str = SKILL_NAME) -> Path:
     """Return the absolute path of the bundled SKILL.md root.
 
     ``importlib.resources`` is used so the lookup works whether crossby
     is installed from source, a wheel, or a PyInstaller bundle.
     """
-    files_root = resources.files("crossby.data.skill")
+    if name not in BUNDLED_SKILLS:
+        raise ValueError(f"Unknown bundled skill: {name}")
+    files_root = resources.files("crossby").joinpath("data")
+    files_root = (
+        files_root.joinpath("skill") if name == SKILL_NAME else files_root.joinpath("skills", name)
+    )
     # ``files`` returns a Traversable; for our use we always have a real
     # filesystem path under ``src/`` because the bundle ships as plain
     # files. ``with as_file`` would handle the zip case too but we don't
@@ -82,16 +88,17 @@ def _hash(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
-def install_bundle(target_dir: Path) -> SkillInstallResult:
-    """Copy the bundled SKILL.md tree into ``target_dir/crossby-sync/``.
+def install_bundle(
+    target_dir: Path, *, name: str = SKILL_NAME, force: bool = True
+) -> SkillInstallResult:
+    """Copy a bundled skill into its named directory under ``target_dir``.
 
     Idempotent: when the target already matches the bundle byte-for-byte
-    the result is ``"skipped"``. When the target exists but differs,
-    it's overwritten and the result is ``"updated"``. Otherwise
-    ``"created"``.
+    the result is ``"skipped"``. An existing target that differs is
+    ``"updated"`` when forced, or ``"preserved"`` otherwise.
     """
-    bundle_root = bundled_skill_root()
-    skill_dir = target_dir / SKILL_NAME
+    bundle_root = bundled_skill_root(name)
+    skill_dir = target_dir / name
     bundle_files = list(_walk_bundle(bundle_root))
 
     existing_state = "missing"
@@ -109,6 +116,8 @@ def install_bundle(target_dir: Path) -> SkillInstallResult:
 
     if existing_state == "matches":
         return SkillInstallResult(target_dir=skill_dir, action="skipped")
+    if (skill_dir.exists() or skill_dir.is_symlink()) and not force:
+        return SkillInstallResult(target_dir=skill_dir, action="preserved")
 
     skill_dir.mkdir(parents=True, exist_ok=True)
     for source_file in bundle_files:
@@ -144,6 +153,7 @@ def install_to_installed_tools(project_root: Path) -> list[SkillInstallResult]:
 
 
 __all__ = [
+    "BUNDLED_SKILLS",
     "SKILL_NAME",
     "SkillInstallResult",
     "bundled_skill_root",

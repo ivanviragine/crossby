@@ -107,14 +107,29 @@ The `models:` section maps a tool + complexity tier to a model id. Each tier (`e
 
 `sync_defaults` and `handoff_defaults` feed the interactive prompts for those commands — CLI flags still win, and you always get the "Proceed / Change X" review before anything runs.
 
-## Agent-readable runbook
+## Agent skills
 
-`crossby init --install-skill` copies the bundled `crossby-sync` skill into every installed tool's skills directory. From inside Claude Code / Codex / Cursor / etc., the LLM can drive the full sync loop end-to-end — scan, plan, fix manual-fix blocks, validate — without leaving the session. The bundle is at `src/crossby/data/skill/`; its `references/differences.md` file has the per-surface mapping table.
+After installing Crossby, run `crossby setup` from the project root. It installs
+`crossby-ask`, `crossby-handoff`, and `crossby-sync`. The host needs `crossby`
+on its command path. Open a fresh session or reload skills in your host after setup.
 
-The bundle follows the [Agent Skills](https://agentskills.io) standard layout (`SKILL.md`, `agents/openai.yaml`, `references/`), so Codex users can also install it via the upstream `$skill-installer` skill:
+| Host | Project skill directory |
+| --- | --- |
+| Claude Code | `.claude/skills` |
+| Codex and Antigravity CLI | `.agents/skills` |
+| Cursor | `.cursor/skills` |
+| GitHub Copilot CLI | `.github/skills` |
 
-```shell
-$skill-installer install https://github.com/ivanviragine/crossby/tree/main/src/crossby/data/skill
-```
+Use `--tool claude`, `codex`, `antigravity-cli`, `cursor`, or `copilot`
+to install only into that host's project directory. Codex and Antigravity CLI
+share a directory. `--path /path/to/project` selects a different project.
 
-That installs it globally under `$CODEX_HOME/skills/` instead of per-project. Use whichever fits — `crossby init --install-skill` for a project-scoped install that travels with the repo, or `$skill-installer` for a one-time user-scoped install.
+After a package upgrade, rerun `crossby setup`. Setup reports existing bundles
+whose files differ. Review local edits first, then use `crossby setup --force`
+to refresh the bundled files. Setup works with an existing `.crossby.yml`.
+`crossby init --install-skill` remains available when initializing a new
+configuration with the original sync runbook.
+
+Skills sync can reuse a directory created by setup while its bundled contents
+are unchanged. If you add or edit skills there, choose that directory as the
+source or consolidate its contents before syncing into it.

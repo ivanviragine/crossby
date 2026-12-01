@@ -5,11 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections.abc import Collection
 from pathlib import Path
 
 from crossby.sync.safe_write import ProjectScope, safe_write_text
 
 PROVENANCE_NAME = ".crossby-translated-skills.json"
+SETUP_MARKER_NAME = ".crossby-setup-skills.json"
 
 
 def skill_fingerprint(directory: Path) -> str:
@@ -40,6 +42,47 @@ def skill_fingerprint(directory: Path) -> str:
 
     visit(directory)
     return digest.hexdigest()
+
+
+def _setup_fingerprints(directory: Path, names: Collection[str]) -> dict[str, str]:
+    entries = [entry for entry in directory.iterdir() if entry.name != SETUP_MARKER_NAME]
+    if {entry.name for entry in entries} != set(names):
+        raise ValueError("The setup skills inventory changed.")
+    for entry in entries:
+        if entry.is_symlink() or not entry.is_dir():
+            raise ValueError("Unexpected entry in the setup skills directory.")
+        if any(
+            child.is_symlink() or not (child.is_file() or child.is_dir())
+            for child in entry.rglob("*")
+        ):
+            raise ValueError("Unexpected file in a setup skill.")
+    return {entry.name: skill_fingerprint(entry) for entry in entries}
+
+
+def has_pristine_setup_skills(directory: Path) -> bool:
+    """Treat a setup-created directory as replaceable only while its inventory is unchanged."""
+    marker = directory / SETUP_MARKER_NAME
+    if marker.is_symlink() or not marker.is_file():
+        return False
+    try:
+        recorded = json.loads(marker.read_text(encoding="utf-8"))
+        if not isinstance(recorded, dict) or recorded.get("version") != 1:
+            return False
+        skills = recorded.get("skills")
+        return isinstance(skills, dict) and skills == _setup_fingerprints(directory, skills)
+    except (OSError, ValueError):
+        return False
+
+
+def record_setup_skills(directory: Path, names: Collection[str], *, project_root: Path) -> None:
+    """Record a newly created bundle directory or refresh a known untouched install."""
+    data = {"version": 1, "skills": _setup_fingerprints(directory, names)}
+    safe_write_text(
+        ProjectScope(project_root),
+        directory / SETUP_MARKER_NAME,
+        json.dumps(data, sort_keys=True) + "\n",
+        leaf_policy="refuse",
+    )
 
 
 def read_provenance(target_dir: Path) -> dict[str, dict[str, str]]:

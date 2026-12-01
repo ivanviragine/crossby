@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
+import yaml
+from typer.testing import CliRunner
+
+from crossby.cli.main import app
 from crossby.models.ai import AIToolID
+from crossby.sync.base import SyncData
 from crossby.sync.skill_install import (
+    BUNDLED_SKILLS,
     SKILL_NAME,
     bundled_skill_root,
     install_bundle,
     install_for_tools,
 )
+from crossby.sync.skills import CursorSkillsWriter
+from crossby.sync.skills_provenance import SETUP_MARKER_NAME
 
 
 class TestBundledSkillRoot:
@@ -28,11 +37,12 @@ class TestBundledSkillRoot:
         root = bundled_skill_root()
         assert (root / "agents" / "openai.yaml").is_file()
 
-    def test_skill_md_has_trigger_shaped_description(self) -> None:
-        # Discovery convention: the description must start with "Use when"
-        # so the model knows when to invoke the skill, not just what it is.
-        text = (bundled_skill_root() / "SKILL.md").read_text(encoding="utf-8")
-        assert "description: Use when" in text
+    def test_bundles_have_parseable_frontmatter(self) -> None:
+        for name in BUNDLED_SKILLS:
+            text = (bundled_skill_root(name) / "SKILL.md").read_text(encoding="utf-8")
+            frontmatter = yaml.safe_load(text.split("---", 2)[1])
+            assert frontmatter["name"] == name
+            assert frontmatter["description"]
 
     def test_skill_md_carries_metadata_short_description(self) -> None:
         text = (bundled_skill_root() / "SKILL.md").read_text(encoding="utf-8")
@@ -80,3 +90,56 @@ class TestInstallForTools:
         # No skills dir for ANTIGRAVITY; the helper should silently skip.
         results = install_for_tools(tmp_path, [AIToolID.ANTIGRAVITY])
         assert results == []
+
+
+def test_setup_installs_all_skills_without_rewriting_config(tmp_path: Path) -> None:
+    config = tmp_path / ".crossby.yml"
+    config.write_text("version: 1\n", encoding="utf-8")
+    command = ["setup", "--path", str(tmp_path), "--tool", "codex"]
+    runner = CliRunner()
+    result = runner.invoke(app, command)
+    assert result.exit_code == 0, result.output
+    assert config.read_text(encoding="utf-8") == "version: 1\n"
+    skills = tmp_path / ".agents" / "skills"
+    assert {path.name for path in skills.iterdir() if path.is_dir()} == set(BUNDLED_SKILLS)
+    assert not (tmp_path / ".claude").exists()
+
+    skill = skills / "crossby-ask" / "SKILL.md"
+    skill.write_text("local copy", encoding="utf-8")
+    result = runner.invoke(app, command)
+    assert result.exit_code == 0, result.output
+    assert skill.read_text(encoding="utf-8") == "local copy"
+
+    result = runner.invoke(app, [*command, "--force"])
+    assert result.exit_code == 0, result.output
+    assert skill.read_bytes() == (bundled_skill_root("crossby-ask") / "SKILL.md").read_bytes()
+
+
+def test_setup_leaves_user_skill_directories_protected_from_sync(tmp_path: Path) -> None:
+    runner = CliRunner()
+    command = ["setup", "--path", str(tmp_path)]
+    preexisting = tmp_path / ".github" / "skills"
+    preexisting.mkdir(parents=True)
+    result = runner.invoke(app, command)
+    assert result.exit_code == 0, result.output
+    assert not (preexisting / SETUP_MARKER_NAME).exists()
+
+    cursor = tmp_path / ".cursor" / "skills"
+    source = tmp_path / ".claude" / "skills"
+    data = SyncData(skills_source=source.relative_to(tmp_path).as_posix())
+    translate = replace(data, skills_strategy="translate", skills_source_tools=(AIToolID.CLAUDE,))
+    writer = CursorSkillsWriter()
+    assert writer.sync(data, tmp_path, dry_run=True).action != "error"
+    assert writer.sync(translate, tmp_path, dry_run=True).action != "error"
+
+    custom = cursor / "user-skill" / "SKILL.md"
+    custom.parent.mkdir()
+    custom.write_text("local skill", encoding="utf-8")
+    assert writer.sync(data, tmp_path, dry_run=True).action == "error"
+    assert writer.sync(translate, tmp_path, dry_run=True).action == "error"
+    assert custom.read_text(encoding="utf-8") == "local skill"
+
+    custom.unlink()
+    custom.parent.rmdir()
+    assert writer.sync(translate, tmp_path).action == "updated"
+    assert writer.sync(translate, tmp_path, dry_run=True).action == "skipped"
