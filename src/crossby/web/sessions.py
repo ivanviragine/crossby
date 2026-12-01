@@ -12,6 +12,7 @@ an unsupported flag is a clean 400 rather than a confusing tool-side error.
 from __future__ import annotations
 
 import queue
+import stat
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import suppress
@@ -24,7 +25,6 @@ import structlog
 
 from crossby.ai_tools.base import AbstractAITool
 from crossby.ai_tools.plan_mode import PlanModeLaunchError
-from crossby.config.json_utils import PathContainmentError, assert_within
 from crossby.models.ai import AIToolCapabilities, AIToolID, AIToolType, EffortLevel
 from crossby.utils.pty_runner import (
     PtySession,
@@ -413,22 +413,22 @@ class SessionManager:
         except (OSError, RuntimeError, ValueError) as exc:
             raise LaunchValidationError(f"could not resolve directory: {requested}") from exc
 
-        for root in self.allowed_roots:
-            try:
-                assert_within(root, resolved)
-            except PathContainmentError:
-                continue
-            if not resolved.exists():
-                raise LaunchValidationError(f"no such directory: {requested}")
-            if not resolved.is_dir():
-                raise LaunchValidationError(f"not a directory: {requested}")
-            return resolved
+        if not any(resolved.is_relative_to(root) for root in self.allowed_roots):
+            allowed = ", ".join(str(root) for root in self.allowed_roots)
+            raise LaunchValidationError(
+                f"{resolved} is outside the directories this server may use ({allowed}). "
+                "Restart crossby ui with --path or --allow-dir to widen it."
+            )
 
-        allowed = ", ".join(str(root) for root in self.allowed_roots)
-        raise LaunchValidationError(
-            f"{resolved} is outside the directories this server may use ({allowed}). "
-            "Restart crossby ui with --path or --allow-dir to widen it."
-        )
+        try:
+            mode = resolved.stat().st_mode
+        except FileNotFoundError as exc:
+            raise LaunchValidationError(f"no such directory: {requested}") from exc
+        except OSError as exc:
+            raise LaunchValidationError(f"could not access directory: {requested}") from exc
+        if not stat.S_ISDIR(mode):
+            raise LaunchValidationError(f"not a directory: {requested}")
+        return resolved
 
     def browse(self, requested: str | None) -> dict[str, Any]:
         """List the sub-directories of *requested* for the folder picker.

@@ -322,6 +322,15 @@ class TestWorkingDirectoryResolution:
         with pytest.raises(LaunchValidationError, match="no such directory"):
             manager.resolve_workdir(str(tree / "root" / "nope"))
 
+    def test_access_denied_is_a_validation_error(self, manager: SessionManager, tree: Path) -> None:
+        target = (tree / "root" / "project").resolve()
+        with (
+            patch.object(Path, "resolve", return_value=target),
+            patch.object(Path, "stat", side_effect=PermissionError("permission denied")),
+            pytest.raises(LaunchValidationError, match="could not access directory"),
+        ):
+            manager.resolve_workdir(str(target))
+
     def test_file_is_refused(self, manager: SessionManager, tree: Path) -> None:
         with pytest.raises(LaunchValidationError, match="not a directory"):
             manager.resolve_workdir(str(tree / "root" / "file.txt"))
