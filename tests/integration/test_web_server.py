@@ -220,6 +220,9 @@ class TestStaticAssets:
             assert status == 200, asset
             assert body, asset
 
+    def test_assets_expose_only_the_browser_bundle(self, server: CrossbyUIServer) -> None:
+        assert request(server, "GET", "/assets/vendor/README.md", token=None)[0] == 404
+
 
 class TestApiContract:
     def test_tools_payload_shape(self, server: CrossbyUIServer) -> None:

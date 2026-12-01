@@ -300,11 +300,12 @@ class TestWorkingDirectoryResolution:
         target = tree / "root" / "project" / "nested"
         assert manager.resolve_workdir(str(target)) == target.resolve()
 
+    @pytest.mark.parametrize("name", ["secret", "missing"])
     def test_directory_outside_the_root_is_refused(
-        self, manager: SessionManager, tree: Path
+        self, manager: SessionManager, tree: Path, name: str
     ) -> None:
         with pytest.raises(LaunchValidationError, match="outside the directories"):
-            manager.resolve_workdir(str(tree / "outside" / "secret"))
+            manager.resolve_workdir(str(tree / "outside" / name))
 
     def test_parent_traversal_is_refused(self, manager: SessionManager, tree: Path) -> None:
         with pytest.raises(LaunchValidationError, match="outside the directories"):

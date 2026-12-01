@@ -405,21 +405,23 @@ class SessionManager:
         if requested is None:
             return self.project_root
 
-        candidate = Path(requested).expanduser()
-        if not candidate.is_absolute():
-            candidate = self.project_root / candidate
         try:
-            resolved = candidate.resolve(strict=True)
-        except (OSError, RuntimeError) as exc:
-            raise LaunchValidationError(f"no such directory: {requested}") from exc
-        if not resolved.is_dir():
-            raise LaunchValidationError(f"not a directory: {requested}")
+            candidate = Path(requested).expanduser()
+            if not candidate.is_absolute():
+                candidate = self.project_root / candidate
+            resolved = candidate.resolve()
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise LaunchValidationError(f"could not resolve directory: {requested}") from exc
 
         for root in self.allowed_roots:
             try:
                 assert_within(root, resolved)
             except PathContainmentError:
                 continue
+            if not resolved.exists():
+                raise LaunchValidationError(f"no such directory: {requested}")
+            if not resolved.is_dir():
+                raise LaunchValidationError(f"not a directory: {requested}")
             return resolved
 
         allowed = ", ".join(str(root) for root in self.allowed_roots)

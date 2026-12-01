@@ -93,7 +93,9 @@ _CLAUDE_DATED_ALIAS_RE = re.compile(
 # regardless of vendor prefix (gemini, claude, gpt, or a future mai/grok/o3
 # family), as long as it looks like a multi-segment identifier (e.g.
 # "foo-1.2-bar") rather than a plain word from the description column.
-_ANTIGRAVITY_MODEL_ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:[./-][a-z0-9._-]+)+$")
+# Only slash separates repeated suffix groups. Dots and dashes stay in the
+# character class, so the engine cannot reconsider every separator on a miss.
+_ANTIGRAVITY_MODEL_ID_RE = re.compile(r"^[a-z][a-z0-9]*[./-][a-z0-9._-]+(?:/[a-z0-9._-]+)*$")
 _ANTIGRAVITY_EFFORT_RE = re.compile(
     r"^(?:"
     r"(gemini-\d+(?:\.\d+)*-(?:hydrogen|neon))-(?:low|medium|high|xhigh)"
