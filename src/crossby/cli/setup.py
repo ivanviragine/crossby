@@ -7,6 +7,7 @@ import typer
 from crossby.config.skills import SKILLS_DIR
 from crossby.models.ai import AIToolID
 from crossby.sync.skill_install import BUNDLED_SKILLS, install_bundle
+from crossby.sync.skills_provenance import has_pristine_setup_skills, record_setup_skills
 from crossby.ui.console import console
 
 
@@ -47,6 +48,7 @@ def setup(
                     console.error(f"Cannot update a skill containing symlinks: {skill_dir}.")
                     raise typer.Exit(1)
         for target in targets:
+            record = not target.exists() or has_pristine_setup_skills(target)
             for name in BUNDLED_SKILLS:
                 result = install_bundle(target, name=name, force=force)
                 relative = result.target_dir.relative_to(project)
@@ -54,6 +56,8 @@ def setup(
                     console.info(f"Preserved {relative}. Use --force to replace bundled files.")
                 else:
                     console.info(f"Skill {result.action}: {relative}")
-    except (OSError, RuntimeError) as exc:
+            if record:
+                record_setup_skills(target, BUNDLED_SKILLS, project_root=project)
+    except (OSError, RuntimeError, ValueError) as exc:
         console.error(f"Could not install skills: {exc}")
         raise typer.Exit(1) from exc

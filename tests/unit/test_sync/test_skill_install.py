@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 
 from crossby.cli.main import app
 from crossby.models.ai import AIToolID
+from crossby.sync.base import SyncData
 from crossby.sync.skill_install import (
     BUNDLED_SKILLS,
     SKILL_NAME,
@@ -16,6 +17,8 @@ from crossby.sync.skill_install import (
     install_bundle,
     install_for_tools,
 )
+from crossby.sync.skills import CursorSkillsWriter
+from crossby.sync.skills_provenance import SETUP_MARKER_NAME
 
 
 class TestBundledSkillRoot:
@@ -97,7 +100,7 @@ def test_setup_installs_all_skills_without_rewriting_config(tmp_path: Path) -> N
     assert result.exit_code == 0, result.output
     assert config.read_text(encoding="utf-8") == "version: 1\n"
     skills = tmp_path / ".agents" / "skills"
-    assert {path.name for path in skills.iterdir()} == set(BUNDLED_SKILLS)
+    assert {path.name for path in skills.iterdir() if path.is_dir()} == set(BUNDLED_SKILLS)
     assert not (tmp_path / ".claude").exists()
 
     skill = skills / "crossby-ask" / "SKILL.md"
@@ -109,3 +112,25 @@ def test_setup_installs_all_skills_without_rewriting_config(tmp_path: Path) -> N
     result = runner.invoke(app, [*command, "--force"])
     assert result.exit_code == 0, result.output
     assert skill.read_bytes() == (bundled_skill_root("crossby-ask") / "SKILL.md").read_bytes()
+
+
+def test_setup_leaves_user_skill_directories_protected_from_sync(tmp_path: Path) -> None:
+    runner = CliRunner()
+    command = ["setup", "--path", str(tmp_path)]
+    preexisting = tmp_path / ".github" / "skills"
+    preexisting.mkdir(parents=True)
+    result = runner.invoke(app, command)
+    assert result.exit_code == 0, result.output
+    assert not (preexisting / SETUP_MARKER_NAME).exists()
+
+    cursor = tmp_path / ".cursor" / "skills"
+    source = tmp_path / ".claude" / "skills"
+    data = SyncData(skills_source=source.relative_to(tmp_path))
+    writer = CursorSkillsWriter()
+    assert writer.sync(data, tmp_path, dry_run=True).action != "error"
+
+    custom = cursor / "user-skill" / "SKILL.md"
+    custom.parent.mkdir()
+    custom.write_text("local skill", encoding="utf-8")
+    assert writer.sync(data, tmp_path, dry_run=True).action == "error"
+    assert custom.read_text(encoding="utf-8") == "local skill"

@@ -129,3 +129,7 @@ whose files differ. Review local edits first, then use `crossby setup --force`
 to refresh the bundled files. Setup works with an existing `.crossby.yml`.
 `crossby init --install-skill` remains available when initializing a new
 configuration with the original sync runbook.
+
+Skills sync can reuse a directory created by setup while its bundled contents
+are unchanged. If you add or edit skills there, choose that directory as the
+source or consolidate its contents before syncing into it.

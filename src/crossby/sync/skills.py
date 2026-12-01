@@ -1,10 +1,7 @@
 """Skills sync writers — distribute skills from a canonical source to each tool's directory.
 
-Managed directory semantics (differs from agents):
-A real target directory is treated as "managed" (safe to replace without --force) iff it is
-empty OR every immediate child is a subdirectory containing a SKILL.md file.
-Skills are organised as one-directory-per-skill, not as flat .md files — using the
-agents rule (all children are .md files) would wrongly reject legitimate skills trees.
+An empty target, a sync-managed directory, or an untouched directory created by
+``crossby setup`` can be synced without ``--force``.
 
 Strategies:
 - ``symlink`` (default): the source skills tree is symlinked into the tool's path so
@@ -51,6 +48,8 @@ from crossby.sync.gitignore_utils import update_managed_block
 from crossby.sync.safe_write import ProjectScope, safe_copy, safe_rmtree, safe_write_text
 from crossby.sync.skills_provenance import (
     PROVENANCE_NAME,
+    SETUP_MARKER_NAME,
+    has_pristine_setup_skills,
     read_provenance,
     skill_fingerprint,
     write_provenance,
@@ -109,18 +108,19 @@ def update_skills_gitignore(
 
 
 def _is_managed_skills_dir(directory: Path) -> bool:
-    """Return True if the directory is empty or carries the crossby ownership marker.
+    """Return True if the directory is empty, sync-owned, or untouched since setup.
 
     The shape check (every child is a ``<name>/SKILL.md``-bearing subdir) is
     indistinguishable from a hand-curated native skills tree, so it can no
     longer stand alone — without the explicit ``.crossby-managed`` marker,
     a user's natively-organized skills directory would be wiped on copy
-    strategy. The marker is the only authoritative ownership signal.
+    strategy. Setup records the original fingerprints instead of taking
+    permanent ownership of the directory.
     """
     contents = [c for c in directory.iterdir() if c.name != MANAGED_MARKER_NAME]
     if not contents:
         return True
-    return has_managed_marker(directory)
+    return has_managed_marker(directory) or has_pristine_setup_skills(directory)
 
 
 class _BaseSkillsWriter(AbstractSyncWriter):
@@ -572,7 +572,11 @@ class _BaseSkillsWriter(AbstractSyncWriter):
         selected_owners = {native_owner} | {f"command:{tool}" for tool in (source_tools or ())}
 
         def stale_in_scope(child: Path) -> bool:
-            if child.name in owners or child.name in {MANAGED_MARKER_NAME, PROVENANCE_NAME}:
+            if child.name in owners or child.name in {
+                MANAGED_MARKER_NAME,
+                PROVENANCE_NAME,
+                SETUP_MARKER_NAME,
+            }:
                 return False
             entry = provenance.get(child.name)
             if entry is None:
@@ -860,6 +864,8 @@ def _copy_skills_dir(
     source_names: set[str] = set()
 
     for child in sorted(source_dir.iterdir()):
+        if child.name == SETUP_MARKER_NAME:
+            continue
         source_names.add(child.name)
         dest = target_dir / child.name
         if child.is_dir() and not child.is_symlink():
