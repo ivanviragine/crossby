@@ -8,7 +8,11 @@ UI with no npm, no build step, and no CDN dependency at runtime.
 | `xterm.js`, `xterm.css` | [`@xterm/xterm`](https://www.npmjs.com/package/@xterm/xterm) | 5.5.0 | MIT |
 | `addon-fit.js` | [`@xterm/addon-fit`](https://www.npmjs.com/package/@xterm/addon-fit) | 0.10.0 | MIT |
 
-To upgrade, re-fetch at the new version and update the table:
+The repository's `LICENSES/` directory contains the original MIT notices
+from the npm tarballs. Both notices ship with the Python distributions.
+
+To upgrade, re-fetch the assets and the notices from the matching npm
+tarballs, then update the table:
 
 ```sh
 V=5.5.0; F=0.10.0; D=src/crossby/data/ui/vendor
