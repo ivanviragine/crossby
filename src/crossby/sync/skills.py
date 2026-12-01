@@ -549,9 +549,11 @@ class _BaseSkillsWriter(AbstractSyncWriter):
                 message=str(exc),
             )
 
-        # The tree marker alone cannot prove which source owns a child. Scoped
-        # writes refuse collisions before cleanup or any target mutation.
-        if source_tools is not None:
+        # A sync-managed tree marker cannot prove which source owns a child.
+        # A pristine setup inventory proves the existing files are replaceable
+        # bundled copies. Other scoped writes require per-skill ownership.
+        pristine_setup = has_pristine_setup_skills(target_dir)
+        if source_tools is not None and not pristine_setup:
             for name, owner in owners.items():
                 child = target_dir / name
                 if not child.exists() and not child.is_symlink():
@@ -800,7 +802,12 @@ class _BaseSkillsWriter(AbstractSyncWriter):
             # just because mkdir succeeded or a later read failed.
             for name, before in before_writes.items():
                 entry = provenance.get(name)
-                if before is not None and (entry is None or entry["fingerprint"] != before):
+                adopt_setup_skill = pristine_setup and entry is None
+                if (
+                    before is not None
+                    and not adopt_setup_skill
+                    and (entry is None or entry["fingerprint"] != before)
+                ):
                     continue
                 child = target_dir / name
                 if not child.exists() and not child.is_symlink():
@@ -809,8 +816,9 @@ class _BaseSkillsWriter(AbstractSyncWriter):
                 after = skill_fingerprint(child)
                 if after != before or (
                     name in completed_names
-                    and entry is not None
-                    and entry["source"] != owners[name]
+                    and (
+                        adopt_setup_skill or (entry is not None and entry["source"] != owners[name])
+                    )
                 ):
                     provenance[name] = {"source": owners[name], "fingerprint": after}
             provenance_wrote = write_provenance(target_dir, provenance, project_root=project_root)

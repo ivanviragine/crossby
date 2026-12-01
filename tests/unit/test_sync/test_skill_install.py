@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import yaml
@@ -125,12 +126,20 @@ def test_setup_leaves_user_skill_directories_protected_from_sync(tmp_path: Path)
 
     cursor = tmp_path / ".cursor" / "skills"
     source = tmp_path / ".claude" / "skills"
-    data = SyncData(skills_source=source.relative_to(tmp_path))
+    data = SyncData(skills_source=source.relative_to(tmp_path).as_posix())
+    translate = replace(data, skills_strategy="translate", skills_source_tools=(AIToolID.CLAUDE,))
     writer = CursorSkillsWriter()
     assert writer.sync(data, tmp_path, dry_run=True).action != "error"
+    assert writer.sync(translate, tmp_path, dry_run=True).action != "error"
 
     custom = cursor / "user-skill" / "SKILL.md"
     custom.parent.mkdir()
     custom.write_text("local skill", encoding="utf-8")
     assert writer.sync(data, tmp_path, dry_run=True).action == "error"
+    assert writer.sync(translate, tmp_path, dry_run=True).action == "error"
     assert custom.read_text(encoding="utf-8") == "local skill"
+
+    custom.unlink()
+    custom.parent.rmdir()
+    assert writer.sync(translate, tmp_path).action == "updated"
+    assert writer.sync(translate, tmp_path, dry_run=True).action == "skipped"
