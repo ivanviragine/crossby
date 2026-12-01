@@ -155,13 +155,16 @@ def main() -> None:
         print(f"Committed and tagged v{new}")
 
         if push:
-            subprocess.run(["git", "push"], cwd=ROOT_DIR, check=True)
-            subprocess.run(["git", "push", "--tags"], cwd=ROOT_DIR, check=True)
+            subprocess.run(
+                ["git", "push", "--atomic", "origin", "HEAD", f"refs/tags/v{new}"],
+                cwd=ROOT_DIR,
+                check=True,
+            )
             print(f"Pushed v{new}")
         else:
             print()
             print("To publish:")
-            print("  git push && git push --tags")
+            print(f"  git push --atomic origin HEAD refs/tags/v{new}")
     else:
         print("Not in a git repo — skipped commit/tag")
 

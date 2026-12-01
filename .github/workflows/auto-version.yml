@@ -1,12 +1,12 @@
 name: Auto Version Bump
 
 on:
-  pull_request:
+  pull_request_target:
     types: [closed]
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   version-bump:
@@ -38,22 +38,15 @@ jobs:
         if: steps.detect.outputs.bump == ''
         run: echo "No conventional commit prefix detected — skipping version bump."
 
-      - name: Generate app token
-        if: steps.detect.outputs.bump != ''
-        id: app-token
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-
-      - uses: actions/checkout@v4
+      # Only the trusted base is checked out. The PR title is data.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.detect.outputs.bump != ''
         with:
-          token: ${{ steps.app-token.outputs.token }}
-          ref: ${{ github.event.pull_request.base.ref }}
+          ref: refs/heads/main
           fetch-depth: 0
+          persist-credentials: false
 
-      - uses: astral-sh/setup-uv@v3
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         if: steps.detect.outputs.bump != ''
         with:
           version: "latest"
@@ -64,7 +57,7 @@ jobs:
 
       - name: Install dependencies
         if: steps.detect.outputs.bump != ''
-        run: uv sync --all-extras
+        run: uv sync --all-extras --locked
 
       - name: Configure git
         if: steps.detect.outputs.bump != ''
@@ -76,8 +69,21 @@ jobs:
         if: steps.detect.outputs.bump != ''
         run: uv run python scripts/auto_version.py ${{ steps.detect.outputs.bump }}
 
+      - name: Generate app token
+        if: steps.detect.outputs.bump != ''
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Push commit and tag
         if: steps.detect.outputs.bump != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          git push origin HEAD:${{ github.event.pull_request.base.ref }}
-          git push origin --tags
+          tag="v$(uv version --short)"
+          test "$(git rev-parse "refs/tags/$tag^{}")" = "$(git rev-parse HEAD)"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push --atomic origin HEAD:refs/heads/main "refs/tags/$tag"

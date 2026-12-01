@@ -8,12 +8,12 @@ Claude Code · Codex CLI · Cursor · GitHub Copilot CLI · OpenCode · Antigrav
 
 | | |
 | --- | --- |
-| **Ask** | `crossby ask codex "Is there a race in invalidate()?"`: one question to another agent, read-only |
+| **Ask** | `crossby ask codex "Is there a race in invalidate()?"`: one question to another agent, with reported read-only controls |
 | **Continue** | `crossby handoff --from claude --to codex`: carry a session into another tool |
 | **Launch** | `crossby launch --tool cursor --plan`: one set of flags for every tool |
 | **Carry** | `crossby sync --from claude`: your setup, translated into each tool's format, and revocable |
 | **Guard** | `crossby.hooks`: one hook script, every agent's hook format |
-| **Build** | `crossby.api`: headless, plan and read-only sessions on every CLI |
+| **Build** | `crossby.api`: headless, plan and read-only sessions where supported |
 
 ## Use Crossby in your coding agent
 
@@ -46,7 +46,12 @@ git diff | crossby ask claude -
 
 The answer comes from a fresh session under that tool's own read-only mode, and crossby reports which channels were really blocked (`enforced`, `not_enforced` or `unknown`) instead of assuming. `--require-blocked CHANNEL` refuses to start unless a channel is blocked. [More](https://github.com/ivanviragine/crossby/blob/main/docs/ask.md)
 
-For multi-agent consultations and panels, see [Comitia](https://github.com/ivanviragine/comitia).
+Crossby 0.75 moved `converse` and `panel` to Comitia. Install it with
+`uv tool install comitia`, then use `comitia converse` or `comitia panel`.
+Comitia reads panel definitions
+from `.crossby.yml` and can continue saved conversations from
+`.crossby/conversations/`. Install each CLI in its own tool environment.
+[Comitia commands and migration](https://github.com/ivanviragine/comitia#quick-consultations-from-the-terminal)
 
 ## Continue in another tool
 
