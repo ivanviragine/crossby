@@ -2,7 +2,7 @@
 
 **One interface to every coding agent.**
 
-Ask another agent a question from inside the one you are using, in a session that is verified read-only. Hand a live session from Cursor to Copilot. Write a hook once and let it guard every agent. Share hooks, MCP servers, permissions, subagents and skills across tools. From your terminal or from Python.
+Ask another coding agent a question, hand off your session to another tool, or sync your setup from the coding agent you already use. Crossby also gives you a terminal and Python interface for launching agents, sharing configuration, and writing portable hooks.
 
 Claude Code · Codex CLI · Cursor · GitHub Copilot CLI · OpenCode · Antigravity CLI
 
@@ -15,13 +15,27 @@ Claude Code · Codex CLI · Cursor · GitHub Copilot CLI · OpenCode · Antigrav
 | **Guard** | `crossby.hooks`: one hook script, every agent's hook format |
 | **Build** | `crossby.api`: headless, plan and read-only sessions on every CLI |
 
-## Install
+## Use Crossby in your coding agent
 
 ```bash
 uv tool install crossby    # or: pipx install crossby, pip install crossby
+crossby setup              # run in your project to install the skills
 ```
 
-Requires Python 3.11+. Run `crossby` with no arguments for an interactive menu.
+Requires Python 3.11+ and at least one configured coding tool. Open or reload the project in your host, then try a prompt:
+
+| Skill | Try asking |
+| --- | --- |
+| `crossby-ask` | “Use Crossby to ask Codex why this test might be hanging.” |
+| `crossby-handoff` | “Prepare a handoff of this Claude Code session for Codex so I can review it before switching.” |
+| `crossby-sync` | “Preview syncing my Claude Code skills and hooks into Cursor.” |
+
+Use `$crossby-ask` in Codex, `/crossby-ask` in Claude Code or
+Antigravity CLI, or name the skill in your prompt. Install for one host with
+`crossby setup --tool codex`. Setup leaves `.crossby.yml` alone and preserves
+existing skill files unless you explicitly use `--force`. [Skill setup](https://github.com/ivanviragine/crossby/blob/main/docs/configuration.md#agent-skills)
+
+Run `crossby` with no arguments for the interactive terminal menu.
 
 ## Ask another agent
 
