@@ -2,32 +2,6 @@
 
 Thanks for your interest in contributing. This document is the maintainer/developer guide — architecture, conventions, and how to extend crossby safely. If you're looking for usage docs, see [README.md](README.md).
 
-## Codex terminal startup
-
-`ai_tools/codex_terminal.py` owns the temporary POSIX PTY startup adapter.
-It observes Codex (0.154.0 or newer) screen state, submits `/plan`, and exposes typed
-`PLAN_READY` / `MESSAGE_SUBMITTED` events through `ai_tools.interactive`.
-Consumers own the initial task via the one-shot input port; native questions
-and subsequent keyboard input remain in Codex. Keep only a version floor (no
-exact-version allowlist; unrecognized screens already fail closed) and replace this adapter when a native pre-prompt Plan selector is verified.
-Plan activation and task acknowledgement are separate startup boundaries. Once
-activation is observed, a later redraw may omit the Plan footer. Confirm the
-paste in the native composer and acknowledge the submitted turn from the native
-working row beside the cleared composer, or directly beside the recognized
-model/effort/directory footer when the composer is hidden. Task/body mentions of
-interrupt are insufficient. Observe each completed synchronized redraw, rather than assuming
-one PTY read contains one native frame. Retain the input guard until acknowledgement.
-The empty-composer label cannot confirm a short paste, even if it matches the
-task's first-line prefix. A visible first line identical to that label remains
-ambiguous; fail closed within the existing deadline unless a native pasted-content
-placeholder proves receipt. Preserve the task text and one-shot delivery.
-For startup compatibility reviews, compare changed positive fixtures with their
-base versions. Exercise the old supported layouts as well as new ones; passing
-only the branch's rewritten fixtures does not establish compatibility.
-Deterministic tests use nested PTYs and a fake CLI; live evidence is documented
-in `docs/codex-terminal-plan-verification.md`. The separate app-server collector
-retains its own `collector_verified_version` floor.
-
 ## Development Setup
 
 Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
@@ -35,7 +9,7 @@ Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 ```bash
 git clone https://github.com/ivanviragine/crossby
 cd crossby
-uv sync --extra dev
+uv sync --all-extras --locked
 ```
 
 ## Running Checks
@@ -67,6 +41,32 @@ MCP discovery normalizes native Codex fields in `sync/mcp_codex.py` before model
 Explicit command validation is the separate environment-lookup boundary: `sync/validate.py` expands only supported Cursor `${env:NAME}` references once for `shutil.which`, keeps literal dollar forms and original diagnostic text, and warns when a reference is unset. Never reuse that lookup in discovery or writers.
 
 Scenes use `discover_mcp_names()` to inventory native declarations independently of portable sync definitions. Unsupported Codex fields must never hide a server from launch or persistent scene restrictions. A strict launch config that would omit a selected native-only definition requests the existing persistent fallback instead of rendering a partial config.
+
+## Codex terminal startup
+
+`ai_tools/codex_terminal.py` owns the temporary POSIX PTY startup adapter.
+It observes Codex (0.154.0 or newer) screen state, submits `/plan`, and exposes typed
+`PLAN_READY` / `MESSAGE_SUBMITTED` events through `ai_tools.interactive`.
+Consumers own the initial task via the one-shot input port; native questions
+and subsequent keyboard input remain in Codex. Keep only a version floor (no
+exact-version allowlist; unrecognized screens already fail closed) and replace this adapter when a native pre-prompt Plan selector is verified.
+Plan activation and task acknowledgement are separate startup boundaries. Once
+activation is observed, a later redraw may omit the Plan footer. Confirm the
+paste in the native composer and acknowledge the submitted turn from the native
+working row beside the cleared composer, or directly beside the recognized
+model/effort/directory footer when the composer is hidden. Task/body mentions of
+interrupt are insufficient. Observe each completed synchronized redraw, rather than assuming
+one PTY read contains one native frame. Retain the input guard until acknowledgement.
+The empty-composer label cannot confirm a short paste, even if it matches the
+task's first-line prefix. A visible first line identical to that label remains
+ambiguous; fail closed within the existing deadline unless a native pasted-content
+placeholder proves receipt. Preserve the task text and one-shot delivery.
+For startup compatibility reviews, compare changed positive fixtures with their
+base versions. Exercise the old supported layouts as well as new ones; passing
+only the branch's rewritten fixtures does not establish compatibility.
+Deterministic tests use nested PTYs and a fake CLI; live evidence is documented
+in `docs/codex-terminal-plan-verification.md`. The separate app-server collector
+retains its own `collector_verified_version` floor.
 
 ## Wade execution defaults
 
