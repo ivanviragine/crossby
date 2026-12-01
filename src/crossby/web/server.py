@@ -49,7 +49,6 @@ from __future__ import annotations
 
 import base64
 import json
-import mimetypes
 import secrets
 import sys
 import threading
@@ -81,6 +80,14 @@ from crossby.web.sessions import (
 logger = structlog.get_logger()
 
 STATIC_ROOT = Path(_data.__file__).parent / "ui"
+_STATIC_ASSETS = {
+    "index.html": (STATIC_ROOT / "index.html", "text/html; charset=utf-8"),
+    "app.js": (STATIC_ROOT / "app.js", "text/javascript; charset=utf-8"),
+    "styles.css": (STATIC_ROOT / "styles.css", "text/css; charset=utf-8"),
+    "vendor/addon-fit.js": (STATIC_ROOT / "vendor" / "addon-fit.js", "text/javascript"),
+    "vendor/xterm.css": (STATIC_ROOT / "vendor" / "xterm.css", "text/css"),
+    "vendor/xterm.js": (STATIC_ROOT / "vendor" / "xterm.js", "text/javascript"),
+}
 
 # Largest JSON body accepted. Terminal input arrives a keystroke or a paste at a
 # time; this bounds a hostile or wedged client.
@@ -369,7 +376,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
     # -- static -----------------------------------------------------------
     def _serve_static(self, relative: str) -> None:
-        candidate = STATIC_ROOT / relative
+        asset = _STATIC_ASSETS.get(relative)
+        if asset is None:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+            return
+        candidate, content_type = asset
         try:
             assert_within(STATIC_ROOT, candidate)
         except PathContainmentError:
@@ -378,11 +389,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if not candidate.is_file():
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
             return
-        content_type, _ = mimetypes.guess_type(candidate.name)
         self._send_bytes(
             HTTPStatus.OK,
             candidate.read_bytes(),
-            content_type or "application/octet-stream",
+            content_type,
             # Never cache the shell: a stale copy after a restart would hide a
             # token change and leave the page silently unable to reach the API.
             cache=False,

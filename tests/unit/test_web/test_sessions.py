@@ -300,11 +300,12 @@ class TestWorkingDirectoryResolution:
         target = tree / "root" / "project" / "nested"
         assert manager.resolve_workdir(str(target)) == target.resolve()
 
+    @pytest.mark.parametrize("name", ["secret", "missing"])
     def test_directory_outside_the_root_is_refused(
-        self, manager: SessionManager, tree: Path
+        self, manager: SessionManager, tree: Path, name: str
     ) -> None:
         with pytest.raises(LaunchValidationError, match="outside the directories"):
-            manager.resolve_workdir(str(tree / "outside" / "secret"))
+            manager.resolve_workdir(str(tree / "outside" / name))
 
     def test_parent_traversal_is_refused(self, manager: SessionManager, tree: Path) -> None:
         with pytest.raises(LaunchValidationError, match="outside the directories"):
@@ -320,6 +321,15 @@ class TestWorkingDirectoryResolution:
     def test_missing_directory_is_refused(self, manager: SessionManager, tree: Path) -> None:
         with pytest.raises(LaunchValidationError, match="no such directory"):
             manager.resolve_workdir(str(tree / "root" / "nope"))
+
+    def test_access_denied_is_a_validation_error(self, manager: SessionManager, tree: Path) -> None:
+        target = (tree / "root" / "project").resolve()
+        with (
+            patch.object(Path, "resolve", return_value=target),
+            patch.object(Path, "stat", side_effect=PermissionError("permission denied")),
+            pytest.raises(LaunchValidationError, match="could not access directory"),
+        ):
+            manager.resolve_workdir(str(target))
 
     def test_file_is_refused(self, manager: SessionManager, tree: Path) -> None:
         with pytest.raises(LaunchValidationError, match="not a directory"):
