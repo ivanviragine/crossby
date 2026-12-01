@@ -1,6 +1,6 @@
 # crossby
 
-**Ask, switch, and reuse your setup across coding agents.**
+**One interface to every coding agent.**
 
 Ask another coding agent a question, hand off your session to another tool, or sync your setup from the coding agent you already use. Crossby also gives you a terminal and Python interface for launching agents, sharing configuration, and writing portable hooks.
 
@@ -47,8 +47,8 @@ git diff | crossby ask claude -
 The answer comes from a fresh session under that tool's own read-only mode, and crossby reports which channels were really blocked (`enforced`, `not_enforced` or `unknown`) instead of assuming. `--require-blocked CHANNEL` refuses to start unless a channel is blocked. [More](https://github.com/ivanviragine/crossby/blob/main/docs/ask.md)
 
 Crossby 0.75 moved `converse` and `panel` to Comitia. Install it with
-`uv tool install comitia`, then replace `crossby converse` or `crossby panel`
-with `comitia converse` or `comitia panel`. Comitia reads panel definitions
+`uv tool install comitia`, then use `comitia converse` or `comitia panel`.
+Comitia reads panel definitions
 from `.crossby.yml` and can continue saved conversations from
 `.crossby/conversations/`. Install each CLI in its own tool environment.
 [Comitia commands and migration](https://github.com/ivanviragine/comitia#quick-consultations-from-the-terminal)
