@@ -22,7 +22,7 @@ jobs:
       - name: Set up Python
         run: uv python install 3.13
       - name: Install dependencies
-        run: uv sync --all-extras
+        run: uv sync --all-extras --locked
       - name: Lint + format check
         run: ./scripts/check.sh --lint
 
@@ -38,7 +38,7 @@ jobs:
       - name: Set up Python
         run: uv python install 3.13
       - name: Install dependencies
-        run: uv sync --all-extras
+        run: uv sync --all-extras --locked
       - name: Type check with mypy
         run: ./scripts/check.sh --types
 
@@ -57,6 +57,6 @@ jobs:
       - name: Set up Python ${{ matrix.python-version }}
         run: uv python install ${{ matrix.python-version }}
       - name: Install dependencies
-        run: uv sync --all-extras
+        run: uv sync --all-extras --locked
       - name: Run tests
         run: ./scripts/test.sh
