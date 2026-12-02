@@ -1,10 +1,10 @@
 # crossby
 
+**One interface to every coding agent.**
+
 <p align="center">
   <img src="https://raw.githubusercontent.com/ivanviragine/crossby/main/docs/assets/crossby.jpeg" alt="Crossby logo with a multicolored suspension bridge" width="400" />
 </p>
-
-**One interface to every coding agent.**
 
 Ask another coding agent a question, hand off your session to another tool, or sync your setup from the coding agent you already use. Crossby also gives you a terminal and Python interface for launching agents, sharing configuration, and writing portable hooks.
 
