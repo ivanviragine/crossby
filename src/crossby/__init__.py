@@ -1,3 +1,3 @@
 """crossby: one interface to every coding agent."""
 
-__version__ = "0.76.4"
+__version__ = "0.77.0"
