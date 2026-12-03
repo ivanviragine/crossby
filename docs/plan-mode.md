@@ -193,6 +193,13 @@ else:
     print(result.session_id, result.artifact_source, result.artifact_id)
 ```
 
+`result.usage` carries optional provider-reported token
+accounting from the final native planning response. Antigravity CLI supplies
+this from its JSON usage object, with input, output, total, and cache-read counts
+when present. When planning uses question continuations, these counts describe
+the final print invocation. The other plan backends currently return `None`.
+Individual missing fields stay `None`, and reported zeros stay zero.
+
 Crossby returns Markdown and the available session, turn, item, conversation,
 or path evidence. It does not impose WADE validation and does not require the
 harness itself to create `PLAN.md`. `timeout_seconds` is one collector deadline

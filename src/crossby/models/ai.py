@@ -1065,6 +1065,9 @@ class PlanSessionResult(BaseModel, frozen=True):
     turn_id: str | None = None
     artifact_id: str | None = None
     artifact_path: Path | None = None
+    # Accounting from the final native planning response, when reported.
+    # Question continuations can involve earlier invocations of the CLI.
+    usage: TokenUsage | None = None
 
     @field_validator("version", "plan", "session_id", "native_mode")
     @classmethod
