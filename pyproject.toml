@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "crossby"
-version = "0.77.0"
+version = "0.78.0"
 description = "One interface to every coding agent: ask another agent read-only, hand sessions between tools, and share hooks, MCP servers and skills across Claude Code, Codex, Cursor, Copilot, OpenCode and Antigravity."
 readme = "README.md"
 license = "MIT"
