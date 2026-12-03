@@ -1586,6 +1586,61 @@ class TestClaudeCollector:
         assert result.artifact_path.parent.name == result.session_id
         assert decoy.read_text(encoding="utf-8") == "# Wrong plan"
 
+    def test_claude_usage_is_bound_to_the_launched_session_and_deduplicated(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        config_dir = tmp_path / "config"
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
+
+        def fake_run(command: list[str], *, cwd: Path, timeout: float) -> int:
+            settings = json.loads(command[command.index("--settings") + 1])
+            run_dir = cwd / settings["plansDirectory"]
+            session_id = command[command.index("--session-id") + 1]
+            assert session_id == run_dir.name
+            (run_dir / "native.md").write_text("# Plan")
+            path = config_dir / "projects" / "native-encoding" / f"{session_id}.jsonl"
+            path.parent.mkdir(parents=True)
+
+            def record(message_id: str, **changes: Any) -> dict[str, Any]:
+                return {
+                    "type": "assistant",
+                    "sessionId": session_id,
+                    "cwd": str(cwd),
+                    "message": {
+                        "id": message_id,
+                        "usage": {
+                            "input_tokens": 5,
+                            "output_tokens": 4,
+                            "cache_read_input_tokens": 10,
+                        },
+                    },
+                    **changes,
+                }
+
+            path.write_text(
+                "\n".join(
+                    json.dumps(event)
+                    for event in [
+                        record("msg-1"),
+                        record("msg-1"),
+                        record("wrong-session", sessionId="other"),
+                        record("wrong-cwd", cwd=str(cwd / "other")),
+                        record("sidechain", isSidechain=True),
+                        record("msg-2", message={"id": "msg-2", "usage": {"output_tokens": 0}}),
+                    ]
+                )
+            )
+            return 0
+
+        monkeypatch.setattr("crossby.ai_tools.plan_process.run_interactive", fake_run)
+        result = _run_claude_session(_request(tmp_path))
+        assert result.usage is not None
+        assert result.usage.input_tokens == 5
+        assert result.usage.output_tokens == 4
+        assert result.usage.cached_tokens == 10
+        assert result.usage.total_tokens is None
+        assert result.usage.session_id == result.session_id
+
     def test_multiple_run_artifacts_fail_as_ambiguous(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1897,6 +1952,91 @@ class TestExactSessionCliCollectors:
 
 
 class TestProtocolCollectors:
+    def test_codex_uses_latest_bound_usage_snapshot_through_cleanup(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        frames = _rpc_fixture("codex_app_server_success.jsonl")
+
+        def update(value: int, **binding: str) -> dict[str, Any]:
+            return {
+                "method": "thread/tokenUsage/updated",
+                "params": {
+                    "threadId": "thr-exact-123",
+                    "turnId": "turn-exact-123",
+                    **binding,
+                    "tokenUsage": {
+                        "total": {
+                            "totalTokens": value,
+                            "inputTokens": value,
+                            "outputTokens": 0,
+                            "cachedInputTokens": 0,
+                        },
+                        "last": {"inputTokens": 1},
+                    },
+                },
+            }
+
+        _install_rpc(monkeypatch, "codex_app_server_success.jsonl", headerless=True)
+        FakeRpc.scripts = [
+            [
+                *frames[:3],
+                update(10),
+                frames[3],
+                update(20),
+                *frames[4:6],
+                update(30),
+                update(999, threadId="other"),
+                update(999, turnId="other"),
+                frames[6],
+            ]
+        ]
+        result = AbstractAITool.get(AIToolID.CODEX).run_plan_session(_request(tmp_path))
+        assert result.usage is not None
+        assert result.usage.total_tokens == 30
+        assert result.usage.input_tokens == 30
+        assert result.usage.output_tokens == 0
+        assert result.usage.cached_tokens == 0
+
+    @pytest.mark.parametrize("reported", [False, True])
+    def test_cursor_reads_accounting_only_from_the_prompt_response(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reported: bool
+    ) -> None:
+        frames = _rpc_fixture("cursor_acp_success.jsonl")
+        if reported:
+            frames[-1]["result"]["usage"] = {
+                "inputTokens": 123,
+                "outputTokens": 0,
+                "cachedReadTokens": 100,
+            }
+        frames.insert(
+            -1,
+            {
+                "method": "session/update",
+                "params": {
+                    "sessionId": "cursor-exact-123",
+                    "update": {
+                        "sessionUpdate": "usage_update",
+                        "used": 999,
+                        "size": 200000,
+                    },
+                },
+            },
+        )
+        _install_rpc(monkeypatch, "cursor_acp_success.jsonl")
+        FakeRpc.scripts = [frames]
+        result = AbstractAITool.get(AIToolID.CURSOR).run_plan_session(
+            _cursor_request(tmp_path),
+            lambda _: PlanInteractionResponse(outcome=PlanInteractionOutcome.DENIED),
+        )
+        if reported:
+            assert result.usage is not None
+            assert result.usage.input_tokens == 123
+            assert result.usage.output_tokens == 0
+            assert result.usage.cached_tokens == 100
+            assert result.usage.total_tokens is None
+        else:
+            assert result.usage is None
+
     def test_codex_clears_unrequested_writable_roots(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

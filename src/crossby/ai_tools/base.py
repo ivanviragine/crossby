@@ -68,6 +68,7 @@ from crossby.models.ai import (
     PlanInteractionSupport,
     PlanLaunchApprovalMode,
     PlanModeActivation,
+    PlanModeCapability,
     PlanPreflightCheck,
     PlanPreflightDeferredCheck,
     PlanRequestBehavior,
@@ -1568,7 +1569,7 @@ class AbstractAITool(ABC):
             validate_adapter_requirements=False,
         )
         caps = self.capabilities()
-        capability = caps.plan_mode
+        capability = self._collected_plan_capability(request)
         probe_timeout = deadline - monotonic()
         if probe_timeout <= 0:
             raise PlanTransportError(
@@ -1579,6 +1580,7 @@ class AbstractAITool(ABC):
         detected = self._detect_collected_plan_version(
             timeout_seconds=probe_timeout,
             deadline=deadline,
+            capability=capability,
         )
         remaining_timeout = deadline - monotonic()
         if remaining_timeout <= 0:
@@ -1683,8 +1685,9 @@ class AbstractAITool(ABC):
         detected = self._detect_collected_plan_version(
             timeout_seconds=timeout_seconds,
             deadline=deadline,
+            capability=self._collected_plan_capability(request),
         )
-        capability = self.capabilities().plan_mode
+        capability = self._collected_plan_capability(request)
         return PlanSessionPreflight(
             tool=self.TOOL_ID,
             detected_version=detected.text,
@@ -1719,7 +1722,7 @@ class AbstractAITool(ABC):
         )
 
         caps = self.capabilities()
-        capability = caps.plan_mode
+        capability = self._collected_plan_capability(request)
         if not capability.session_supported:
             raise PlanSessionUnsupportedError.for_tool(
                 tool_id=self.TOOL_ID,
@@ -1809,11 +1812,26 @@ class AbstractAITool(ABC):
         """Adapter hook for request facts knowable without filesystem or protocol I/O."""
         return None
 
+    def _collected_plan_capability(self, request: PlanSessionRequest) -> PlanModeCapability:
+        """Select the collector profile used by both preflight and runtime."""
+        from crossby.ai_tools.plan_mode import PlanSessionUnsupportedError
+
+        capability = self.capabilities().plan_mode
+        if request.transport is not None and request.transport is not capability.transport:
+            raise PlanSessionUnsupportedError(
+                f"{self.capabilities().display_name} does not support the requested "
+                f"{request.transport.value!r} plan transport.",
+                tool_id=self.TOOL_ID,
+                capability=capability,
+            )
+        return capability
+
     def _detect_collected_plan_version(
         self,
         *,
         timeout_seconds: float,
         deadline: float | None = None,
+        capability: PlanModeCapability | None = None,
     ) -> BinaryVersion:
         """Probe and validate the exact CLI version against public capability metadata."""
         from crossby.ai_tools.plan_mode import (
@@ -1824,7 +1842,7 @@ class AbstractAITool(ABC):
         from crossby.utils.versioning import detect_binary_version_info, parse_semver
 
         caps = self.capabilities()
-        capability = caps.plan_mode
+        capability = capability or caps.plan_mode
         floor = parse_semver(
             capability.collector_verified_version or capability.verified_version or ""
         )

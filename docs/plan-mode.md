@@ -37,7 +37,7 @@ requests. A match never grants file, network, MCP, or extra filesystem targets.
 Explicit conflicts fail instead of selecting a broader mode. `tool-managed` in
 the matrix describes native harness behavior, not guaranteed confinement.
 
-Cursor and Antigravity CLI require an explicit `model` with explicit
+Cursor's default ACP collector and Antigravity CLI require an explicit `model` with explicit
 `effort`. Cursor opts into ACP's parameterized model picker, selects the exact
 advertised base model, applies the advertised reasoning-effort and optional
 thinking/fast variant options, and verifies all returned values before prompting;
@@ -57,13 +57,14 @@ it validated. If neither is configured, supply `model="provider/model"`;
 Crossby does not guess from private recent-model state. Omitting effort keeps
 OpenCode's native default selection unchanged.
 
-Support matrix (contracts verified against the listed builds through 2026-09-14):
+Support matrix (contracts verified against the listed builds):
 
 | Tool | Native selector | Collector / exact binding | Interaction | Sandbox / approval | Command preauthorization | Verified floor | Remediation |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Claude Code | `--permission-mode plan` | Interactive CLI; one `.md` in a fresh UUID `plansDirectory` | Native terminal | Tool-managed / tool-managed | Native per-invocation `--allowedTools`; user/project/local settings sources excluded | 2.1.263 | Use a project-contained `plan_output_dir`; replaced directories/files are rejected, and partial artifacts are retained on failure |
 | Codex CLI | `collaborationMode.mode = "plan"` | Headerless app-server JSONL; exact thread + turn + completed plan-item IDs, successful turn completion, and zero process exit | Callback | Preserved / preserved (`on-request`, `never`) | Callback matching of authoritative simple commands; approve once only | 0.153.4 | Collection returns only after the bound turn completes successfully, its background terminals are cleaned, and app-server exits cleanly; interactive launch uses the separate terminal startup adapter described below |
 | Cursor CLI | ACP `session/set_mode` → `plan` | ACP; configured model + thought level + thinking/fast state, exact session + blocking `cursor/create_plan` request ID + successful `end_turn` + zero process exit | Callback, including separate final plan outcome | Preserved / preserved (`on-request`, `never`) | Unsupported; verified permission requests omit authoritative command input | 2026.09.02-c22c1a3 | Supply an ACP-advertised model and effort plus a handler for questions and the non-executing final outcome; remove explicit command policy or choose another collector |
+| Cursor CLI (headless opt-in) | `--mode plan --print --output-format stream-json` with a closed `--allowed-tools` set | Fresh session initialization and cwd + successful completed `createPlanToolCall` + final success + zero exit | Unattended; questions fail collection, callback handlers are rejected | Explicit sandbox; read/planning tools only, no implementation approval | Unsupported; shell tools are excluded | 2026.11.22-e9042b2 | Set `transport="headless_cli"` and an explicit model; omit effort for fixed-setting models, or supply an exactly supported tier; use ACP for callbacks |
 | GitHub Copilot CLI | Interactive `--plan` | Collected sessions unsupported | Native terminal for interactive launch only | No collected-session policy | Unsupported | 1.0.83 (interactive activation) | Use interactive `launch(..., plan_mode=True)` or another collector; the verified headless transport omits `ask_user`, so native question callbacks and continuation are unavailable |
 | OpenCode | Native session API `agent="plan"` | Authenticated loopback server; fresh session ID + completed plan-message ID + `export <exact-id>` | Live question/permission callbacks, including multi-select and separate plan approval | Tool-managed / tool-managed | Native session rules: catch-all ask, then scoped shell allows | 1.18.29 | Exported directories and terminal message must match the launched session; collection uses the native server because `run --format json` disables questions |
 | Antigravity CLI | `--mode plan` | Headless JSON; case-insensitive terminal status + exact conversation ID + requested schema echo + `structured_output.plan` | Resumable callback | Tool-managed / tool-managed | Unsupported; no authoritative permission channel | 1.2.0 | Free text and private brain storage are not artifact fallbacks; remove explicit command policy or choose another collector |
@@ -193,12 +194,62 @@ else:
     print(result.session_id, result.artifact_source, result.artifact_id)
 ```
 
-`result.usage` carries optional provider-reported token
-accounting from the final native planning response. Antigravity CLI supplies
-this from its JSON usage object, with input, output, total, and cache-read counts
-when present. When planning uses question continuations, these counts describe
-the final print invocation. The other plan backends currently return `None`.
-Individual missing fields stay `None`, and reported zeros stay zero.
+`result.usage` carries optional provider-reported token accounting. Individual
+missing fields stay `None`, and reported zeros stay zero. Each collector uses
+the accounting associated with its own native run.
+
+| Tool | Source and accounting scope |
+| --- | --- |
+| Claude Code | Root assistant message usage from the exact fresh session launched with `--session-id`. The collector validates the session UUID and working directory, and counts each message ID once. Session persistence must be enabled. |
+| Codex | The latest `thread/tokenUsage/updated` total for the fresh thread and bound planning turn, including updates received during cleanup. Repeated cumulative snapshots replace earlier ones. |
+| Cursor | Headless: final successful print response `usage`, bound to the same fresh session as the completed native plan tool call. ACP: optional `session/prompt` response `usage`, when supplied. Context-window `usage_update.used` is occupancy and cannot supply spent-token counts. |
+| OpenCode | Assistant-message usage in the fresh session export, counted once per message ID across the planning steps. |
+| Antigravity CLI | Usage in the final print invocation's JSON response. Earlier question-continuation invocations have their own accounting. |
+
+Claude's log and OpenCode's export may provide input, output, and cache-read
+counts without a total. Crossby preserves those fields individually. Claude's
+separate subagent transcripts are outside the root-session accounting.
+
+Local checks on Cursor `2026.11.22-e9042b2`, repeated on December 3, 2026,
+received a blocking `cursor/create_plan` request followed by `stopReason` and no
+`usage`. Counts remain unavailable through the current ACP collector. The
+collector accepts the optional ACP usage object when a server supplies it.
+[Cursor support confirms the ACP omission](https://forum.cursor.com/t/cursor-agent-acp-never-reports-token-usage-over-acp-though-p-output-format-json-does/171923).
+
+Select the headless collector explicitly to obtain Cursor's print-mode usage:
+
+```python
+result = AbstractAITool.get("cursor").run_plan_session(
+    PlanSessionRequest(
+        prompt="Create a native implementation plan. Do not implement.",
+        working_dir=Path.cwd(),
+        model="composer-2.5",  # Must be available on your account.
+        transport="headless_cli",
+    )
+)
+print(result.plan, result.usage)
+```
+
+Omitting `transport` retains each adapter's existing collector. Cursor advertises
+`headless_cli` in `plan_mode.additional_transports`; preflight returns the selected
+transport's capability and version floor. Other adapters reject unsupported
+transport selections.
+
+Cursor headless planning requires an explicit model. Effort is optional, and an
+explicit effort must resolve exactly. The collector pipes the prompt on stdin,
+uses a closed set of read/search and planning tools, and excludes edits, shell,
+MCP, subagents, and mode switching. `--mode plan` alone does not prevent print-mode
+edits. A successful plan tool call acknowledges creation of the plan; it grants
+no implementation permission. Headless collection rejects callback handlers and
+raises `PlanInteractionRequiredError` if Cursor asks a question, even if print
+mode subsequently skips it. Use the default ACP collector for native questions
+and final plan-outcome callbacks.
+
+Live checks on the listed build returned a completed native plan plus token
+counts through the public collector. A prompt requesting edits through shell,
+MCP, or a subagent still returned only a plan and left the fixture README
+unchanged. Project-level `stop` and `afterAgentResponse` hooks produced no records
+in separate ACP probes, including with `--trust`.
 
 Crossby returns Markdown and the available session, turn, item, conversation,
 or path evidence. It does not impose WADE validation and does not require the

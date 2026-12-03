@@ -81,6 +81,58 @@ def _encode_claude_path(path: Path) -> str:
     return str(path).replace("/", "-").replace(".", "-")
 
 
+def _plan_session_usage(working_dir: Path, session_id: str) -> TokenUsage | None:
+    """Read accounting only from the exact fresh session launched by this collector."""
+    from crossby.ai_tools.headless_cli import usage_from
+    from crossby.ai_tools.plan_process import read_text_bounded
+
+    config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    try:
+        # The native directory encoding varies by CLI build and path length.
+        # The fresh UUID and the records' cwd bind accounting to this launch.
+        paths = list((config_dir / "projects").glob(f"*/{session_id}.jsonl"))
+        if len(paths) != 1:
+            return None
+        path = paths[0]
+        text = read_text_bounded(path, limit=16 * 1024 * 1024)
+        snapshots: dict[str, TokenUsage] = {}
+        for line in text.splitlines():
+            if not line.strip():
+                continue
+            event = json.loads(line)
+            if not isinstance(event, dict) or event.get("type") != "assistant":
+                continue
+            if event.get("sessionId") != session_id or event.get("isSidechain") is True:
+                continue
+            if event.get("cwd") != str(working_dir):
+                continue
+            message = event.get("message")
+            if not isinstance(message, dict):
+                continue
+            usage = usage_from(
+                message.get("usage"),
+                total="total_tokens",
+                input_tokens="input_tokens",
+                output_tokens="output_tokens",
+                cached="cache_read_input_tokens",
+                session_id=session_id,
+            )
+            message_id = message.get("id")
+            if usage is not None and isinstance(message_id, str) and message_id:
+                snapshots[message_id] = usage
+    except (OSError, UnicodeError, ValueError):
+        # Accounting is optional, including when persistence is disabled.
+        return None
+    if not snapshots:
+        return None
+    counts = {}
+    for field in ("total_tokens", "input_tokens", "output_tokens", "cached_tokens"):
+        values = [getattr(usage, field) for usage in snapshots.values()]
+        reported = [value for value in values if value is not None]
+        counts[field] = sum(reported) if reported else None
+    return TokenUsage(**counts, session_id=session_id)
+
+
 def _open_posix_directory(path: Path) -> int:
     """Open an absolute directory without following any path component."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -901,6 +953,7 @@ class ClaudeAdapter(AbstractAITool):
                 sandbox=request.sandbox,
                 _skip_plan_version_check=True,
             )
+            command.extend(("--session-id", session_id))
             if request.command_policy is not None:
                 command.extend(("--setting-sources", ""))
             try:
@@ -1018,6 +1071,8 @@ class ClaudeAdapter(AbstractAITool):
                     session_id=session_id,
                     paths=(artifact,),
                 )
+            usage = _plan_session_usage(working_dir, session_id)
+            remaining_timeout()
             result = PlanSessionResult(
                 tool=self.TOOL_ID,
                 version=version,
@@ -1029,6 +1084,7 @@ class ClaudeAdapter(AbstractAITool):
                 exit_code=exit_code,
                 artifact_id=artifact.name,
                 artifact_path=artifact,
+                usage=usage,
             )
             succeeded = True
             return result

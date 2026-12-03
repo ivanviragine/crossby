@@ -980,6 +980,7 @@ class PlanSessionRequest(BaseModel):
     network_access: bool = False
     approval_policy: PlanApprovalPolicy = PlanApprovalPolicy.ON_REQUEST
     command_policy: PlanCommandPolicy | None = None
+    transport: PlanSessionTransport | None = None
     timeout_seconds: float = Field(default=600.0, gt=0, le=3600.0)
 
     @field_validator("prompt")
@@ -1065,8 +1066,8 @@ class PlanSessionResult(BaseModel, frozen=True):
     turn_id: str | None = None
     artifact_id: str | None = None
     artifact_path: Path | None = None
-    # Accounting from the final native planning response, when reported.
-    # Question continuations can involve earlier invocations of the CLI.
+    # Provider accounting bound to this planning run. The native source and
+    # accounting scope for each collector are documented in docs/plan-mode.md.
     usage: TokenUsage | None = None
 
     @field_validator("version", "plan", "session_id", "native_mode")
@@ -1143,6 +1144,7 @@ class PlanModeCapability(BaseModel, frozen=True):
     supports_ready_event: bool = False
     collector_activation: PlanModeActivation | None = None
     transport: PlanSessionTransport = PlanSessionTransport.UNAVAILABLE
+    additional_transports: tuple[PlanSessionTransport, ...] = ()
     artifact_source: PlanArtifactSource | None = None
     binding: PlanSessionBinding | None = None
     interaction: PlanInteractionSupport = PlanInteractionSupport.NONE

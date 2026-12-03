@@ -740,6 +740,28 @@ class OpenCodeAdapter(AbstractAITool):
                 session_id=session_id,
                 artifact_id=artifact_id,
             )
+        # A fresh session contains one snapshot for each model step. Use the
+        # message IDs to avoid counting a repeated export record twice.
+        usage_by_message: dict[str, TokenUsage] = {}
+        for message in messages or []:
+            info = message.get("info") if isinstance(message, dict) else None
+            if not isinstance(info, dict) or (
+                info.get("role") != "assistant" or info.get("sessionID") != session_id
+            ):
+                continue
+            message_id = info.get("id")
+            if not isinstance(message_id, str) or not message_id:
+                continue
+            usage = _opencode_usage(info.get("tokens"), session_id)
+            if usage is not None:
+                usage_by_message[message_id] = usage
+        session_usage = None
+        for usage in usage_by_message.values():
+            session_usage = (
+                usage
+                if session_usage is None
+                else _combine_opencode_usage(session_usage, usage, session_id)
+            )
         return PlanSessionResult(
             tool=self.TOOL_ID,
             version=version,
@@ -750,6 +772,7 @@ class OpenCodeAdapter(AbstractAITool):
             binding=PlanSessionBinding.SESSION_ID,
             exit_code=0,
             artifact_id=artifact_id,
+            usage=session_usage,
         )
 
     def parse_transcript(self, transcript_path: Path) -> TokenUsage:
@@ -785,7 +808,13 @@ def _opencode_usage(tokens: Any, session_id: str | None) -> TokenUsage | None:
         session_id=session_id,
     )
     if all(
-        value is None for value in (usage.total_tokens, usage.input_tokens, usage.output_tokens)
+        value is None
+        for value in (
+            usage.total_tokens,
+            usage.input_tokens,
+            usage.output_tokens,
+            usage.cached_tokens,
+        )
     ):
         return None
     return usage
