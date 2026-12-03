@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import shutil
+import subprocess
 import time
 import warnings
 from collections.abc import Mapping
@@ -101,6 +102,23 @@ _THINKING_EFFORTS = frozenset({EffortLevel.HIGH, EffortLevel.XHIGH, EffortLevel.
 # The read-only session's closed tool set, in Cursor's proto ToolCall names:
 # reading, searching and listing, with no edit, delete, shell or MCP tool.
 _READ_ONLY_TOOLS = "read_tool_call,grep_tool_call,glob_tool_call,ls_tool_call,sem_search_tool_call"
+_PLAN_ONLY_TOOLS = (
+    _READ_ONLY_TOOLS
+    + ",create_plan_tool_call,ask_question_tool_call,update_todos_tool_call,read_todos_tool_call"
+)
+_PLAN_STREAM_TOOLS = frozenset(
+    {
+        "readToolCall",
+        "grepToolCall",
+        "globToolCall",
+        "lsToolCall",
+        "semSearchToolCall",
+        "createPlanToolCall",
+        "askQuestionToolCall",
+        "updateTodosToolCall",
+        "readTodosToolCall",
+    }
+)
 
 
 def _cursor_acp_initialize_params(client_version: str) -> dict[str, Any]:
@@ -439,6 +457,7 @@ class CursorAdapter(AbstractAITool):
                 ),
                 collector_activation=PlanModeActivation.ACP,
                 transport=PlanSessionTransport.ACP,
+                additional_transports=(PlanSessionTransport.HEADLESS_CLI,),
                 artifact_source=PlanArtifactSource.PROTOCOL_EVENT,
                 binding=PlanSessionBinding.SESSION_ID,
                 interaction=PlanInteractionSupport.CALLBACK,
@@ -1124,11 +1143,55 @@ class CursorAdapter(AbstractAITool):
             session_id=session_id,
         )
 
+    def _collected_plan_capability(self, request: PlanSessionRequest) -> PlanModeCapability:
+        if request.transport is not PlanSessionTransport.HEADLESS_CLI:
+            return super()._collected_plan_capability(request)
+        return self.capabilities().plan_mode.model_copy(
+            update={
+                "transport": PlanSessionTransport.HEADLESS_CLI,
+                "additional_transports": (),
+                "collector_activation": PlanModeActivation.CLI_ARGUMENT,
+                "collector_verified_version": "2026.11.22-e9042b2",
+                "interaction": PlanInteractionSupport.NONE,
+                "version_requirement": (
+                    "Cursor Agent with --mode plan, --print --output-format stream-json, "
+                    "and --allowed-tools."
+                ),
+                "remediation": (
+                    "Use ACP for callback-based questions and final plan outcomes. "
+                    "Headless planning requires an explicit model and cannot answer questions."
+                ),
+            }
+        )
+
     def _validate_collected_plan_requirements(self, request: PlanSessionRequest) -> None:
         """Validate model/effort encodings before prospective workspace creation."""
         from crossby.ai_tools.plan_mode import PlanSessionUnsupportedError
 
-        capability = self.capabilities().plan_mode
+        capability = self._collected_plan_capability(request)
+        if request.transport is PlanSessionTransport.HEADLESS_CLI:
+            if request.model is None or not request.model.strip():
+                raise PlanSessionUnsupportedError(
+                    "Cursor headless planning requires an explicit model.",
+                    tool_id=self.TOOL_ID,
+                    capability=capability,
+                )
+            from crossby.ai_tools.headless import HeadlessSessionError
+
+            try:
+                self._validate_headless_requirements(
+                    HeadlessSessionRequest(
+                        prompt=request.prompt,
+                        working_dir=request.working_dir,
+                        model=request.model,
+                        effort=request.effort,
+                    )
+                )
+            except HeadlessSessionError as exc:
+                raise PlanSessionUnsupportedError(
+                    str(exc), tool_id=self.TOOL_ID, capability=capability
+                ) from exc
+            return
         if request.model is None or not request.model.strip() or request.effort is None:
             raise PlanSessionUnsupportedError(
                 "Cursor requires an explicit model and effort for collected plan sessions.",
@@ -1178,6 +1241,9 @@ class CursorAdapter(AbstractAITool):
         interaction_handler: PlanInteractionHandler | None,
     ) -> PlanSessionResult:
         """Collect the blocking ``cursor/create_plan`` request from one ACP session."""
+        if request.transport is PlanSessionTransport.HEADLESS_CLI:
+            return self._run_headless_plan_session(request, version, interaction_handler)
+        from crossby.ai_tools.headless_cli import usage_from
         from crossby.ai_tools.plan_mode import (
             PlanArtifactAmbiguousError,
             PlanArtifactMalformedError,
@@ -1435,6 +1501,7 @@ class CursorAdapter(AbstractAITool):
             )
 
             plans: list[tuple[str, str]] = []
+            usage = None
             prompt_completed = False
             while not prompt_completed:
                 message = rpc.read(timeout=remaining())
@@ -1470,6 +1537,14 @@ class CursorAdapter(AbstractAITool):
                             capability=capability,
                             session_id=session_id,
                         )
+                    usage = usage_from(
+                        result.get("usage"),
+                        total="totalTokens",
+                        input_tokens="inputTokens",
+                        output_tokens="outputTokens",
+                        cached="cachedReadTokens",
+                        session_id=session_id,
+                    )
                     prompt_completed = True
                     continue
                 method = message.get("method")
@@ -1634,6 +1709,7 @@ class CursorAdapter(AbstractAITool):
                 binding=PlanSessionBinding.SESSION_ID,
                 exit_code=exit_code,
                 artifact_id=artifact_id,
+                usage=usage,
             )
         except PlanSessionError:
             raise
@@ -1647,6 +1723,251 @@ class CursorAdapter(AbstractAITool):
         finally:
             if rpc is not None and not rpc_closed:
                 rpc.close()
+
+    def _run_headless_plan_session(
+        self,
+        request: PlanSessionRequest,
+        version: str,
+        interaction_handler: PlanInteractionHandler | None,
+    ) -> PlanSessionResult:
+        """Collect a native print-mode plan with per-run token accounting."""
+        from crossby.ai_tools.headless_cli import usage_from
+        from crossby.ai_tools.plan_mode import (
+            PlanArtifactAmbiguousError,
+            PlanArtifactMalformedError,
+            PlanArtifactMissingError,
+            PlanBindingMismatchError,
+            PlanInteractionRequiredError,
+            PlanSessionUnsupportedError,
+            PlanTransportError,
+        )
+        from crossby.ai_tools.plan_process import parse_jsonl, run_captured
+
+        capability = self._collected_plan_capability(request)
+        if interaction_handler is not None:
+            raise PlanSessionUnsupportedError(
+                "Cursor headless planning cannot deliver callback answers. Use the ACP "
+                "transport for interactive questions and final plan outcomes.",
+                tool_id=self.TOOL_ID,
+                capability=capability,
+            )
+        assert request.model is not None
+        # Native --mode plan alone does not prevent edits in print mode. Keep
+        # only reads and planning tools, excluding shell, MCP, edits, subagents,
+        # and mode switching even when the model attempts implementation.
+        command = [
+            "agent",
+            "--print",
+            "--output-format",
+            "stream-json",
+            "--mode",
+            "plan",
+            "--trust",
+            "--sandbox",
+            "enabled" if request.sandbox else "disabled",
+            "--allowed-tools",
+            _PLAN_ONLY_TOOLS,
+            "--model",
+            self.resolve_effort_model(request.model, request.effort) or request.model,
+        ]
+        deadline = time.monotonic() + request.timeout_seconds
+        try:
+            run = run_captured(
+                command,
+                cwd=request.working_dir,
+                timeout=request.timeout_seconds,
+                input_text=request.prompt,
+                deadline=deadline,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise PlanTransportError(
+                "Cursor headless plan process failed or exceeded its timeout/output limit.",
+                tool_id=self.TOOL_ID,
+                capability=capability,
+            ) from exc
+        if run.returncode != 0:
+            raise PlanTransportError(
+                f"Cursor headless planning exited with status {run.returncode}.",
+                tool_id=self.TOOL_ID,
+                capability=capability,
+                exit_code=run.returncode,
+                stderr=run.stderr,
+            )
+        try:
+            frames = parse_jsonl(run.stdout)
+        except ValueError as exc:
+            raise PlanArtifactMalformedError(
+                "Cursor headless planning returned malformed stream-json.",
+                tool_id=self.TOOL_ID,
+                capability=capability,
+            ) from exc
+
+        session_id: str | None = None
+        terminal: dict[str, Any] | None = None
+        plans: list[tuple[str, str]] = []
+        for frame in frames:
+            if time.monotonic() >= deadline:
+                raise PlanTransportError(
+                    "Cursor headless plan collection exceeded its timeout.",
+                    tool_id=self.TOOL_ID,
+                    capability=capability,
+                    session_id=session_id,
+                )
+            if terminal is not None:
+                raise PlanArtifactMalformedError(
+                    "Cursor emitted additional output after its terminal plan result.",
+                    tool_id=self.TOOL_ID,
+                    capability=capability,
+                    session_id=session_id,
+                )
+            emitted_id = frame.get("session_id")
+            if session_id is None:
+                if (
+                    frame.get("type") != "system"
+                    or frame.get("subtype") != "init"
+                    or not isinstance(emitted_id, str)
+                    or not emitted_id.strip()
+                    or frame.get("cwd") != str(request.working_dir)
+                ):
+                    raise PlanBindingMismatchError(
+                        "Cursor headless stream omitted the fresh session initialization "
+                        "bound to the requested working directory.",
+                        tool_id=self.TOOL_ID,
+                        capability=capability,
+                    )
+                session_id = emitted_id
+            elif emitted_id != session_id:
+                raise PlanBindingMismatchError(
+                    "Cursor headless output changed or omitted the bound session ID.",
+                    tool_id=self.TOOL_ID,
+                    capability=capability,
+                    session_id=session_id,
+                )
+            elif frame.get("type") == "system" and frame.get("subtype") == "init":
+                raise PlanBindingMismatchError(
+                    "Cursor emitted multiple session initializations.",
+                    tool_id=self.TOOL_ID,
+                    capability=capability,
+                    session_id=session_id,
+                )
+
+            kind = frame.get("type")
+            if kind == "result":
+                if frame.get("subtype") != "success" or frame.get("is_error") is not False:
+                    raise PlanTransportError(
+                        "Cursor headless planning did not report a successful terminal result.",
+                        tool_id=self.TOOL_ID,
+                        capability=capability,
+                        session_id=session_id,
+                    )
+                terminal = frame
+            elif kind == "interaction_query":
+                if frame.get("query_type") == "askQuestionInteractionQuery":
+                    raise PlanInteractionRequiredError(
+                        "Cursor asked a question that print mode cannot answer. Use the ACP "
+                        "transport with an interaction handler.",
+                        interaction=PlanInteraction(
+                            kind=PlanInteractionKind.QUESTION,
+                            question_id="cursor-headless-question",
+                            prompt="Cursor requires an interactive planning answer.",
+                            session_id=session_id,
+                        ),
+                        tool_id=self.TOOL_ID,
+                        capability=capability,
+                    )
+            elif kind == "tool_call":
+                call = frame.get("tool_call")
+                tools = (
+                    [key for key in call if key.endswith("ToolCall")]
+                    if isinstance(call, dict)
+                    else []
+                )
+                if len(tools) != 1 or tools[0] not in _PLAN_STREAM_TOOLS:
+                    raise PlanTransportError(
+                        "Cursor emitted a tool outside the closed planning tool set.",
+                        tool_id=self.TOOL_ID,
+                        capability=capability,
+                        session_id=session_id,
+                    )
+                if tools[0] == "askQuestionToolCall":
+                    raise PlanInteractionRequiredError(
+                        "Cursor asked a question that print mode cannot answer. Use ACP.",
+                        interaction=PlanInteraction(
+                            kind=PlanInteractionKind.QUESTION,
+                            question_id=str(frame.get("call_id") or "cursor-headless-question"),
+                            prompt="Cursor requires an interactive planning answer.",
+                            session_id=session_id,
+                        ),
+                        tool_id=self.TOOL_ID,
+                        capability=capability,
+                    )
+                if tools[0] != "createPlanToolCall" or frame.get("subtype") != "completed":
+                    continue
+                assert isinstance(call, dict)
+                native = call["createPlanToolCall"]
+                args = native.get("args") if isinstance(native, dict) else None
+                outcome = native.get("result") if isinstance(native, dict) else None
+                artifact_id = frame.get("call_id")
+                plan = args.get("plan") if isinstance(args, dict) else None
+                if (
+                    not isinstance(artifact_id, str)
+                    or not artifact_id.strip()
+                    or call.get("toolCallId") != artifact_id
+                    or not isinstance(plan, str)
+                    or not plan.strip()
+                    or not isinstance(outcome, dict)
+                    or not isinstance(outcome.get("success"), dict)
+                    or "error" in outcome
+                ):
+                    raise PlanArtifactMalformedError(
+                        "Cursor returned a malformed or unsuccessful native plan tool call.",
+                        tool_id=self.TOOL_ID,
+                        capability=capability,
+                        session_id=session_id,
+                    )
+                plans.append((artifact_id, plan))
+        if terminal is None:
+            raise PlanTransportError(
+                "Cursor headless stream omitted a successful terminal result.",
+                tool_id=self.TOOL_ID,
+                capability=capability,
+                session_id=session_id,
+            )
+        if not plans:
+            raise PlanArtifactMissingError(
+                "Cursor completed without a successful native createPlanToolCall.",
+                tool_id=self.TOOL_ID,
+                capability=capability,
+                session_id=session_id,
+            )
+        if len(plans) != 1:
+            raise PlanArtifactAmbiguousError(
+                "Cursor emitted multiple completed native plan artifacts.",
+                tool_id=self.TOOL_ID,
+                capability=capability,
+                session_id=session_id,
+            )
+        assert session_id is not None
+        artifact_id, plan = plans[0]
+        return PlanSessionResult(
+            tool=self.TOOL_ID,
+            version=version,
+            plan=plan,
+            session_id=session_id,
+            native_mode="--mode plan --print --allowed-tools",
+            artifact_source=PlanArtifactSource.PROTOCOL_EVENT,
+            binding=PlanSessionBinding.SESSION_ID,
+            exit_code=run.returncode,
+            artifact_id=artifact_id,
+            usage=usage_from(
+                terminal.get("usage"),
+                total="totalTokens",
+                input_tokens="inputTokens",
+                output_tokens="outputTokens",
+                cached="cacheReadTokens",
+                session_id=session_id,
+            ),
+        )
 
     def yolo_args(self) -> list[str]:
         """Cursor uses ``--force`` (``--yolo`` is an alias)."""

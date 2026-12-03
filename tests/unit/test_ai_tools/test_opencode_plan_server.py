@@ -172,6 +172,39 @@ def test_native_mode_model_effort_and_exact_export(server: FakeServer, tmp_path:
     assert server.closed
 
 
+def test_plan_usage_accumulates_message_snapshots_once(server: FakeServer, tmp_path: Path) -> None:
+    terminal = server.export["messages"][-1]
+    terminal["info"]["tokens"] = {"input": 200, "output": 0, "cache": {"read": 100}}
+    step = deepcopy(terminal)
+    step["info"]["id"] = "msg-tool-step"
+    step["info"]["tokens"] = {"input": 10, "output": 5}
+    server.export["messages"][:0] = [step, deepcopy(step)]
+    # User records can carry arbitrary fields, but never contribute accounting.
+    server.export["messages"][2]["info"]["tokens"] = {"input": 9999}
+    result = _run(tmp_path)
+    assert result.usage is not None
+    assert result.usage.input_tokens == 210
+    assert result.usage.output_tokens == 5
+    assert result.usage.cached_tokens == 100
+    assert result.usage.total_tokens is None
+
+
+@pytest.mark.parametrize("tokens", [None, {}, {"input": 0}, {"cache": {"read": 0}}])
+def test_plan_usage_preserves_missing_fields_and_reported_zeros(
+    server: FakeServer, tmp_path: Path, tokens: Any
+) -> None:
+    server.export["messages"][-1]["info"]["tokens"] = tokens
+    result = _run(tmp_path)
+    if tokens:
+        assert result.usage is not None
+        assert result.usage.input_tokens == tokens.get("input")
+        assert result.usage.cached_tokens == (tokens.get("cache") or {}).get("read")
+        assert result.usage.output_tokens is None
+        assert result.usage.total_tokens is None
+    else:
+        assert result.usage is None
+
+
 def test_command_policy_is_session_scoped_and_ordered_fail_closed(
     server: FakeServer, tmp_path: Path
 ) -> None:

@@ -1289,12 +1289,26 @@ class CodexAdapter(AbstractAITool):
                     capability=capability,
                 )
             effective_model = thread_result.get("model") or request.model or ""
+            turn_id = None
+            usage_params: dict[str, Any] | None = None
+
+            def capture_usage(message: dict[str, Any]) -> None:
+                nonlocal usage_params
+                params = message.get("params")
+                if (
+                    message.get("method") == "thread/tokenUsage/updated"
+                    and isinstance(params, dict)
+                    and params.get("threadId") == thread_id
+                    and (turn_id is None or params.get("turnId") == turn_id)
+                ):
+                    usage_params = params
+
             rpc.request(
                 4,
                 "turn/start",
                 _codex_turn_params(request, thread_id, plan_model=effective_model),
             )
-            turn_result = wait_response(4)
+            turn_result = wait_response(4, notification_handler=capture_usage)
             turn = turn_result.get("turn")
             turn_id = turn.get("id") if isinstance(turn, dict) else None
             if not isinstance(turn_id, str) or not turn_id.strip():
@@ -1307,9 +1321,12 @@ class CodexAdapter(AbstractAITool):
                 )
 
             completed_plan: tuple[str, str] | None = None
+            if usage_params is not None and usage_params.get("turnId") != turn_id:
+                usage_params = None
 
             def capture_completed_plan(message: dict[str, Any]) -> None:
                 nonlocal completed_plan
+                capture_usage(message)
                 method = message.get("method")
                 params = message.get("params")
                 if method == "item/completed" and isinstance(params, dict):
@@ -1359,6 +1376,7 @@ class CodexAdapter(AbstractAITool):
                 if message.get("method") == "item/completed":
                     capture_completed_plan(message)
                     continue
+                capture_usage(message)
                 method = message.get("method")
                 params = message.get("params")
                 if method == "turn/completed" and isinstance(params, dict):
@@ -1479,6 +1497,9 @@ class CodexAdapter(AbstractAITool):
                     turn_id=turn_id,
                     stderr=rpc.stderr,
                 )
+            from crossby.ai_tools.headless_cli import usage_from
+
+            token_usage = usage_params.get("tokenUsage") if usage_params is not None else None
             return PlanSessionResult(
                 tool=self.TOOL_ID,
                 version=version,
@@ -1491,6 +1512,14 @@ class CodexAdapter(AbstractAITool):
                 thread_id=thread_id,
                 turn_id=turn_id,
                 artifact_id=artifact_id,
+                usage=usage_from(
+                    token_usage.get("total") if isinstance(token_usage, dict) else None,
+                    total="totalTokens",
+                    input_tokens="inputTokens",
+                    output_tokens="outputTokens",
+                    cached="cachedInputTokens",
+                    session_id=thread_id,
+                ),
             )
         except PlanSessionError:
             raise
