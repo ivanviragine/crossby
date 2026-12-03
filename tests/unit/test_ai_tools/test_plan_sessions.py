@@ -1603,6 +1603,46 @@ class TestClaudeCollector:
 
 
 class TestExactSessionCliCollectors:
+    @pytest.mark.parametrize(
+        "counts",
+        [
+            None,
+            {},
+            {"input_tokens": 0},
+            {
+                "input_tokens": 120,
+                "output_tokens": 30,
+                "total_tokens": 150,
+                "cache_read_tokens": 90,
+            },
+        ],
+    )
+    def test_antigravity_plan_usage_round_trips(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, counts: dict[str, int] | None
+    ) -> None:
+        payload = json.loads((FIXTURES / "antigravity_success.json").read_text())
+        if counts is not None:
+            payload["usage"] = counts
+        monkeypatch.setattr(
+            "crossby.ai_tools.plan_process.run_captured",
+            lambda *_args, **_kwargs: CapturedProcess(0, json.dumps(payload), ""),
+        )
+        result = AbstractAITool.get(AIToolID.ANTIGRAVITY_CLI).run_plan_session(
+            _antigravity_request(tmp_path)
+        )
+        if counts:
+            assert result.usage is not None
+            assert result.usage.input_tokens == counts["input_tokens"]
+            assert result.usage.output_tokens == counts.get("output_tokens")
+            assert result.usage.total_tokens == counts.get("total_tokens")
+            assert result.usage.cached_tokens == counts.get("cache_read_tokens")
+            assert result.usage.session_id == result.session_id
+        else:
+            assert result.usage is None
+        assert PlanSessionResult.model_validate_json(result.model_dump_json()) == result
+        legacy = result.model_dump(exclude={"usage"})
+        assert PlanSessionResult.model_validate(legacy).usage is None
+
     def test_antigravity_requires_exact_schema_echo(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1653,13 +1693,15 @@ class TestExactSessionCliCollectors:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         waiting = json.loads((FIXTURES / "antigravity_waiting.json").read_text())
+        waiting["usage"] = {"input_tokens": 100}
         waiting_again = {**waiting, "question": {**waiting["question"], "id": "tests"}}
-        success = (FIXTURES / "antigravity_success.json").read_text()
+        success = json.loads((FIXTURES / "antigravity_success.json").read_text())
+        success["usage"] = {"input_tokens": 200, "output_tokens": 0}
         runs = iter(
             [
                 CapturedProcess(0, json.dumps(waiting), ""),
                 CapturedProcess(0, json.dumps(waiting_again), ""),
-                CapturedProcess(0, success, ""),
+                CapturedProcess(0, json.dumps(success), ""),
             ]
         )
         commands: list[list[str]] = []
@@ -1692,6 +1734,9 @@ class TestExactSessionCliCollectors:
         )
         assert result.session_id == "conv-exact-123"
         assert questions == ["scope", "tests"]
+        assert result.usage is not None
+        assert result.usage.input_tokens == 200
+        assert result.usage.output_tokens == 0
         assert timeouts == [9.0, 7.0, 5.0]
         for command in commands[1:]:
             assert command[command.index("--conversation") + 1] == "conv-exact-123"

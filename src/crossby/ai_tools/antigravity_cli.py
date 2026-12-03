@@ -916,6 +916,7 @@ class AntigravityCLIAdapter(AbstractAITool):
         interaction_handler: PlanInteractionHandler | None,
     ) -> PlanSessionResult:
         """Collect schema-validated output from one exact agy conversation."""
+        from crossby.ai_tools.headless_cli import usage_from
         from crossby.ai_tools.plan_mode import (
             PlanArtifactMalformedError,
             PlanBindingMismatchError,
@@ -1143,6 +1144,14 @@ class AntigravityCLIAdapter(AbstractAITool):
             binding=PlanSessionBinding.CONVERSATION_ID,
             exit_code=0,
             artifact_id=artifact_id,
+            usage=usage_from(
+                response.get("usage"),
+                total="total_tokens",
+                input_tokens="input_tokens",
+                output_tokens="output_tokens",
+                cached="cache_read_tokens",
+                session_id=conversation_id,
+            ),
         )
 
     def accept_edits_args(self) -> list[str]:
