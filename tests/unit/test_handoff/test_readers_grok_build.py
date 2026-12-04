@@ -44,10 +44,16 @@ def test_replay_preserves_native_roles_and_ignores_non_message_updates(tmp_path,
     rpc = MagicMock()
     rpc.__enter__.return_value = rpc
     monkeypatch.setattr("crossby.handoff.readers.grok_build.JsonRpcProcess", lambda *a, **kw: rpc)
+    monkeypatch.setattr("crossby.handoff.readers.grok_build._REPLAY_TURN_LIMIT", 2)
     replay = [
-        ("user_message_chunk", "Check this"),
+        ("user_message_chunk", "Check"),
+        ("user_message_chunk", " "),
+        ("user_message_chunk", "this"),
         ("agent_thought_chunk", "Internal"),
-        ("agent_message_chunk", "## User\n\nThis is part of the assistant's message."),
+        ("agent_message_chunk", "## User"),
+        ("agent_message_chunk", "\n\n"),
+        ("agent_message_chunk", "This is part of the assistant's message in src/"),
+        ("agent_message_chunk", "main.py."),
     ]
     rpc.read.side_effect = [
         {"id": 1, "result": {}},
@@ -68,8 +74,9 @@ def test_replay_preserves_native_roles_and_ignores_non_message_updates(tmp_path,
     transcript = read_session(ref, ["agent", "acp"], lambda _: {"methodId": "cached_token"})
     assert [(turn.role, turn.content) for turn in transcript.turns] == [
         ("user", "Check this"),
-        ("assistant", replay[-1][1]),
+        ("assistant", "## User\n\nThis is part of the assistant's message in src/main.py."),
     ]
+    assert not transcript.truncated
     assert [call.args[1] for call in rpc.request.call_args_list] == [
         "initialize",
         "authenticate",

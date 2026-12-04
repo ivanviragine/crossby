@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -68,12 +69,28 @@ def read_session(
     byte_count = 0
     truncated = False
     cwd = ref.cwd or Path.cwd()
+    active_key: tuple[Role, str | None] | None = None
+    active_text = io.StringIO()
+    active_bytes = 0
+
+    def finish_message() -> None:
+        nonlocal active_key, active_text, active_bytes, byte_count, truncated
+        if active_key is None:
+            return
+        text = active_text.getvalue()
+        if text.strip():
+            turns.append((ConversationTurn(role=active_key[0], content=text), active_bytes))
+            byte_count += active_bytes
+            while byte_count > _REPLAY_BYTE_LIMIT or len(turns) > _REPLAY_TURN_LIMIT:
+                byte_count -= turns.popleft()[1]
+                truncated = True
+        active_key, active_text, active_bytes = None, io.StringIO(), 0
 
     try:
         with JsonRpcProcess(command, cwd=cwd, deadline=deadline) as rpc:
 
             def reply(request_id: int) -> dict[str, Any]:
-                nonlocal byte_count, truncated
+                nonlocal active_key, active_text, active_bytes, truncated
                 while True:
                     frame = rpc.read(timeout=deadline - time.monotonic())
                     if "id" in frame:
@@ -87,14 +104,26 @@ def read_session(
                         return result
                     if request_id != 3 or frame.get("method") != "session/update":
                         continue
-                    turn = _replay_turn(frame.get("params"), ref.session_id)
-                    if turn is None:
+                    update = _replay_update(frame.get("params"), ref.session_id)
+                    if update.get("sessionUpdate") == "tool_call":
+                        finish_message()
+                    chunk = _replay_chunk(update)
+                    if chunk is None:
                         continue
-                    size = len(turn.content.encode("utf-8"))
-                    turns.append((turn, size))
-                    byte_count += size
-                    while byte_count > _REPLAY_BYTE_LIMIT or len(turns) > _REPLAY_TURN_LIMIT:
-                        byte_count -= turns.popleft()[1]
+                    role, message_id, text = chunk
+                    key = (role, message_id)
+                    if key != active_key:
+                        finish_message()
+                        active_key = key
+                    active_text.write(text)
+                    active_bytes += len(text.encode("utf-8"))
+                    if active_bytes > _REPLAY_BYTE_LIMIT:
+                        # Keep the newest part of an oversized message with space for new chunks.
+                        suffix = active_text.getvalue().encode("utf-8")[-_REPLAY_BYTE_LIMIT // 2 :]
+                        text = suffix.decode("utf-8", errors="ignore")
+                        active_text = io.StringIO()
+                        active_text.write(text)
+                        active_bytes = len(text.encode("utf-8"))
                         truncated = True
 
             rpc.request(1, "initialize", {"protocolVersion": 1, "clientCapabilities": {}})
@@ -106,6 +135,7 @@ def read_session(
                 {"sessionId": ref.session_id, "cwd": str(cwd.resolve()), "mcpServers": []},
             )
             state = reply(3)
+            finish_message()
             meta = state.get("_meta")
             if isinstance(meta, dict) and meta.get("sessionId", ref.session_id) != ref.session_id:
                 raise ValueError("Grok Build loaded a different session.")
@@ -121,18 +151,23 @@ def read_session(
     )
 
 
-def _replay_turn(params: Any, session_id: str) -> ConversationTurn | None:
+def _replay_update(params: Any, session_id: str) -> dict[str, Any]:
     if not isinstance(params, dict) or params.get("sessionId") != session_id:
         raise ValueError("Grok Build replayed an update for a different session.")
     update = params.get("update")
     if not isinstance(update, dict):
         raise ValueError("Grok Build replayed a malformed session update.")
+    return update
+
+
+def _replay_chunk(update: dict[str, Any]) -> tuple[Role, str | None, str] | None:
     kind = update.get("sessionUpdate")
     role = _ROLES.get(kind) if isinstance(kind, str) else None
     content = update.get("content")
     if role is None or not isinstance(content, dict) or content.get("type") != "text":
         return None
     text = content.get("text")
-    if not isinstance(text, str) or not text.strip():
+    if not isinstance(text, str) or not text:
         return None
-    return ConversationTurn(role=role, content=text)
+    message_id = update.get("messageId")
+    return role, message_id if isinstance(message_id, str) else None, text
