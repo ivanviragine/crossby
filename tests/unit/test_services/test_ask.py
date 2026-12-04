@@ -400,15 +400,12 @@ def _granted(tmp_path: Path, tool: str) -> tuple[Path, ...]:
 
 def test_readable_dirs_are_granted_only_where_the_tool_needs_it(tmp_path: Path) -> None:
     project = tmp_path / "project"
-    # Claude Code and Copilot deny reads outside the folder they run in.
-    assert _granted(tmp_path, "claude") == (project,)
-    assert _granted(tmp_path, "copilot") == (project,)
+    # These adapters grant the requested paths for the session.
+    for tool in ("claude", "copilot", "opencode"):
+        assert _granted(tmp_path, tool) == (project,)
     # These read any path under their read-only profile, so nothing is passed.
     for tool in ("codex", "cursor", "antigravity-cli"):
         assert _granted(tmp_path, tool) == ()
-    # OpenCode has neither a grant nor verified outside reads.
-    with pytest.raises(AskUnsupportedError, match="readable_dirs cannot be honored"):
-        _granted(tmp_path, "opencode")
 
 
 def test_readable_dirs_are_checked_before_the_agent_starts(tmp_path: Path) -> None:

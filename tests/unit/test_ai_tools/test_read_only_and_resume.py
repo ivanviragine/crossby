@@ -372,6 +372,45 @@ def test_opencode_read_only_runs_a_session_only_agent(
     assert "OPENCODE_CONFIG_CONTENT" not in adapter._headless_environment(_request(tmp_path))  # type: ignore[attr-defined]
 
 
+def test_opencode_read_grants_are_session_only_and_keep_writes_blocked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENCODE_CONFIG_CONTENT", raising=False)
+    project = (tmp_path / "pinned checkout").resolve()
+    project.mkdir()
+    adapter = AbstractAITool.get(AIToolID.OPENCODE)
+    request = _request(tmp_path, read_only=True, trusted_dirs=(project,))
+    settings = adapter._headless_environment(request)  # type: ignore[attr-defined]
+    permissions = json.loads(settings["OPENCODE_CONFIG_CONTENT"])["agent"]["crossby-read-only"][
+        "permission"
+    ]
+    assert permissions == {
+        "edit": "deny",
+        "bash": "deny",
+        "task": "deny",
+        "question": "deny",
+        "external_directory": {"*": "deny", str(project): "allow", str(project / "*"): "allow"},
+    }
+    assert str(project) not in _command(AIToolID.OPENCODE, request)
+    assert not adapter.capabilities().supports_trusted_dirs
+
+    version = BinaryVersion((1, 19, 5), "1.19.5")
+    with pytest.raises(HeadlessUnsupportedError, match=r"directory grants.*1\.19\.6"):
+        adapter._validate_headless_mode_version(request, version)  # type: ignore[attr-defined]
+
+
+def test_opencode_read_grants_require_literal_existing_paths(tmp_path: Path) -> None:
+    adapter = AbstractAITool.get(AIToolID.OPENCODE)
+    wildcard = tmp_path / "grant*"
+    if os.name != "nt":
+        wildcard.mkdir()
+    for directory in (wildcard, tmp_path / "missing"):
+        with pytest.raises(HeadlessRequestError, match="existing, literal directories"):
+            adapter._validate_headless_requirements(  # type: ignore[attr-defined]
+                _request(tmp_path, read_only=True, trusted_dirs=(directory,))
+            )
+
+
 def test_opencode_read_only_keeps_existing_inline_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

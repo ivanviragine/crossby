@@ -547,7 +547,7 @@ def has_search_tool(tool: AIToolID, *, search_commands: bool = False) -> bool:
 
 
 def _read_grants(request: AskRequest) -> tuple[Path, ...]:
-    """The folders to grant on the tool's command line for ``readable_dirs``."""
+    """The directories to grant to the tool for ``readable_dirs``."""
     return read_grants(request.backend.tool, request.readable_dirs)
 
 
@@ -555,7 +555,7 @@ def read_grants(tool: AIToolID, readable_dirs: Sequence[Path]) -> tuple[Path, ..
     """The folders to grant a read-only session of ``tool`` so it can read ``readable_dirs``.
 
     Nothing for a tool verified to read any path anyway; the folders themselves for
-    one that takes them on its command line; :class:`AskUnsupportedError` otherwise.
+    one that can grant them for the session; :class:`AskUnsupportedError` otherwise.
     :class:`AskRequestError` when a path is not an existing folder.
     """
     readable = tuple(readable_dirs)
@@ -571,7 +571,10 @@ def read_grants(tool: AIToolID, readable_dirs: Sequence[Path]) -> tuple[Path, ..
     if declared is not None and declared[0] is RestrictionState.NOT_ENFORCED:
         # Verified to read any path under its read-only profile: nothing to grant.
         return ()
-    if adapter.capabilities().supports_trusted_dirs:
+    if (
+        adapter.capabilities().supports_trusted_dirs
+        or adapter.HEADLESS_READ_DIRS_VERIFIED_VERSION is not None
+    ):
         return readable
     raise AskUnsupportedError(
         f"{tool.value} has no verified way to read folders outside its "
