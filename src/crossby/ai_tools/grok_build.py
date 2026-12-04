@@ -568,7 +568,7 @@ class GrokBuildAdapter(CursorAdapter, register=False):
             native_mode="ACP session/set_mode plan",
             artifact_source=capability.artifact_source,
             binding=capability.binding,
-            exit_code=exit_code,
+            exit_code=0,
             artifact_id=artifact[0],
             usage=usage,
         )

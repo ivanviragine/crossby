@@ -147,6 +147,8 @@ def test_brokered_native_model_ids_do_not_use_cursor_variant_suffixes(tmp_path):
     ("scenario", "error"),
     [
         ("collected", None),
+        ("collected-bridge-killed", None),
+        ("unexpected-bridge-exit", PlanTransportError),
         ("continued", PlanTransportError),
         ("no-artifact", PlanArtifactMissingError),
         ("duplicate", PlanArtifactAmbiguousError),
@@ -158,7 +160,13 @@ def test_collected_plan_requires_a_bound_artifact_and_cancellation(
 ):
     rpc = MagicMock()
     rpc.__enter__.return_value = rpc
-    rpc.close.return_value = 0
+    forced_close = scenario == "collected-bridge-killed"
+    rpc.forced_close = forced_close
+    rpc.close.return_value = (
+        -getattr(signal, "SIGKILL", 9)
+        if forced_close or scenario == "unexpected-bridge-exit"
+        else 0
+    )
     monkeypatch.setattr("crossby.ai_tools.grok_build.JsonRpcProcess", lambda *a, **kw: rpc)
     session_id = "planning-session"
     review = {
@@ -206,6 +214,7 @@ def test_collected_plan_requires_a_bound_artifact_and_cancellation(
         result = adapter._run_plan_session(request, "2.0.9", None)
         assert result.plan == "# Plan"
         assert result.artifact_id == "plan-tool"
+        assert result.exit_code == 0
         assert result.usage is not None and result.usage.total_tokens == 10
     else:
         with pytest.raises(error):
