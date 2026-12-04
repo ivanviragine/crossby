@@ -495,10 +495,9 @@ def _select_tool(tool_names: list[str], current_idx: int) -> int:
 
 def _prompt_model_selection(tool: str) -> str | None:
     """Show a model picker for *tool* and return the chosen model (or None)."""
-    from crossby.data import get_models_for_tool
     from crossby.ui import prompts
 
-    models = get_models_for_tool(tool)
+    models = [model.id for model in AbstractAITool.get(tool).get_models()]
     choices = [*models, _CUSTOM_OPTION]
     idx = prompts.select(f"Select model for {tool}", choices)
     chosen = choices[idx]

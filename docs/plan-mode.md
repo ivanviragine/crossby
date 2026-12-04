@@ -37,8 +37,13 @@ requests. A match never grants file, network, MCP, or extra filesystem targets.
 Explicit conflicts fail instead of selecting a broader mode. `tool-managed` in
 the matrix describes native harness behavior, not guaranteed confinement.
 
-Cursor's default ACP collector and Antigravity CLI require an explicit `model` with explicit
-`effort`. Cursor opts into ACP's parameterized model picker, selects the exact
+Grok Build uses `cursor` as its Crossby tool ID. Its ACP collector accepts an
+optional plain model ID and uses the model's default reasoning effort. It
+collects the native plan at the review gate and cancels the turn before
+implementation starts.
+
+Legacy Cursor's default ACP collector and Antigravity CLI require an explicit `model` with explicit
+`effort`. Legacy Cursor opts into ACP's parameterized model picker, selects the exact
 advertised base model, applies the advertised reasoning-effort and optional
 thinking/fast variant options, and verifies all returned values before prompting;
 `auto`, unavailable models/tiers, and conflicting model-encoded tiers are rejected.
@@ -63,8 +68,9 @@ Support matrix (contracts verified against the listed builds):
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Claude Code | `--permission-mode plan` | Interactive CLI; one `.md` in a fresh UUID `plansDirectory` | Native terminal | Tool-managed / tool-managed | Native per-invocation `--allowedTools`; user/project/local settings sources excluded | 2.1.263 | Use a project-contained `plan_output_dir`; replaced directories/files are rejected, and partial artifacts are retained on failure |
 | Codex CLI | `collaborationMode.mode = "plan"` | Headerless app-server JSONL; exact thread + turn + completed plan-item IDs, successful turn completion, and zero process exit | Callback | Preserved / preserved (`on-request`, `never`) | Callback matching of authoritative simple commands; approve once only | 0.153.4 | Collection returns only after the bound turn completes successfully, its background terminals are cleaned, and app-server exits cleanly; interactive launch uses the separate terminal startup adapter described below |
-| Cursor CLI | ACP `session/set_mode` → `plan` | ACP; configured model + thought level + thinking/fast state, exact session + blocking `cursor/create_plan` request ID + successful `end_turn` + zero process exit | Callback, including separate final plan outcome | Preserved / preserved (`on-request`, `never`) | Unsupported; verified permission requests omit authoritative command input | 2026.09.02-c22c1a3 | Supply an ACP-advertised model and effort plus a handler for questions and the non-executing final outcome; remove explicit command policy or choose another collector |
-| Cursor CLI (headless opt-in) | `--mode plan --print --output-format stream-json` with a closed `--allowed-tools` set | Fresh session initialization and cwd + successful completed `createPlanToolCall` + final success + zero exit | Unattended; questions fail collection, callback handlers are rejected | Explicit sandbox; read/planning tools only, no implementation approval | Unsupported; shell tools are excluded | 2026.11.22-e9042b2 | Set `transport="headless_cli"` and an explicit model; omit effort for fixed-setting models, or supply an exactly supported tier; use ACP for callbacks |
+| Legacy Cursor CLI | ACP `session/set_mode` → `plan` | ACP; configured model + thought level + thinking/fast state, exact session + blocking `cursor/create_plan` request ID + successful `end_turn` + zero process exit | Callback, including separate final plan outcome | Preserved / preserved (`on-request`, `never`) | Unsupported; verified permission requests omit authoritative command input | 2026.09.02-c22c1a3 | Supply an ACP-advertised model and effort plus a handler for questions and the non-executing final outcome; remove explicit command policy or choose another collector |
+| Legacy Cursor CLI (headless opt-in) | `--mode plan --print --output-format stream-json` with a closed `--allowed-tools` set | Fresh session initialization and cwd + successful completed `createPlanToolCall` + final success + zero exit | Unattended; questions fail collection, callback handlers are rejected | Explicit sandbox; read/planning tools only, no implementation approval | Unsupported; shell tools are excluded | 2026.11.22-e9042b2 | Set `transport="headless_cli"` and an explicit model; omit effort for fixed-setting models, or supply an exactly supported tier; use ACP for callbacks |
+| Grok Build (`cursor`) | ACP `session/set_mode` → `plan` | Exact session and plan tool call from `_x.ai/exit_plan_mode`, then a confirmed cancellation | Permission callbacks | Preserved / preserved (`on-request`, `never`) | Unsupported | 2.0.9 | Use the default ACP transport and the model's default effort |
 | GitHub Copilot CLI | Interactive `--plan` | Collected sessions unsupported | Native terminal for interactive launch only | No collected-session policy | Unsupported | 1.0.83 (interactive activation) | Use interactive `launch(..., plan_mode=True)` or another collector; the verified headless transport omits `ask_user`, so native question callbacks and continuation are unavailable |
 | OpenCode | Native session API `agent="plan"` | Authenticated loopback server; fresh session ID + completed plan-message ID + `export <exact-id>` | Live question/permission callbacks, including multi-select and separate plan approval | Tool-managed / tool-managed | Native session rules: catch-all ask, then scoped shell allows | 1.18.29 | Exported directories and terminal message must match the launched session; collection uses the native server because `run --format json` disables questions |
 | Antigravity CLI | `--mode plan` | Headless JSON; case-insensitive terminal status + exact conversation ID + requested schema echo + `structured_output.plan` | Resumable callback | Tool-managed / tool-managed | Unsupported; no authoritative permission channel | 1.2.0 | Free text and private brain storage are not artifact fallbacks; remove explicit command policy or choose another collector |
@@ -202,7 +208,8 @@ the accounting associated with its own native run.
 | --- | --- |
 | Claude Code | Root assistant message usage from the exact fresh session launched with `--session-id`. The collector validates the session UUID and working directory, and counts each message ID once. Session persistence must be enabled. |
 | Codex | The latest `thread/tokenUsage/updated` total for the fresh thread and bound planning turn, including updates received during cleanup. Repeated cumulative snapshots replace earlier ones. |
-| Cursor | Headless: final successful print response `usage`, bound to the same fresh session as the completed native plan tool call. ACP: optional `session/prompt` response `usage`, when supplied. Context-window `usage_update.used` is occupancy and cannot supply spent-token counts. |
+| Legacy Cursor | Headless: final successful print response `usage`, bound to the same fresh session as the completed native plan tool call. ACP: optional `session/prompt` response `usage`, when supplied. Context-window `usage_update.used` is occupancy and cannot supply spent-token counts. |
+| Grok Build | Usage from `session/prompt` completion metadata, when present and bound to the planning session. |
 | OpenCode | Assistant-message usage in the fresh session export, counted once per message ID across the planning steps. |
 | Antigravity CLI | Usage in the final print invocation's JSON response. Earlier question-continuation invocations have their own accounting. |
 
@@ -212,11 +219,11 @@ separate subagent transcripts are outside the root-session accounting.
 
 Local checks on Cursor `2026.11.22-e9042b2`, repeated on December 3, 2026,
 received a blocking `cursor/create_plan` request followed by `stopReason` and no
-`usage`. Counts remain unavailable through the current ACP collector. The
+`usage`. Counts remain unavailable through the legacy Cursor ACP collector. The
 collector accepts the optional ACP usage object when a server supplies it.
 [Cursor support confirms the ACP omission](https://forum.cursor.com/t/cursor-agent-acp-never-reports-token-usage-over-acp-though-p-output-format-json-does/171923).
 
-Select the headless collector explicitly to obtain Cursor's print-mode usage:
+On legacy Cursor, select the headless collector to obtain print-mode usage:
 
 ```python
 result = AbstractAITool.get("cursor").run_plan_session(
@@ -230,12 +237,12 @@ result = AbstractAITool.get("cursor").run_plan_session(
 print(result.plan, result.usage)
 ```
 
-Omitting `transport` retains each adapter's existing collector. Cursor advertises
+Omitting `transport` uses the adapter's default collector. Legacy Cursor advertises
 `headless_cli` in `plan_mode.additional_transports`; preflight returns the selected
 transport's capability and version floor. Other adapters reject unsupported
 transport selections.
 
-Cursor headless planning requires an explicit model. Effort is optional, and an
+Legacy Cursor headless planning requires an explicit model. Effort is optional, and an
 explicit effort must resolve exactly. The collector pipes the prompt on stdin,
 uses a closed set of read/search and planning tools, and excludes edits, shell,
 MCP, subagents, and mode switching. `--mode plan` alone does not prevent print-mode
@@ -269,7 +276,7 @@ Headless subprocess capture is also bounded to 8 MiB of stdout and 1 MiB of
 stderr. Captured, interactive, and protocol POSIX children use isolated process
 groups; cleanup kills remaining group members even if the server has already
 exited. Worker joins are bounded, and cleanup never closes a pipe while a reader
-or writer still holds its lock. Codex and Cursor also require a zero process exit
+or writer still holds its lock. Codex and legacy Cursor also require a zero process exit
 after their successful protocol event before reporting success. Protocol writes
 share the session deadline.
 Each JSON-RPC frame is capped before queueing and an oversized frame terminates
@@ -308,22 +315,22 @@ the requested plan destination.
 
 ## Interactive planning and approvals
 
-`crossby launch --tool <tool> --plan --yolo` opens the real terminal UI in
-native Plan mode on all six CLIs below. Planning and tool approvals are
-separate dimensions; Crossby uses native flags/settings, with a temporary
-terminal startup adapter for Codex.
+`crossby launch --tool <tool> --plan` opens the terminal UI in native Plan mode
+on the CLIs below. The table lists the approval flags each backend can combine
+with Plan mode.
 
 | CLI | Native Plan selector | With Crossby `--yolo` | With Crossby `--auto` |
 | --- | --- | --- | --- |
 | Claude Code | `--permission-mode plan` | `--allow-dangerously-skip-permissions` | `--settings '{"useAutoModeDuringPlan":true}'` |
-| Cursor | `--mode plan` | `--force` | `--auto-review` |
+| Legacy Cursor | `--mode plan` | `--force` | `--auto-review` |
+| Grok Build (`cursor`) | `--permission-mode plan` | Unsupported | Unsupported |
 | GitHub Copilot | `--plan` | `--yolo` | Unsupported |
 | OpenCode | `--agent plan` | `--auto` | Unsupported |
 | Antigravity CLI | `--mode plan` | `--dangerously-skip-permissions` | Unsupported |
 | Codex CLI (POSIX) | Terminal `/plan`, then the task | `-a never` | `-a on-request -c approvals_reviewer='"auto_review"'` |
 
-Verified startup versions: Claude 2.1.263, Cursor 2026.09.02-c22c1a3,
-Copilot 1.0.83, OpenCode 1.18.29, and Antigravity CLI 1.2.3.
+Verified startup builds include Claude 2.1.263, legacy Cursor 2026.09.02-c22c1a3,
+Grok Build 2.0.9, Copilot 1.0.83, OpenCode 1.18.29, and Antigravity CLI 1.2.3.
 Codex terminal startup is verified on 0.154.0 and 0.157.0 and requires 0.154.0
 or newer; there is no upper bound. GUI activation remains unsupported.
 `capabilities().plan_mode.supported_launch_approval_modes` declares the supported

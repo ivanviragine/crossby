@@ -22,7 +22,9 @@ if TYPE_CHECKING:
 
 
 def ask(
-    tool: str = typer.Argument(..., help="Tool to ask (e.g. codex, claude, cursor)."),
+    tool: str = typer.Argument(
+        ..., help="Tool to ask. Use cursor for Grok Build or legacy Cursor."
+    ),
     question: str | None = typer.Argument(
         None, help="The question. Use '-' to read it from stdin."
     ),

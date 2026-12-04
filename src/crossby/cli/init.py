@@ -411,10 +411,10 @@ def _pick_ai_tool_details(tool: str) -> tuple[str | None, str | None, bool]:
 
 
 def _pick_model_for_tool(tool: str) -> str | None:
-    from crossby.data import get_models_for_tool
+    from crossby.ai_tools.base import AbstractAITool
     from crossby.ui import prompts
 
-    models = get_models_for_tool(tool)
+    models = [model.id for model in AbstractAITool.get(tool).get_models()]
     choices = [_NONE, *models, _CUSTOM]
     idx = prompts.select(f"Default model for {tool}", choices)
     choice = choices[idx]

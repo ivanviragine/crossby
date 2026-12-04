@@ -1,5 +1,9 @@
 # Configuration and tools
 
+Grok Build uses the existing `cursor` tool ID in CLI commands, profiles, and
+configuration files. Crossby chooses the installed backend at runtime. See
+[Grok Build and legacy Cursor](launch.md#grok-build-and-legacy-cursor).
+
 ## Update installed tools
 
 Keep your AI CLIs current without remembering each tool's own updater (`claude update`, `codex update`, `agent update`, `agy update`, `copilot update`, `opencode upgrade`, …):
@@ -11,6 +15,9 @@ crossby tools update
 # Update specific tools only
 crossby tools update --tool claude --tool codex
 
+# Update Grok Build or legacy Cursor
+crossby tools update --tool cursor
+
 # See the resolved command per tool without running anything
 crossby tools update --dry-run
 
@@ -20,7 +27,12 @@ crossby tools update --yes
 
 crossby lists the installed, updatable tools, runs each tool's own updater sequentially — continuing past any failure — and prints a report of `Tool · Version (before → after) · Status (updated / version unchanged / ✓ / ✗)`.
 
-**v1 limitations.** Each tool declares one **static** update command; there is no detection of the install method (npm / brew / standalone). A tool that updates a *different* installation than the one on `PATH` can report success without changing the active version (surfaced as a "version did not change" warning). GUI tools (the Antigravity IDE, VS Code) self-update through their IDE and are never offered. This updates the *managed AI tools*, not the crossby CLI itself.
+Each installed adapter declares its own update command. For Grok Build that is
+the detected executable followed by `update`. Crossby does not detect installer
+types such as npm, Homebrew, or standalone. If the update command changes a
+different installation, Crossby reports that the version on `PATH` stayed the
+same. GUI tools update through their IDE. Crossby itself has a separate updater
+through its installation method.
 
 ## Other commands
 

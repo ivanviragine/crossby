@@ -8,7 +8,7 @@
 
 Ask another coding agent a question, hand off your session to another tool, or sync your setup from the coding agent you already use. Crossby also gives you a terminal and Python interface for launching agents, sharing configuration, and writing portable hooks.
 
-Claude Code · Codex CLI · Cursor · GitHub Copilot CLI · OpenCode · Antigravity CLI
+Claude Code · Codex CLI · Grok Build (Cursor) · GitHub Copilot CLI · OpenCode · Antigravity CLI
 
 | | |
 | --- | --- |
@@ -32,7 +32,7 @@ Requires Python 3.11+ and at least one configured coding tool. Open or reload th
 | --- | --- |
 | `crossby-ask` | “Use Crossby to ask Codex why this test might be hanging.” |
 | `crossby-handoff` | “Prepare a handoff of this Claude Code session for Codex so I can review it before switching.” |
-| `crossby-sync` | “Preview syncing my Claude Code skills and hooks into Cursor.” |
+| `crossby-sync` | “Preview syncing my Claude Code skills into Grok Build.” |
 
 Use `$crossby-ask` in Codex, `/crossby-ask` in Claude Code or
 Antigravity CLI, or name the skill in your prompt. Install for one host with
@@ -63,7 +63,7 @@ from `.crossby.yml` and can continue saved conversations from
 crossby handoff --from claude --to codex
 ```
 
-Crossby summarizes a session from Claude Code, Cursor, Codex, Copilot, or Antigravity CLI and starts the other tool with it. [More](https://github.com/ivanviragine/crossby/blob/main/docs/handoff.md)
+Crossby summarizes a session from Claude Code, Codex, Grok Build or legacy Cursor, Copilot, or Antigravity CLI and starts the other tool with it. [Handoff guide](https://github.com/ivanviragine/crossby/blob/main/docs/handoff.md)
 
 ## Launch any tool the same way
 
@@ -154,13 +154,17 @@ Launching and handoff reach a wider set of tools than sync:
 | Tool | Direct sync | Launch | Handoff source | Handoff target |
 | --- | :---: | :---: | :---: | :---: |
 | Claude | ✓ | ✓ | ✓ | ✓ auto |
-| Cursor | ✓ | ✓ | ✓ | ✓ auto |
+| Grok Build / legacy Cursor (`cursor`) | Cursor-format sync | ✓ | ✓ | ✓ auto |
 | Copilot | ✓ | ✓ | ✓ | ✓ auto |
 | Codex | ✓ | ✓ | ✓ | ✓ auto |
 | Antigravity CLI | ✓ | ✓ | ✓ | ✓ auto |
 | OpenCode | — | ✓ | — | ✓ auto |
 | Antigravity IDE | via Antigravity CLI | ✓ (GUI) | — | manual |
 | VS Code | — | ✓ (GUI) | — | manual |
+
+Use `--tool cursor` with Grok Build and keep your existing `cursor` configuration
+keys. Crossby detects the installed backend. For workspace trust, launch flags,
+and links to the session and sync guides, see [Launching Grok Build](https://github.com/ivanviragine/crossby/blob/main/docs/launch.md#grok-build-and-legacy-cursor).
 
 - **OpenCode and VS Code are launch adapters, not sync targets.** crossby can launch them (and hand off *to* them), but neither has its own sync writer, so a sync never targets them directly. (One shared-file caveat: Copilot's MCP config lives at `.vscode/mcp.json`, so a sync *to Copilot* does write into that workspace file — as the Copilot target, not a VS Code one.)
 - **The Antigravity IDE consumes the CLI's configuration transitively.** It reads the same project-level `.agents/` layout as **Antigravity CLI** (`AGENTS.md`, `.agents/skills`, `.agents/agents`, `.agents/mcp_config.json`), so syncing to `antigravity-cli` provisions the IDE too. There is no separate IDE sync target.

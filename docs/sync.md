@@ -1,5 +1,14 @@
 # Syncing configuration
 
+## Cursor format and Grok Build
+
+`crossby sync --from cursor` and `--to cursor` use Cursor's file formats. Grok
+Build can load compatible rules, skills, agents, and MCP settings through
+`[compat.cursor]` in `~/.grok/config.toml` and applies its own workspace-trust
+settings. Sync reads and writes the Cursor files. Configure native Grok Build
+permissions in Grok Build's own settings. [Grok Build settings](https://docs.grok.com/build/settings/reference)
+· [Grok Build hook compatibility](hooks.md#grok-build-compatibility)
+
 ## What gets synced
 
 | Config      | Strategy             | Notes                                                                                        |

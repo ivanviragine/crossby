@@ -234,9 +234,9 @@ class AbstractAITool(ABC):
     # verified live in a plain folder; ``None`` when not verified.
     OWNED_WORKSPACE_LAYOUT: ClassVar[OwnedWorkspaceLayout | None] = None
 
-    def __init_subclass__(cls, **kwargs: object) -> None:
+    def __init_subclass__(cls, *, register: bool = True, **kwargs: object) -> None:
         super().__init_subclass__(**kwargs)
-        if hasattr(cls, "TOOL_ID") and not inspect.isabstract(cls):
+        if register and hasattr(cls, "TOOL_ID") and not inspect.isabstract(cls):
             if cls.TOOL_ID in AbstractAITool._registry:
                 existing_cls = AbstractAITool._registry[cls.TOOL_ID]
                 warnings.warn(
@@ -253,7 +253,12 @@ class AbstractAITool(ABC):
         tid = AIToolID(tool_id) if not isinstance(tool_id, AIToolID) else tool_id
         if tid not in cls._registry:
             raise ValueError(f"Unknown AI tool: {tool_id}")
-        return cls._registry[tid]()
+        return cls._registry[tid]._create()
+
+    @classmethod
+    def _create(cls) -> AbstractAITool:
+        """Select the adapter for the installed CLI when a tool has multiple backends."""
+        return cls()
 
     @classmethod
     def available_tools(cls) -> list[AIToolID]:
@@ -265,7 +270,7 @@ class AbstractAITool(ABC):
         """Detect which registered AI tools are installed on the system."""
         installed = []
         for tool_id, tool_cls in cls._registry.items():
-            adapter = tool_cls()
+            adapter = tool_cls._create()
             if shutil.which(adapter.capabilities().binary):
                 installed.append(tool_id)
         return installed
@@ -2508,9 +2513,7 @@ class AbstractAITool(ABC):
         # for every model (effort may be None): tools that bake effort into the
         # ID (Cursor, antigravity-cli) need to translate even when no separate
         # effort is passed — e.g. a bare agy Gemini model requires a baked effort.
-        effective_model = model
-        if effective_model:
-            effective_model = self.resolve_effort_model(effective_model, effort)
+        effective_model = self.resolve_effort_model(model, effort)
 
         # Cross-provider translation: if the user passed a model id that
         # belongs to another provider's family (Claude → Codex or Codex →

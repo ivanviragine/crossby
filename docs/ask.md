@@ -4,6 +4,7 @@
 
 ```bash
 crossby ask codex "Is there a race in src/cache.py invalidate()?"
+crossby ask cursor "What handles cache invalidation?" --require-blocked shell_commands
 git diff | crossby ask claude -
 crossby ask claude "Would you buy this?" --instructions-file persona.md --require-blocked hooks
 ```
@@ -18,7 +19,8 @@ Crossby applies the tool's native read-only profile. The result reports each cha
 | --- | --- | --- |
 | Claude Code | a closed tool set, `--tools Read,Grep,Glob,Skill`, with hooks disabled | 2.1.317 |
 | Codex CLI | the OS `read-only` sandbox, with `approval_policy="never"` pinned and hooks disabled; it also runs outside a git repository (`--skip-git-repo-check`) | 0.166.0 |
-| Cursor | a closed tool set of read, search and list tools (`--allowed-tools`) | 2026.11.05 |
+| Legacy Cursor | a closed tool set of read, search and list tools (`--allowed-tools`) | 2026.11.05 |
+| Grok Build (`cursor`) | read and search tools (`--tools read_file,grep,glob`), with web search, subagents and MCP calls disabled | 2.0.9 |
 | GitHub Copilot | `--deny-tool write --deny-tool shell` | 1.0.105 |
 | OpenCode | a session-only agent with edit, bash, subagents and questions denied | 1.19.5 |
 | Antigravity CLI | session-only settings with an empty allow list, in plan mode | 1.5.4 |

@@ -4,6 +4,13 @@
 
 For the discussion APIs formerly exported by Crossby, use `comitia.api`. [Comitia](https://github.com/ivanviragine/comitia)
 
+Use `AIToolID.CURSOR` or `tool="cursor"` for Grok Build. Crossby selects the
+installed backend, and `tool_display_name(AIToolID.CURSOR)` returns its display
+name. Grok Build persona folders use `AGENTS.md` and `.grok/skills/`. The
+`route()` helper still describes the legacy Cursor gateway for this ID and
+does not resolve Grok Build's native model and provider settings.
+[Launch compatibility](launch.md#grok-build-and-legacy-cursor)
+
 ```python
 from pathlib import Path
 
@@ -45,7 +52,7 @@ if result.succeeded:
 - `response_schema=` asks for structured output, validated by the runtime, on tools whose read-only profile supports it.
 - **An older CLI build is refused, with the way out.** A build older than the one crossby verified (for unattended sessions, resuming, the read-only profile, MCP servers or a persona folder) raises `AskUnsupportedError` saying `crossby tools update --tool <tool>` or `allow_unverified_build`. With `allow_unverified_build=True` (`--allow-unverified-build`) the session runs and the result's `warnings` name each floor the build missed. Channels are reported only for builds at or above the read-only floor, so a `require_blocked` channel still refuses on an older build. Brokered sessions keep their exact pins and reject the option, and a version that could not be read is still refused.
 - **Which companies a prompt reaches.** `route(tool, model, project=path)` says where a session's prompt goes, read from the tool's own settings and environment, without starting anything: a `Route` with the model's `family` (`"anthropic"`), every company it passes through in order (`companies`: `("amazon", "anthropic")` for Claude Code on Bedrock, `("cursor", "anthropic")` for Cursor on a Claude model, `("opencode", "openrouter", "alibaba")` for OpenCode on `openrouter/qwen-3`), and the `source` it was read from. Claude Code's settings files (the user's, relocated by `CLAUDE_CONFIG_DIR`, the project's, and the managed `managed-settings.json` and `managed-settings.d/` of the system folder; a variable set there wins over the shell's, as in Claude Code) and `CLAUDE_CODE_USE_*` switches with their gateway addresses (`ANTHROPIC_BEDROCK_BASE_URL` and the like), Codex's `config.toml` files (the system's and the user's under `CODEX_HOME`; a project's `.codex/config.toml` is not read, because Codex ignores its provider and base-URL keys), OpenCode's configuration layers (the user's `config.json` and `opencode.json[c]`, the project's, `.opencode` folders, `OPENCODE_CONFIG`, `OPENCODE_CONFIG_CONTENT`, and the managed `opencode.json[c]` of the system folder; a provider's `options.baseURL` or `api`, or a model's `provider.api`, that is not the provider's own address has an unknown recipient) and a base URL that is not the provider's own are all read; a route that cannot be determined (an unreadable settings file, a model of another company's, a gateway with no `model`, a tool with no known route) raises `RouteError`, and whether that is a warning or a refusal is the caller's choice: crossby only reports. `family_of(model)` names a model's company (`None` when unknown) and `company_name("openai")` is `"OpenAI"`. What reaches a tool another way is not visible: managed settings that an organization delivers through a server, a macOS configuration profile or the Windows registry, Codex's cloud-managed config and profiles, OpenCode's remote and organization config and macOS managed preferences, and command-line flags. `env` and `home` default to the machine's, and can be passed to test.
-- **Tool and company names.** `tool_display_name(AIToolID.CLAUDE)` returns `"Claude Code"` from the adapter without probing the installed CLI. `COMPANIES` is the tuple of keys with explicit display names in `company_name()`. Routes can also contain company keys outside that tuple.
+- **Tool and company names.** `tool_display_name()` returns the selected adapter's display name. `COMPANIES` is the tuple of keys with explicit display names in `company_name()`. Routes can also contain company keys outside that tuple.
 - **Direct parent program.** `parent_program()` gives the operating system's short name for the process that started the caller, such as `"zsh"` or `"uv"`, or `None` when unavailable. It looks only at the immediate parent using the same process readers as `nearest_agent()`.
 - **Which coding agent a process runs under.** A program that an agent started can ask which agent that is, and how it was started: `nearest_agent()` returns an `AgentProcess` (`pid`, `tool`, `argv`, `cwd`, the last two `None` when unreadable) for the closest agent above the caller, `agent_ancestors()` all of them, nearest first, and `under_agent(env=None)` whether there is one: true when `CLAUDECODE=1` or `AI_AGENT`, `CODEX_THREAD_ID` or `CODEX_SANDBOX` is set, when not even the parent process can be read (an unreadable tree is not proof of a user), or when an ancestor is an agent. Agents are recognized by program name (`claude`, `codex`, `cursor-agent` or `agent`/`node`/`bun` running Cursor's folder, `opencode`, `agy`, `copilot`) on Linux (`/proc`) and macOS (`libproc`, `sysctl`), with `ps` and `lsof` as fallbacks. It reads from `/proc` and `libproc` before `ps` and `lsof`, which run by absolute path with a scrubbed environment, because the agent controls the environment of what it starts and a `ps` on `PATH` must not be able to forge the answer. It reads and decides nothing, and what it says is evidence, not proof: a process that detached from its agent (a daemon) is no longer below it, and a process can clear the environment markers. What counts as approval stays with the caller.
 - **Helpers for programs that run their own multi-turn protocols** on `crossby.ai_tools` sessions (`HeadlessSessionRequest(resume_id=…, read_only=True)`): `read_grants(tool, readable_dirs)` (the folders to grant a read-only session so it can read them), `failure_hint(tool, reason)` (what a person can do about a recognized failure), `describe_session_status(result)` (`failed: not signed in (native: api_error)`), `run_cancellable(tool, request, cancel)` (run one session that a `threading.Event`, or Ctrl-C, stops cleanly), and the `Workspace` type.
@@ -54,17 +61,17 @@ if result.succeeded:
 
 Every result reports each channel as `enforced`, `not_enforced` or `unknown`, resolved for the build and profile that actually ran. `enforced` means crossby's own profile blocks it whatever the user's settings say; a tool default the user's configuration can loosen is `unknown`, and `unknown` never counts as blocked. Verified on each tool's read-only floor ([evidence](unattended-headless-verification.md#what-read-only-blocks)):
 
-| Channel | Claude Code | Codex CLI | Cursor | Copilot | OpenCode | Antigravity CLI |
-| --- | --- | --- | --- | --- | --- | --- |
-| `file_edits` | enforced | enforced | enforced | enforced | enforced | enforced |
-| `shell_writes` | enforced | enforced | enforced | enforced | enforced | enforced |
-| `shell_commands` | enforced | not enforced (sandboxed) | enforced | enforced | enforced | enforced |
-| `hooks` | enforced | enforced | not enforced | not enforced | not enforced | not enforced |
-| `web` | enforced | not enforced | enforced | unknown | not enforced | not enforced |
-| `reads_outside_workspace` | unknown (enforced when isolated) | not enforced | not enforced | unknown | unknown | not enforced |
-| `plugins` | unknown | unknown | unknown | unknown | not enforced | unknown |
-| `mcp_tools` | unknown (enforced when isolated) | unknown | unknown | not enforced | unknown | unknown |
-| `connectors` | unknown | unknown | unknown | unknown | unknown | unknown |
+| Channel | Claude Code | Codex CLI | Legacy Cursor | Grok Build | Copilot | OpenCode | Antigravity CLI |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `file_edits` | enforced | enforced | enforced | enforced | enforced | enforced | enforced |
+| `shell_writes` | enforced | enforced | enforced | enforced | enforced | enforced | enforced |
+| `shell_commands` | enforced | not enforced (sandboxed) | enforced | enforced | enforced | enforced | enforced |
+| `hooks` | enforced | enforced | not enforced | not enforced | not enforced | not enforced | not enforced |
+| `web` | enforced | not enforced | enforced | enforced | unknown | not enforced | not enforced |
+| `reads_outside_workspace` | unknown (enforced when isolated) | not enforced | not enforced | not enforced | unknown | unknown | not enforced |
+| `plugins` | unknown | unknown | unknown | unknown | unknown | not enforced | unknown |
+| `mcp_tools` | unknown (enforced when isolated) | unknown | unknown | enforced | not enforced | unknown | unknown |
+| `connectors` | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
 
 So a persona that must not change anything or run hooks (`require_blocked={file_edits, shell_writes, hooks}`) can run on Claude Code and Codex today. An empty persona folder isolates nothing by itself: on most tools the agent can still read elsewhere, reach the web, and use the user's MCP servers and connectors.
 

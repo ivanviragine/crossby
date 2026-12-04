@@ -22,7 +22,9 @@ if TYPE_CHECKING:
 
 def launch(
     path: Path = typer.Argument(Path("."), help="Working directory or profile name."),
-    tool: str | None = typer.Option(None, "--tool", "-t", help="AI tool to use."),
+    tool: str | None = typer.Option(
+        None, "--tool", "-t", help="AI tool to use. Use cursor for Grok Build or legacy Cursor."
+    ),
     model: str | None = typer.Option(None, "--model", "-m", help="Model to use."),
     effort: str | None = typer.Option(None, "--effort", "-e", help="Effort level."),
     yolo: bool | None = typer.Option(None, "--yolo", help="Skip permission prompts."),
@@ -42,9 +44,8 @@ def launch(
         None,
         "--auto",
         help=(
-            "Permission mode (not model selection): request the classifier-"
-            "mediated auto mode where available (Claude, Cursor); ordinary launches "
-            "downgrade elsewhere. With --plan, requires native support."
+            "Request classifier-mediated approvals where available "
+            "(Claude, Grok Build, and legacy Cursor). With --plan, requires native support."
         ),
     ),
     command: str | None = typer.Option(
@@ -354,6 +355,11 @@ def launch(
     from crossby.ai_tools.plan_mode import PlanModeLaunchError
 
     try:
+        model_label = (
+            _launched_model_label(adapter, resolved_model, resolved_effort)
+            if resolved_model
+            else None
+        )
         adapter.validate_plan_mode_request(
             plan_mode=plan,
             yolo=resolved_yolo,
@@ -363,7 +369,7 @@ def launch(
             plan_output_dir=plan_output_dir,
             working_dir=work_dir,
         )
-    except PlanModeLaunchError as exc:
+    except (PlanModeLaunchError, ValueError) as exc:
         console.error(str(exc))
         raise typer.Exit(1) from exc
 
@@ -464,8 +470,8 @@ def launch(
             # Planning and approval are independent native dimensions. Show both;
             # approval flags retain yolo > auto > accept-edits precedence.
             console.kv("AI tool", caps.display_name)
-            if resolved_model:
-                console.kv("Model", _launched_model_label(adapter, resolved_model, resolved_effort))
+            if model_label is not None:
+                console.kv("Model", model_label)
             if resolved_effort:
                 console.kv("Effort", resolved_effort.value)
             if plan:

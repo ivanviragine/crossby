@@ -46,6 +46,15 @@ A write whose payload does not name its target has a `file_path` of `None`, and 
 
 `crossby sync` writes the hook configuration for Claude Code, Codex, Cursor, Copilot and Antigravity CLI from the hooks you already have in one of them. See [Syncing configuration](sync.md).
 
+## Grok Build compatibility
+
+Sync through the `cursor` ID writes Cursor-format entries. Grok Build's native
+hooks use its own format. For Cursor-style entries, Grok Build requires folder
+trust and `[features].cursor_hook_entries = true`. Its compatibility runner
+supports eligible shell `preToolUse` entries. Crossby's Grok Build adapter
+reports Cursor-style session-start, prompt-submit, and stop hooks as unavailable.
+[Grok Build hook formats and compatibility](https://docs.grok.com/build/features/hooks)
+
 ## What you get
 
 - **`parse_event(stdin)`** returns a `HookEvent`: the canonical `event` name (`pre_tool_use`, `stop`, `session_start`, …), the `tool_name`, the target `file_path` of a write, the shell `command`, the `cwd`, `stop_hook_active`, and the original payload in `raw`. It never raises: an unreadable payload gives an event with nothing in it.
@@ -67,4 +76,4 @@ A deny exits 2 on every tool-call dialect except Antigravity CLI's, so the block
 | Antigravity CLI | `DECISION` | `CONTINUE_DECISION` |
 | any other tool, or `None` | `HOOK_SPECIFIC_OUTPUT` | `NONE` (a silent no-op) |
 
-A tool's Stop channel does not follow from its tool-call channel (Copilot reads a flat `permissionDecision` for a tool call but `{"decision": "block"}` for a stop), which is why there are two functions. These are the values each tool's adapter declares, and a test keeps the two in step.
+A tool's Stop channel does not follow from its tool-call channel (Copilot reads a flat `permissionDecision` for a tool call but `{"decision": "block"}` for a stop), which is why there are two functions. The Cursor row describes the legacy Cursor hook dialect.

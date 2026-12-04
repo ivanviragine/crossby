@@ -1,5 +1,20 @@
 # Unattended headless session verification
 
+## Grok Build 2.0.9
+
+Verified on December 4, 2026 on macOS with the unified CLI. Piped prompts
+produced both JSON and `stream-json` results, and resuming by ID preserved
+the session. `crossby ask cursor` also completed through the installed CLI.
+
+In a scratch workspace, the legacy `--allowed-tools` argument allowed a shell
+command to run on Grok Build. The Grok Build profile uses
+`--tools read_file,grep,glob`. A live probe read a sentinel file, attempted
+an edit and a shell command, and left the file unchanged. The profile
+also disables web search and subagents and denies MCP calls.
+[Managed headless support](headless.md#verified-unattended-support-matrix)
+
+## Earlier CLI probes
+
 Verified 2026-09-18 on macOS against the installed builds named below. Each
 adapter's `HeadlessCapability.verified_version` is the build it was checked on
 and is enforced as the runtime floor.

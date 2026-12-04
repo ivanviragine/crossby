@@ -8,17 +8,18 @@ metadata:
 # Sync coding-agent configuration
 
 1. Identify the project, source, targets, and configuration to sync. Use
-   `crossby sync --help` and `crossby tools` to check the available options.
+   `crossby sync --help` to check the available options.
    Ask which source is authoritative if two plausible sources have different
    settings. Use [the differences reference](references/differences.md) when
    a translation needs host-specific details.
-2. Preview the requested scope. For example, to share Claude Code skills with
-   Cursor, start with:
+2. Preview the requested scope. For example, to share Claude Code skills in the
+   Cursor format that Grok Build can load, start with:
 
    ```sh
    crossby sync skills --plan --from claude --to cursor
    ```
 
+   Grok Build applies its own compatibility settings when loading Cursor files.
    For a translation that may need manual changes, inspect
    `crossby sync --doctor --from SOURCE --to TARGET` and the plan's
    warnings. If the user asked for a preview, stop after reporting it.

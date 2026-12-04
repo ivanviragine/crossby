@@ -68,6 +68,7 @@ from crossby.models.ai import (
 
 if TYPE_CHECKING:
     from crossby.ai_tools.headless import HeadlessRuntimeContext
+    from crossby.ai_tools.session_protocol import ProtocolSessionController
 
 logger = structlog.get_logger()
 _CURSOR_MESSAGE_LIMIT = 8 * 1024 * 1024
@@ -327,6 +328,14 @@ class CursorAdapter(AbstractAITool):
     """
 
     TOOL_ID: ClassVar[AIToolID] = AIToolID.CURSOR
+
+    @classmethod
+    def _create(cls) -> CursorAdapter:
+        from crossby.ai_tools.grok_build import GrokBuildAdapter, grok_build_binary
+
+        binary = grok_build_binary()
+        return GrokBuildAdapter(binary) if binary is not None else cls()
+
     # A persona folder's instructions and skills; verified live in a plain
     # folder (docs/unattended-headless-verification.md#persona-folders).
     OWNED_WORKSPACE_LAYOUT: ClassVar[OwnedWorkspaceLayout | None] = OwnedWorkspaceLayout(
@@ -646,8 +655,48 @@ class CursorAdapter(AbstractAITool):
     ) -> list[str]:
         """Return Cursor's complete command; the prompt itself is piped on stdin."""
         if request.interaction_mode is HeadlessInteractionMode.BROKERED:
-            return ["agent", "--sandbox", "enabled" if request.sandbox else "disabled", "acp"]
+            return self._acp_command(request.sandbox)
         return self._headless_command(request)
+
+    def _acp_command(self, sandbox: bool) -> list[str]:
+        return ["agent", "--sandbox", "enabled" if sandbox else "disabled", "acp"]
+
+    def _acp_message_id(self, update: dict[str, Any]) -> str | None:
+        value = update.get("messageId")
+        return value if isinstance(value, str) else None
+
+    def _acp_authentication_params(self, initialized: dict[str, Any]) -> dict[str, Any] | None:
+        methods = initialized.get("authMethods")
+        if not isinstance(methods, list) or not methods:
+            return None
+        first = methods[0]
+        method_id = first.get("id") if isinstance(first, dict) else first
+        if not isinstance(method_id, str) or not method_id.strip():
+            raise ValueError("Cursor advertised a malformed authentication method")
+        return {"methodId": method_id}
+
+    def _brokered_model_settings(
+        self, request: HeadlessSessionRequest
+    ) -> tuple[str | None, EffortLevel | None, tuple[tuple[str, str], ...]]:
+        if request.model is None:
+            return None, request.effort, ()
+        model_name = request.model.split("[", 1)[0]
+        effort = (
+            request.effort or _parameterized_effort(request.model) or _encoded_effort(request.model)
+        )
+        return (
+            _cursor_model_base(request.model),
+            effort,
+            (
+                ("thinking", "true" if "-thinking" in model_name else "false"),
+                ("fast", "true" if model_name.endswith("-fast") else "false"),
+            ),
+        )
+
+    def _close_acp_session(
+        self, rpc: ProtocolSessionController, session_id: str, request_id: int
+    ) -> int | None:
+        return rpc.close_cleanly()
 
     def _headless_command(self, request: HeadlessSessionRequest) -> list[str]:
         """Build the exact unattended ``agent --print`` invocation.
@@ -681,6 +730,12 @@ class CursorAdapter(AbstractAITool):
         if model:
             command.extend(("--model", model))
         return command
+
+    def _headless_permission_warnings(self, request: HeadlessSessionRequest) -> tuple[str, ...]:
+        return (
+            "Cursor print mode ran without --force/--yolo, so tool calls needing explicit "
+            "approval are not auto-approved and file changes may remain proposals.",
+        )
 
     def _run_headless_session(
         self,
@@ -725,15 +780,7 @@ class CursorAdapter(AbstractAITool):
                 else None
             ),
         )
-        warnings = capture_failure_warnings(output)
-        # Print mode was not granted force/yolo, so Cursor decides each tool call
-        # under its own default policy: file changes can remain proposals rather
-        # than applied edits, and nothing escalates to a terminal prompt.
-        warnings = (
-            *warnings,
-            "Cursor print mode ran without --force/--yolo, so tool calls needing explicit "
-            "approval are not auto-approved and file changes may remain proposals.",
-        )
+        warnings = (*capture_failure_warnings(output), *self._headless_permission_warnings(request))
         if output.overflowed or output.undecodable:
             return context.complete(
                 HeadlessTerminalStatus.INVALID_OUTPUT,
@@ -855,7 +902,7 @@ class CursorAdapter(AbstractAITool):
 
         rpc = ProtocolSessionController(
             context,
-            ["agent", "--sandbox", "enabled" if request.sandbox else "disabled", "acp"],
+            self._acp_command(request.sandbox),
             cwd=request.working_dir,
         )
 
@@ -885,13 +932,9 @@ class CursorAdapter(AbstractAITool):
             _cursor_acp_initialize_params("session-v1"),
         )
         initialized = response(1)
-        auth_methods = initialized.get("authMethods")
-        if isinstance(auth_methods, list) and auth_methods:
-            first = auth_methods[0]
-            method_id = first.get("id") if isinstance(first, dict) else first
-            if not isinstance(method_id, str) or not method_id.strip():
-                raise ValueError("Cursor advertised a malformed authentication method")
-            rpc.request(2, "authenticate", {"methodId": method_id})
+        auth = self._acp_authentication_params(initialized)
+        if auth is not None:
+            rpc.request(2, "authenticate", auth)
             response(2)
         if request.resume_id is None:
             rpc.request(3, "session/new", _cursor_acp_session_params(request.working_dir))
@@ -920,15 +963,10 @@ class CursorAdapter(AbstractAITool):
         rpc.set_abort("session/cancel", {"sessionId": session_id}, notify=True)
 
         next_id = 4
-        requested_effort = request.effort
-        if request.model is not None and requested_effort is None:
-            requested_effort = _parameterized_effort(request.model) or _encoded_effort(
-                request.model
-            )
+        model_base, requested_effort, variants = self._brokered_model_settings(request)
         configured_variants: dict[str, str] = {}
         configured_effort: tuple[str, str] | None = None
-        if request.model is not None:
-            model_base = _cursor_model_base(request.model)
+        if model_base is not None:
             offered = _cursor_config_option(state, option_id="model")
             if model_base not in {option["value"] for option in offered["options"]}:
                 raise ValueError("Cursor did not advertise the requested model")
@@ -957,12 +995,8 @@ class CursorAdapter(AbstractAITool):
                 raise ValueError("Cursor did not preserve the requested effort")
             configured_effort = (option["id"], value)
             next_id += 1
-        if request.model is not None:
-            model_name = request.model.split("[", 1)[0]
-            for variant_id, variant_value in (
-                ("thinking", "true" if "-thinking" in model_name else "false"),
-                ("fast", "true" if model_name.endswith("-fast") else "false"),
-            ):
+        if variants:
+            for variant_id, variant_value in variants:
                 variant_option = _cursor_optional_config_option(state, option_id=variant_id)
                 if variant_option is None:
                     if variant_value == "true":
@@ -987,7 +1021,7 @@ class CursorAdapter(AbstractAITool):
                 configured_variants[variant_id] = variant_value
                 next_id += 1
         if (
-            request.model is not None
+            model_base is not None
             and _cursor_config_option(state, option_id="model")["currentValue"] != model_base
         ):
             raise ValueError("Cursor reset the requested model while configuring the session")
@@ -1045,7 +1079,7 @@ class CursorAdapter(AbstractAITool):
                     raise ValueError("Cursor emitted a malformed session update")
                 kind = update.get("sessionUpdate")
                 if kind == "agent_message_chunk":
-                    message_id = update.get("messageId")
+                    message_id = self._acp_message_id(update)
                     content = update.get("content")
                     text = content.get("text") if isinstance(content, dict) else None
                     if (
@@ -1126,8 +1160,8 @@ class CursorAdapter(AbstractAITool):
                 raise ValueError(f"Cursor requested unsupported ACP method {method!r}")
         joined = "\n".join(buffer.getvalue() for buffer in messages.values())
         final_text = joined if joined.strip() else None
-        exit_code = rpc.close_cleanly()
-        if exit_code != 0:
+        exit_code = self._close_acp_session(rpc, session_id, prompt_id + 1)
+        if exit_code not in (None, 0):
             terminal = HeadlessTerminalStatus.FAILED
         elif final_text is None:
             terminal = HeadlessTerminalStatus.INVALID_OUTPUT
@@ -1144,7 +1178,10 @@ class CursorAdapter(AbstractAITool):
         )
 
     def _collected_plan_capability(self, request: PlanSessionRequest) -> PlanModeCapability:
-        if request.transport is not PlanSessionTransport.HEADLESS_CLI:
+        if (
+            request.transport is not PlanSessionTransport.HEADLESS_CLI
+            or request.transport not in self.capabilities().plan_mode.additional_transports
+        ):
             return super()._collected_plan_capability(request)
         return self.capabilities().plan_mode.model_copy(
             update={
