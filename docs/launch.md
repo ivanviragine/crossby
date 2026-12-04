@@ -6,16 +6,20 @@ mode is stricter and fails before launch when Crossby cannot guarantee it.
 
 ## Grok Build and legacy Cursor
 
-Use `crossby launch --tool cursor` for either backend. Crossby detects the unified
-Grok Build CLI through `agent`, `cursor-agent`, or `grok` and continues to accept
-existing `cursor` settings. The unified launch and managed-session behavior was
-verified on Grok Build 2.0.9. [Grok Build migration guide](https://docs.grok.com/build/whats-new)
+If you used the unified CLI through `cursor` in Crossby 0.79.0, change that tool
+selection to `grok` in commands, configuration, or recipes. Keep `cursor` for
+legacy Cursor. Each tool keeps its own model IDs and native session history.
 
-- `crossby launch --tool cursor --plan` starts Grok Build in native Plan mode.
+Use `crossby launch --tool grok` for Grok Build and `crossby launch --tool cursor`
+for legacy Cursor. Crossby identifies the installed products even when they
+share the `agent` or `cursor-agent` command name. The unified launch and managed-session
+behavior was verified on Grok Build 2.0.9. [Grok Build migration guide](https://docs.grok.com/build/whats-new)
+
+- `crossby launch --tool grok --plan` starts Grok Build in native Plan mode.
   For Grok Build, use `--plan` on its own. The approval combinations in the
   legacy Cursor row of the [Plan guide](plan-mode.md#interactive-planning-and-approvals)
   apply to the legacy binary.
-- `crossby launch --tool cursor --resume <session-id>` reopens a Grok Build session.
+- `crossby launch --tool grok --resume <session-id>` reopens a Grok Build session.
   See [session handoff](handoff.md) for using its transcript with another tool.
 - Specify `--model` to apply `--effort` with Grok Build. Crossby passes the tier
   as `reasoning_effort` in the model selector, and Grok Build checks the setting

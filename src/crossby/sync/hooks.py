@@ -40,6 +40,7 @@ _EVENT_NAMES: dict[AIToolID, dict[str, str]] = {
         "stop": "Stop",
         "notification": "Notification",
     },
+    AIToolID.GROK: {"pre_tool_use": "PreToolUse"},
     AIToolID.CURSOR: {
         "pre_tool_use": "preToolUse",
         "post_tool_use": "postToolUse",
@@ -424,6 +425,9 @@ class ClaudeHooksWriter(AbstractSyncWriter):
 
     tool_id = AIToolID.CLAUDE
     concern = SyncConcern.HOOKS
+    _path = Path(".claude/settings.json")
+    _events = _CLAUDE_SUPPORTED_EVENTS
+    _fail_closed_field: str | None = None
 
     def sync(
         self,
@@ -441,7 +445,7 @@ class ClaudeHooksWriter(AbstractSyncWriter):
                 message="no hooks config",
             )
 
-        path = project_root / ".claude" / "settings.json"
+        path = project_root / self._path
         containment_err = self.merge_target_or_error(project_root, path)
         if containment_err is not None:
             return containment_err
@@ -457,7 +461,7 @@ class ClaudeHooksWriter(AbstractSyncWriter):
                 message=msg,
             )
 
-        kept, notes = _filter_supported_hooks(data.hooks, _CLAUDE_SUPPORTED_EVENTS)
+        kept, notes = _filter_supported_hooks(data.hooks, self._events)
         existing = file_data or {}
         hooks_section: dict[str, Any] = existing.get("hooks", {})
         if not isinstance(hooks_section, dict):
@@ -501,12 +505,30 @@ class ClaudeHooksWriter(AbstractSyncWriter):
                     if merged != existing_matcher:
                         entry["matcher"] = merged
                         added += 1
+                    if self._fail_closed_field and hook.fail_closed:
+                        for index, handler in enumerate(inner_hooks):
+                            if handler == command:
+                                inner_hooks[index] = {
+                                    **_command_handler(hook),
+                                    self._fail_closed_field: True,
+                                }
+                                added += 1
+                            elif (
+                                isinstance(handler, dict)
+                                and handler.get("command") == command
+                                and handler.get(self._fail_closed_field) is not True
+                            ):
+                                handler[self._fail_closed_field] = True
+                                added += 1
                     break
 
             if not already_exists:
+                handler = _command_handler(hook)
+                if self._fail_closed_field and hook.fail_closed:
+                    handler[self._fail_closed_field] = True
                 new_entry: dict[str, Any] = {
                     "matcher": _tools_to_matcher(desired_tools),
-                    "hooks": [_command_handler(hook)],
+                    "hooks": [handler],
                 }
                 event_list.append(new_entry)
                 hooks_section[event_name] = event_list
@@ -543,6 +565,15 @@ class ClaudeHooksWriter(AbstractSyncWriter):
             revoked=revoked,
             created=tuple(created),
         )
+
+
+class GrokHooksWriter(ClaudeHooksWriter):
+    """Write a native PreToolUse guard in Grok Build's hook directory."""
+
+    tool_id = AIToolID.GROK
+    _path = Path(".grok/hooks/crossby.json")
+    _events = frozenset({"pre_tool_use"})
+    _fail_closed_field = "failClosed"
 
 
 # ---------------------------------------------------------------------------

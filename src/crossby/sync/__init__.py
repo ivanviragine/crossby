@@ -30,6 +30,7 @@ from crossby.sync.hooks import (
     CodexHooksWriter,
     CopilotHooksWriter,
     CursorHooksWriter,
+    GrokHooksWriter,
 )
 from crossby.sync.mcp import (
     AntigravityCLIMCPWriter,
@@ -57,6 +58,7 @@ from crossby.sync.skills import (
     CodexSkillsWriter,
     CopilotSkillsWriter,
     CursorSkillsWriter,
+    GrokSkillsWriter,
     update_skills_gitignore,
 )
 
@@ -92,6 +94,7 @@ _registry.register(CodexMCPWriter())
 _registry.register(AntigravityCLIMCPWriter())
 _registry.register(ClaudeHooksWriter())
 _registry.register(CursorHooksWriter())
+_registry.register(GrokHooksWriter())
 _registry.register(CopilotHooksWriter())
 _registry.register(CodexHooksWriter())
 _registry.register(AntigravityCLIHooksWriter())
@@ -100,6 +103,7 @@ _registry.register(CursorSkillsWriter())
 _registry.register(CodexSkillsWriter())
 _registry.register(AntigravityCLISkillsWriter())
 _registry.register(CopilotSkillsWriter())
+_registry.register(GrokSkillsWriter())
 
 
 def run_sync(

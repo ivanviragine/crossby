@@ -48,11 +48,11 @@ A write whose payload does not name its target has a `file_path` of `None`, and 
 
 ## Grok Build compatibility
 
-Sync through the `cursor` ID writes Cursor-format entries. Grok Build's native
-hooks use its own format. For Cursor-style entries, Grok Build requires folder
+Sync to `grok` writes native `PreToolUse` hooks to
+`.grok/hooks/crossby.json`. Sync to `cursor` writes Cursor-format entries. For Cursor-style entries, Grok Build requires folder
 trust and `[features].cursor_hook_entries = true`. Its compatibility runner
 supports eligible shell `preToolUse` entries. Crossby's Grok Build adapter
-reports Cursor-style session-start, prompt-submit, and stop hooks as unavailable.
+reports session-start, prompt-submit, and stop hooks as unavailable.
 [Grok Build hook formats and compatibility](https://docs.grok.com/build/features/hooks)
 
 ## What you get

@@ -96,6 +96,7 @@ _SPECS: dict[tuple[AIToolID, SyncConcern], WriterSpec] = {
     (AIToolID.ANTIGRAVITY_CLI, SyncConcern.MCP): WriterSpec(".agents/mcp_config.json", "merge"),
     (AIToolID.CLAUDE, SyncConcern.HOOKS): WriterSpec(".claude/settings.json", "merge"),
     (AIToolID.CURSOR, SyncConcern.HOOKS): WriterSpec(".cursor/hooks.json", "merge"),
+    (AIToolID.GROK, SyncConcern.HOOKS): WriterSpec(".grok/hooks/crossby.json", "merge"),
     (AIToolID.COPILOT, SyncConcern.HOOKS): WriterSpec(".github/hooks/hooks.json", "merge"),
     (AIToolID.CODEX, SyncConcern.HOOKS): WriterSpec(
         ".codex/hooks.json", "merge", secondary_rel=".codex/config.toml"
@@ -115,6 +116,7 @@ _SPECS: dict[tuple[AIToolID, SyncConcern], WriterSpec] = {
     (AIToolID.ANTIGRAVITY_CLI, SyncConcern.AGENTS): WriterSpec(".agents/agents", "whole_file"),
     (AIToolID.CLAUDE, SyncConcern.SKILLS): WriterSpec(".claude/skills", "whole_file"),
     (AIToolID.CURSOR, SyncConcern.SKILLS): WriterSpec(".cursor/skills", "whole_file"),
+    (AIToolID.GROK, SyncConcern.SKILLS): WriterSpec(".grok/skills", "whole_file"),
     (AIToolID.CODEX, SyncConcern.SKILLS): WriterSpec(".agents/skills", "whole_file"),
     (AIToolID.ANTIGRAVITY_CLI, SyncConcern.SKILLS): WriterSpec(".agents/skills", "whole_file"),
     (AIToolID.COPILOT, SyncConcern.SKILLS): WriterSpec(".github/skills", "whole_file"),

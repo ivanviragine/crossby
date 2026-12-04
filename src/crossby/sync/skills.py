@@ -996,6 +996,13 @@ class CursorSkillsWriter(_BaseSkillsWriter):
     _target_rel = SKILLS_DIR[AIToolID.CURSOR]
 
 
+class GrokSkillsWriter(_BaseSkillsWriter):
+    """Sync skills to .grok/skills/."""
+
+    tool_id = AIToolID.GROK
+    _target_rel = SKILLS_DIR[AIToolID.GROK]
+
+
 class CodexSkillsWriter(_BaseSkillsWriter):
     """Sync skills → .agents/skills/.
 

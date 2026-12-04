@@ -73,6 +73,8 @@ def test_native_plan_usage_and_closed_tool_set(
     # Per-model usage is a snapshot; only the terminal envelope accounts for the run.
     data.insert(1, {"type": "usage", "session_id": "fresh", "usage": {"inputTokens": 999}})
     run = capture(monkeypatch, data)
+    cursor = str(tmp_path / "legacy" / "cursor-agent")
+    monkeypatch.setattr("crossby.ai_tools.cursor_family.find_binary", lambda _tool: cursor)
     result = AbstractAITool.get("cursor").run_plan_session(request(tmp_path))
     assert result.plan == "# Native plan"
     assert result.artifact_id == "native-plan"
@@ -84,6 +86,7 @@ def test_native_plan_usage_and_closed_tool_set(
     assert result.usage.cached_tokens == 15104
     assert result.usage.total_tokens is None
     command = run.call_args.args[0]
+    assert command[0] == cursor
     assert command[command.index("--mode") + 1] == "plan"
     assert command[command.index("--model") + 1] == "composer-2.5"
     allowed = set(command[command.index("--allowed-tools") + 1].split(","))

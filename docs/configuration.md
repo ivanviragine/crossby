@@ -1,7 +1,7 @@
 # Configuration and tools
 
-Grok Build uses the existing `cursor` tool ID in CLI commands, profiles, and
-configuration files. Crossby chooses the installed backend at runtime. See
+Use `grok` for Grok Build and `cursor` for legacy Cursor in commands, profiles,
+and configuration files. See
 [Grok Build and legacy Cursor](launch.md#grok-build-and-legacy-cursor).
 
 ## Update installed tools
@@ -15,7 +15,10 @@ crossby tools update
 # Update specific tools only
 crossby tools update --tool claude --tool codex
 
-# Update Grok Build or legacy Cursor
+# Update Grok Build
+crossby tools update --tool grok
+
+# Update legacy Cursor
 crossby tools update --tool cursor
 
 # See the resolved command per tool without running anything

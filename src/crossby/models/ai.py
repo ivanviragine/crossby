@@ -45,6 +45,7 @@ class AIToolID(StrEnum):
     VSCODE = "vscode"
     OPENCODE = "opencode"
     CURSOR = "cursor"
+    GROK = "grok"
 
 
 class AIToolType(StrEnum):

@@ -146,6 +146,7 @@ def test_managed_capability_defaults_unavailable_and_rejects_false_advertising()
 
 
 _TERMINAL_HEADLESS_TOOLS = (
+    AIToolID.GROK,
     AIToolID.CLAUDE,
     AIToolID.CODEX,
     AIToolID.CURSOR,

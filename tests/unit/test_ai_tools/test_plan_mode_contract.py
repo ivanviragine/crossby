@@ -28,6 +28,7 @@ from crossby.models.ai import (
 SUPPORTED = {
     AIToolID.CLAUDE: ("--permission-mode", "plan"),
     AIToolID.CURSOR: ("--mode", "plan"),
+    AIToolID.GROK: ("--permission-mode", "plan"),
     AIToolID.COPILOT: ("--plan",),
     AIToolID.OPENCODE: ("--agent", "plan"),
     AIToolID.ANTIGRAVITY_CLI: ("--mode", "plan"),
@@ -37,6 +38,7 @@ COLLECTED = {
     AIToolID.CLAUDE,
     AIToolID.CODEX,
     AIToolID.CURSOR,
+    AIToolID.GROK,
     AIToolID.OPENCODE,
     AIToolID.ANTIGRAVITY_CLI,
 }
@@ -107,6 +109,7 @@ class TestPlanModeCapabilityMatrix:
         expected = {
             AIToolID.CLAUDE: PlanArtifactLocation.REQUESTED_PATH,
             AIToolID.CURSOR: PlanArtifactLocation.SESSION,
+            AIToolID.GROK: PlanArtifactLocation.SESSION,
             AIToolID.COPILOT: PlanArtifactLocation.SESSION,
             AIToolID.OPENCODE: PlanArtifactLocation.SESSION,
             AIToolID.ANTIGRAVITY_CLI: PlanArtifactLocation.SESSION,
@@ -121,6 +124,7 @@ class TestPlanModeCapabilityMatrix:
             AIToolID.CLAUDE: PlanCommandPolicySupport.NATIVE,
             AIToolID.CODEX: PlanCommandPolicySupport.CALLBACK,
             AIToolID.CURSOR: PlanCommandPolicySupport.UNSUPPORTED,
+            AIToolID.GROK: PlanCommandPolicySupport.UNSUPPORTED,
             AIToolID.OPENCODE: PlanCommandPolicySupport.NATIVE,
             AIToolID.ANTIGRAVITY_CLI: PlanCommandPolicySupport.UNSUPPORTED,
         }

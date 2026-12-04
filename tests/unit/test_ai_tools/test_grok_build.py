@@ -6,55 +6,89 @@ import pytest
 
 from crossby.ai_tools import AbstractAITool, HeadlessSessionRequest, PlanSessionRequest
 from crossby.ai_tools.cursor import CursorAdapter
-from crossby.ai_tools.grok_build import GrokBuildAdapter, grok_build_binary
+from crossby.ai_tools.cursor_family import find_binary
+from crossby.ai_tools.grok_build import GrokBuildAdapter
 from crossby.ai_tools.plan_mode import (
     PlanArtifactAmbiguousError,
     PlanArtifactMissingError,
     PlanSessionUnsupportedError,
     PlanTransportError,
 )
-from crossby.models.ai import EffortLevel, HeadlessInteractionMode, PlanSessionTransport
+from crossby.models.ai import AIToolID, EffortLevel, HeadlessInteractionMode, PlanSessionTransport
 from crossby.utils.versioning import BinaryVersion
 
 
 @pytest.mark.parametrize(
-    ("version", "expected"),
+    ("version", "installed"),
     [
-        (BinaryVersion((2, 0, 9), "grok 2.0.9 (build, public 1.0.100) [unified]"), "agent"),
-        (BinaryVersion((2026, 11, 22), "2026.11.22-build"), None),
-        (BinaryVersion((1, 0, 100), "grok 1.0.100"), None),
+        (BinaryVersion((2, 0, 9), "grok 2.0.9 (build, public 1.0.100) [unified]"), True),
+        (BinaryVersion((2026, 11, 22), "2026.11.22-build"), False),
+        (BinaryVersion((1, 0, 100), "grok 1.0.100"), False),
     ],
 )
-def test_detects_unified_agent(tmp_path, monkeypatch, version, expected):
+def test_detects_unified_agent(tmp_path, monkeypatch, version, installed):
     grok_home = tmp_path / ".grok"
     backend = grok_home / "bin" / "agent-host"
     backend.parent.mkdir(parents=True)
-    backend.touch()
+    backend.touch(mode=0o755)
     monkeypatch.setenv("GROK_HOME", str(grok_home))
     binary = tmp_path / "agent"
     binary.symlink_to(backend)
-    monkeypatch.setattr("shutil.which", lambda name: str(binary) if name == "agent" else None)
-    monkeypatch.setattr("crossby.ai_tools.grok_build._installed_version", lambda *_: version)
-    assert grok_build_binary() == expected
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr("crossby.ai_tools.cursor_family._installed_version", lambda *_: version)
+    assert find_binary(AIToolID.GROK) == (str(binary) if installed else None)
 
 
 def test_detection_does_not_run_an_unrelated_agent_executable(tmp_path, monkeypatch):
     binary = tmp_path / "agent"
-    binary.touch()
+    binary.touch(mode=0o755)
     probe = Mock()
-    monkeypatch.setattr("shutil.which", lambda name: str(binary) if name == "agent" else None)
-    monkeypatch.setattr("crossby.ai_tools.grok_build._installed_version", probe)
-    assert grok_build_binary() is None
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr("crossby.ai_tools.cursor_family._installed_version", probe)
+    assert find_binary(AIToolID.GROK) is None
+    assert find_binary(AIToolID.CURSOR) is None
     probe.assert_not_called()
 
 
-def test_registry_keeps_cursor_id_and_selects_installed_backend(monkeypatch):
-    assert type(AbstractAITool.get("cursor")) is CursorAdapter
-    monkeypatch.setattr("crossby.ai_tools.grok_build.grok_build_binary", lambda: "grok")
-    adapter = AbstractAITool.get("cursor")
-    assert isinstance(adapter, GrokBuildAdapter)
-    assert adapter.capabilities().binary == "grok"
-    assert adapter.capabilities().headless.verified_version == "2.0.9"
+@pytest.mark.parametrize("legacy_installed", [False, True])
+def test_registry_distinguishes_products_with_shadowed_aliases(
+    tmp_path, monkeypatch, legacy_installed
+):
+    import os
+
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    grok = first / "grok"
+    grok.touch(mode=0o755)
+    (first / "agent").symlink_to(grok)
+    (first / "cursor-agent").symlink_to(grok)
+    legacy = second / "cursor-agent"
+    if legacy_installed:
+        legacy.touch(mode=0o755)
+    monkeypatch.setenv("PATH", os.pathsep.join((str(first), str(second))))
+    monkeypatch.setattr("crossby.ai_tools.cursor_family.find_binary", find_binary)
+
+    def version(path, *_):
+        if Path(path).parent == first:
+            return BinaryVersion((2, 0, 9), "grok 2.0.9 [unified]")
+        return BinaryVersion((2026, 11, 22), "2026.11.22-build")
+
+    monkeypatch.setattr("crossby.ai_tools.cursor_family._installed_version", version)
+    cursor_adapter = AbstractAITool.get("cursor")
+    grok_adapter = AbstractAITool.get("grok")
+    assert type(cursor_adapter) is CursorAdapter
+    assert type(grok_adapter) is GrokBuildAdapter
+    assert cursor_adapter.capabilities().binary == (str(legacy) if legacy_installed else "")
+    assert grok_adapter.capabilities().binary == str(first / "agent")
+    if legacy_installed:
+        request = HeadlessSessionRequest(prompt="read source", working_dir=tmp_path, read_only=True)
+        assert cursor_adapter._headless_command(request)[0] == str(legacy)
+        assert cursor_adapter._acp_command(sandbox=True)[0] == str(legacy)
+    assert grok_adapter.capabilities().headless.verified_version == "2.0.9"
+    installed = AbstractAITool.detect_installed()
+    assert AIToolID.GROK in installed
+    assert (AIToolID.CURSOR in installed) == legacy_installed
 
 
 def test_unified_read_only_uses_tool_filter_instead_of_cursor_permission_rules(tmp_path):
@@ -229,3 +263,30 @@ def test_collected_plan_requires_a_bound_artifact_and_cancellation(
             call.respond("plan-review", {"outcome": "cancelled"}),
             call.respond("after-plan", {"outcome": {"outcome": "selected", "optionId": "deny"}}),
         ]
+
+
+def test_native_grok_hook_has_fail_closed_contract(tmp_path):
+    import json
+
+    from crossby.hooks import HookDecision, emit_decision
+    from crossby.models.config import HookEntry
+    from crossby.sync.base import SyncData
+    from crossby.sync.hooks import GrokHooksWriter
+
+    hook = HookEntry(
+        event="pre_tool_use", tools=["Bash"], command="check-worktree", fail_closed=True
+    )
+    result = GrokHooksWriter().sync(SyncData(hooks=[hook]), tmp_path)
+    assert result.file_path == tmp_path / ".grok/hooks/crossby.json"
+    native = json.loads(result.file_path.read_text())
+    assert native["hooks"]["PreToolUse"] == [
+        {
+            "matcher": "Bash",
+            "hooks": [{"type": "command", "command": "check-worktree", "failClosed": True}],
+        }
+    ]
+    caps = GrokBuildAdapter("grok").capabilities()
+    denied = emit_decision(
+        HookDecision(action="deny", reason="outside worktree"), caps.hook_output_dialect
+    )
+    assert denied.exit_code == 2
