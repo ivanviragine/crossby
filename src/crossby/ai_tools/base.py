@@ -210,6 +210,9 @@ class AbstractAITool(ABC):
     # the unattended mode's own floor. ``None`` means the mode floor applies.
     HEADLESS_RESUME_VERIFIED_VERSION: ClassVar[str | None] = None
     HEADLESS_READ_ONLY_VERIFIED_VERSION: ClassVar[str | None] = None
+    # A session-only way to grant reads outside the working directory. Unlike
+    # supports_trusted_dirs, this applies only to unattended read-only sessions.
+    HEADLESS_READ_DIRS_VERIFIED_VERSION: ClassVar[str | None] = None
     # What the unattended read-only profile does to each channel, verified
     # live on the read-only floor: ``(state, native mechanism)``. A channel
     # missing here is reported as unknown. See headless_restrictions().
@@ -1030,7 +1033,12 @@ class AbstractAITool(ABC):
                 capability=capability,
             )
         trusted_dirs = tuple(path.resolve() for path in request.trusted_dirs)
-        if trusted_dirs and not caps.supports_trusted_dirs:
+        has_read_dir_grant = (
+            request.read_only
+            and request.interaction_mode is HeadlessInteractionMode.UNATTENDED
+            and self.HEADLESS_READ_DIRS_VERIFIED_VERSION is not None
+        )
+        if trusted_dirs and not (caps.supports_trusted_dirs or has_read_dir_grant):
             raise HeadlessUnsupportedError(
                 f"{caps.display_name} cannot preserve trusted_dirs for managed sessions.",
                 tool_id=self.TOOL_ID,
@@ -1229,6 +1237,18 @@ class AbstractAITool(ABC):
                 verified,
                 f"Read-only {name} sessions were verified on {verified}; the installed "
                 f"build is {detected.text}. Upgrade {name} to run it read-only.",
+            )
+        read_dirs_floor = self.HEADLESS_READ_DIRS_VERIFIED_VERSION
+        if (
+            request.trusted_dirs
+            and read_dirs_floor
+            and not _build_at_least(detected.text, read_dirs_floor)
+        ):
+            too_old(
+                "reading additional directories",
+                read_dirs_floor,
+                f"Read-only directory grants for {name} were verified on {read_dirs_floor}; "
+                f"the installed build is {detected.text}.",
             )
         layout = self.OWNED_WORKSPACE_LAYOUT
         if (

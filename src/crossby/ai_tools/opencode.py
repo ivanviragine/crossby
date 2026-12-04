@@ -113,10 +113,29 @@ def _read_only_config_content(adapter: AbstractAITool, request: HeadlessSessionR
                 capability=adapter.capabilities().headless,
             )
         config = parsed
+    read_only_agent = _READ_ONLY_AGENT_CONFIG
+    if request.trusted_dirs:
+        external_dirs = {"*": "deny"}
+        for directory in request.trusted_dirs:
+            if not directory.is_dir() or any(char in str(directory) for char in "*?"):
+                raise HeadlessRequestError(
+                    f"OpenCode requires existing, literal directories for read grants: {directory}",
+                    tool_id=adapter.TOOL_ID,
+                    capability=adapter.capabilities().headless,
+                )
+            external_dirs[str(directory)] = "allow"
+            external_dirs[str(directory / "*")] = "allow"
+        read_only_agent = {
+            **_READ_ONLY_AGENT_CONFIG,
+            "permission": {
+                **_READ_ONLY_AGENT_CONFIG["permission"],
+                "external_directory": external_dirs,
+            },
+        }
     agents = config.get("agent")
     config["agent"] = {
         **(agents if isinstance(agents, dict) else {}),
-        _READ_ONLY_AGENT: _READ_ONLY_AGENT_CONFIG,
+        _READ_ONLY_AGENT: read_only_agent,
     }
     return json.dumps(config, separators=(",", ":"))
 
@@ -140,6 +159,7 @@ class OpenCodeAdapter(AbstractAITool):
     # on 1.19.5, after the unattended floor (1.18.31).
     HEADLESS_RESUME_VERIFIED_VERSION: ClassVar[str | None] = "1.19.5"
     HEADLESS_READ_ONLY_VERIFIED_VERSION: ClassVar[str | None] = "1.19.5"
+    HEADLESS_READ_DIRS_VERIFIED_VERSION: ClassVar[str | None] = "1.19.6"
     # A persona folder's instructions and skills; verified live in a plain
     # folder (docs/unattended-headless-verification.md#persona-folders).
     OWNED_WORKSPACE_LAYOUT: ClassVar[OwnedWorkspaceLayout | None] = OwnedWorkspaceLayout(
