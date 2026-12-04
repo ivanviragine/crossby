@@ -71,9 +71,9 @@ A deny exits 2 on every tool-call dialect except Antigravity CLI's, so the block
 | --- | --- | --- |
 | Claude Code | `HOOK_SPECIFIC_OUTPUT` | `BLOCK_DECISION` |
 | Codex CLI | `HOOK_SPECIFIC_OUTPUT` | `BLOCK_DECISION` |
-| Legacy Cursor | `PERMISSION` | `FOLLOWUP_MESSAGE` |
+| Cursor | `PERMISSION` | `FOLLOWUP_MESSAGE` |
 | GitHub Copilot CLI | `PERMISSION_DECISION` | `BLOCK_DECISION` |
 | Antigravity CLI | `DECISION` | `CONTINUE_DECISION` |
 | any other tool, or `None` | `HOOK_SPECIFIC_OUTPUT` | `NONE` (a silent no-op) |
 
-A tool's Stop channel does not follow from its tool-call channel (Copilot reads a flat `permissionDecision` for a tool call but `{"decision": "block"}` for a stop), which is why there are two functions. These are the values each tool's adapter declares, and a test keeps the two in step.
+A tool's Stop channel does not follow from its tool-call channel (Copilot reads a flat `permissionDecision` for a tool call but `{"decision": "block"}` for a stop), which is why there are two functions. The Cursor row describes the legacy Cursor hook dialect.
