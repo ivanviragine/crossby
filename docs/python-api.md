@@ -4,11 +4,10 @@
 
 For the discussion APIs formerly exported by Crossby, use `comitia.api`. [Comitia](https://github.com/ivanviragine/comitia)
 
-Use `AIToolID.CURSOR` or `tool="cursor"` for Grok Build. Crossby selects the
-installed backend, and `tool_display_name(AIToolID.CURSOR)` returns its display
-name. Grok Build persona folders use `AGENTS.md` and `.grok/skills/`. The
-`route()` helper still describes the legacy Cursor gateway for this ID and
-does not resolve Grok Build's native model and provider settings.
+Use `AIToolID.GROK` or `tool="grok"` for Grok Build and `AIToolID.CURSOR`
+or `tool="cursor"` for legacy Cursor. Grok Build persona folders use
+`AGENTS.md` and `.grok/skills/`. `route()` checks known Grok Build endpoints
+and raises `RouteError` for custom endpoints it cannot identify.
 [Launch compatibility](launch.md#grok-build-and-legacy-cursor)
 
 ```python

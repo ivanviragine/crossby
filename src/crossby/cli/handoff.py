@@ -29,7 +29,7 @@ _MAX_INITIAL_MESSAGE_BYTES = 4 * 1024
 
 def handoff(
     from_tool: str | None = typer.Option(
-        None, "--from", help="Source tool. Use cursor for Grok Build or legacy Cursor."
+        None, "--from", help="Source tool (grok for Grok Build, cursor for legacy Cursor)."
     ),
     to_tool: str | None = typer.Option(
         None, "--to", help="Target tool to launch with the handoff as initial prompt."

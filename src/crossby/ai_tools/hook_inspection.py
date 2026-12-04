@@ -29,6 +29,7 @@ from crossby.models.ai import AIToolID
 # means every ``*.json`` file in it.
 _PROJECT_HOOK_FILES: dict[AIToolID, tuple[str, ...]] = {
     AIToolID.CURSOR: (".cursor/hooks.json",),
+    AIToolID.GROK: (".grok/hooks/", ".cursor/hooks.json", ".claude/settings.json"),
     AIToolID.COPILOT: (".github/hooks/",),
     AIToolID.ANTIGRAVITY_CLI: (".agents/hooks.json",),
 }
@@ -88,7 +89,10 @@ def _check(folder: Path, relative: str, found: list[str], unreadable: list[str])
     if not path.exists() and not path.is_symlink():
         return
     try:
-        if _has_entries(_read_json(path)):
+        document = _read_json(path)
+        if relative == ".claude/settings.json" and isinstance(document, dict):
+            document = document.get("hooks")
+        if _has_entries(document):
             found.append(relative)
     except (OSError, ValueError):
         unreadable.append(relative)

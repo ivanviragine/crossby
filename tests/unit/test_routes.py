@@ -1304,3 +1304,27 @@ def test_importing_it_does_not_load_any_service() -> None:
     loaded = done.stdout.split()
     assert "crossby.routes" in loaded
     assert [m for m in loaded if m.startswith(("crossby.services", "crossby.ai_tools"))] == []
+
+
+def test_grok_route_is_distinct_from_cursor(project: Path, home: Path) -> None:
+    assert route(AIToolID.GROK, "grok-4.7", project=project, env={}, home=home).companies == (
+        "xai",
+    )
+    assert route(AIToolID.GROK, "composer-2.5", project=project, env={}, home=home).family == "xai"
+    assert (
+        route(AIToolID.CURSOR, "composer-2.5", project=project, env={}, home=home).family
+        == "cursor"
+    )
+
+
+def test_grok_route_refuses_unknown_endpoint(project: Path, home: Path) -> None:
+    env = {"GROK_MODELS_BASE_URL": "https://gateway.example/v1"}
+    with pytest.raises(RouteError, match="GROK_MODELS_BASE_URL"):
+        route(AIToolID.GROK, "grok-4.7", project=project, env=env, home=home)
+    grok_home = home / ".grok"
+    grok_home.mkdir()
+    (grok_home / "config.toml").write_text(
+        '[model."grok-4.7"]\nbase_url = "https://gateway.example/v1"\n', encoding="utf-8"
+    )
+    with pytest.raises(RouteError, match=r"config\.toml"):
+        route(AIToolID.GROK, "grok-4.7", project=project, env={}, home=home)

@@ -58,8 +58,8 @@ class TestUserPromptSubmitHookSupport:
 
 
 class TestSandboxAndFailOpen:
-    def test_sandbox_toggle_is_codex_and_cursor_only(self) -> None:
-        supported = {AIToolID.CODEX, AIToolID.CURSOR}
+    def test_sandbox_toggle_is_codex_cursor_and_grok_only(self) -> None:
+        supported = {AIToolID.CODEX, AIToolID.CURSOR, AIToolID.GROK}
         for tool in AbstractAITool.available_tools():
             assert _caps(tool).supports_sandbox_toggle is (tool in supported)
 

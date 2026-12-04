@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 def launch(
     path: Path = typer.Argument(Path("."), help="Working directory or profile name."),
     tool: str | None = typer.Option(
-        None, "--tool", "-t", help="AI tool to use. Use cursor for Grok Build or legacy Cursor."
+        None, "--tool", "-t", help="AI tool to use (grok for Grok Build, cursor for legacy Cursor)."
     ),
     model: str | None = typer.Option(None, "--model", "-m", help="Model to use."),
     effort: str | None = typer.Option(None, "--effort", "-e", help="Effort level."),

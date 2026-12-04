@@ -329,12 +329,14 @@ class CursorAdapter(AbstractAITool):
 
     TOOL_ID: ClassVar[AIToolID] = AIToolID.CURSOR
 
+    def __init__(self, binary: str = "agent") -> None:
+        self.binary = binary
+
     @classmethod
     def _create(cls) -> CursorAdapter:
-        from crossby.ai_tools.grok_build import GrokBuildAdapter, grok_build_binary
+        from crossby.ai_tools.cursor_family import find_binary
 
-        binary = grok_build_binary()
-        return GrokBuildAdapter(binary) if binary is not None else cls()
+        return cls(find_binary(cls.TOOL_ID) or "")
 
     # A persona folder's instructions and skills; verified live in a plain
     # folder (docs/unattended-headless-verification.md#persona-folders).
@@ -374,15 +376,11 @@ class CursorAdapter(AbstractAITool):
 
     def capabilities(self) -> AIToolCapabilities:
         return AIToolCapabilities(
-            tool_id=AIToolID.CURSOR,
+            tool_id=self.TOOL_ID,
             display_name="Cursor",
-            binary="agent",
+            binary=self.binary,
             tool_type=AIToolType.TERMINAL,
-            # `agent update` — updates Cursor Agent to the latest version. The
-            # `agent` and `cursor-agent` binaries are the same tool; `agent`
-            # matches the launch/probe binary, so the update tuple reuses it
-            # rather than the `cursor-agent` alias.
-            update_command=("agent", "update"),
+            update_command=(self.binary, "update") if self.binary else None,
             supports_model_flag=True,
             headless_flag="--print",
             supports_headless=True,
@@ -659,7 +657,7 @@ class CursorAdapter(AbstractAITool):
         return self._headless_command(request)
 
     def _acp_command(self, sandbox: bool) -> list[str]:
-        return ["agent", "--sandbox", "enabled" if sandbox else "disabled", "acp"]
+        return [self.binary, "--sandbox", "enabled" if sandbox else "disabled", "acp"]
 
     def _acp_message_id(self, update: dict[str, Any]) -> str | None:
         value = update.get("messageId")
@@ -1294,7 +1292,7 @@ class CursorAdapter(AbstractAITool):
 
         capability = self.capabilities().plan_mode
         assert request.model is not None and request.effort is not None
-        command = ["agent", "--sandbox", "enabled" if request.sandbox else "disabled"]
+        command = [self.binary, "--sandbox", "enabled" if request.sandbox else "disabled"]
         effective_model = request.model
         model_base = _cursor_model_base(effective_model)
         thinking_value = "true" if "-thinking" in effective_model.split("[", 1)[0] else "false"

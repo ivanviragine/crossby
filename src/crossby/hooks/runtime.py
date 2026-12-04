@@ -417,6 +417,7 @@ _OUTPUT_DIALECTS: dict[AIToolID, HookOutputDialect] = {
     AIToolID.CLAUDE: HookOutputDialect.HOOK_SPECIFIC_OUTPUT,
     AIToolID.CODEX: HookOutputDialect.HOOK_SPECIFIC_OUTPUT,
     AIToolID.CURSOR: HookOutputDialect.PERMISSION,
+    AIToolID.GROK: HookOutputDialect.EXIT_CODE,
     AIToolID.COPILOT: HookOutputDialect.PERMISSION_DECISION,
     AIToolID.ANTIGRAVITY_CLI: HookOutputDialect.DECISION,
 }
@@ -425,6 +426,7 @@ _STOP_DIALECTS: dict[AIToolID, HookStopDialect] = {
     AIToolID.CODEX: HookStopDialect.BLOCK_DECISION,
     AIToolID.COPILOT: HookStopDialect.BLOCK_DECISION,
     AIToolID.CURSOR: HookStopDialect.FOLLOWUP_MESSAGE,
+    AIToolID.GROK: HookStopDialect.FOLLOWUP_MESSAGE,
     AIToolID.ANTIGRAVITY_CLI: HookStopDialect.CONTINUE_DECISION,
 }
 

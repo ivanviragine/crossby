@@ -37,7 +37,7 @@ requests. A match never grants file, network, MCP, or extra filesystem targets.
 Explicit conflicts fail instead of selecting a broader mode. `tool-managed` in
 the matrix describes native harness behavior, not guaranteed confinement.
 
-Grok Build uses `cursor` as its Crossby tool ID. Its ACP collector accepts an
+Grok Build uses `grok` as its Crossby tool ID. Its ACP collector accepts an
 optional plain model ID and uses the model's default reasoning effort. It
 collects the native plan at the review gate and cancels the turn before
 implementation starts.
@@ -70,7 +70,7 @@ Support matrix (contracts verified against the listed builds):
 | Codex CLI | `collaborationMode.mode = "plan"` | Headerless app-server JSONL; exact thread + turn + completed plan-item IDs, successful turn completion, and zero process exit | Callback | Preserved / preserved (`on-request`, `never`) | Callback matching of authoritative simple commands; approve once only | 0.153.4 | Collection returns only after the bound turn completes successfully, its background terminals are cleaned, and app-server exits cleanly; interactive launch uses the separate terminal startup adapter described below |
 | Legacy Cursor CLI | ACP `session/set_mode` → `plan` | ACP; configured model + thought level + thinking/fast state, exact session + blocking `cursor/create_plan` request ID + successful `end_turn` + zero process exit | Callback, including separate final plan outcome | Preserved / preserved (`on-request`, `never`) | Unsupported; verified permission requests omit authoritative command input | 2026.09.02-c22c1a3 | Supply an ACP-advertised model and effort plus a handler for questions and the non-executing final outcome; remove explicit command policy or choose another collector |
 | Legacy Cursor CLI (headless opt-in) | `--mode plan --print --output-format stream-json` with a closed `--allowed-tools` set | Fresh session initialization and cwd + successful completed `createPlanToolCall` + final success + zero exit | Unattended; questions fail collection, callback handlers are rejected | Explicit sandbox; read/planning tools only, no implementation approval | Unsupported; shell tools are excluded | 2026.11.22-e9042b2 | Set `transport="headless_cli"` and an explicit model; omit effort for fixed-setting models, or supply an exactly supported tier; use ACP for callbacks |
-| Grok Build (`cursor`) | ACP `session/set_mode` → `plan` | Exact session and plan tool call from `_x.ai/exit_plan_mode`, then a confirmed cancellation | Permission callbacks | Preserved / preserved (`on-request`, `never`) | Unsupported | 2.0.9 | Use the default ACP transport and the model's default effort |
+| Grok Build (`grok`) | ACP `session/set_mode` → `plan` | Exact session and plan tool call from `_x.ai/exit_plan_mode`, then a confirmed cancellation | Permission callbacks | Preserved / preserved (`on-request`, `never`) | Unsupported | 2.0.9 | Use the default ACP transport and the model's default effort |
 | GitHub Copilot CLI | Interactive `--plan` | Collected sessions unsupported | Native terminal for interactive launch only | No collected-session policy | Unsupported | 1.0.83 (interactive activation) | Use interactive `launch(..., plan_mode=True)` or another collector; the verified headless transport omits `ask_user`, so native question callbacks and continuation are unavailable |
 | OpenCode | Native session API `agent="plan"` | Authenticated loopback server; fresh session ID + completed plan-message ID + `export <exact-id>` | Live question/permission callbacks, including multi-select and separate plan approval | Tool-managed / tool-managed | Native session rules: catch-all ask, then scoped shell allows | 1.18.29 | Exported directories and terminal message must match the launched session; collection uses the native server because `run --format json` disables questions |
 | Antigravity CLI | `--mode plan` | Headless JSON; case-insensitive terminal status + exact conversation ID + requested schema echo + `structured_output.plan` | Resumable callback | Tool-managed / tool-managed | Unsupported; no authoritative permission channel | 1.2.0 | Free text and private brain storage are not artifact fallbacks; remove explicit command policy or choose another collector |
@@ -323,7 +323,7 @@ with Plan mode.
 | --- | --- | --- | --- |
 | Claude Code | `--permission-mode plan` | `--allow-dangerously-skip-permissions` | `--settings '{"useAutoModeDuringPlan":true}'` |
 | Legacy Cursor | `--mode plan` | `--force` | `--auto-review` |
-| Grok Build (`cursor`) | `--permission-mode plan` | Unsupported | Unsupported |
+| Grok Build (`grok`) | `--permission-mode plan` | Unsupported | Unsupported |
 | GitHub Copilot | `--plan` | `--yolo` | Unsupported |
 | OpenCode | `--agent plan` | `--auto` | Unsupported |
 | Antigravity CLI | `--mode plan` | `--dangerously-skip-permissions` | Unsupported |

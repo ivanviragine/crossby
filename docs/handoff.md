@@ -10,7 +10,7 @@ crossby handoff --from claude --to codex --session-id 019cb497-ec14-7453-9224
 # Hand off an Antigravity CLI conversation with no recorded workspace
 crossby handoff --from antigravity-cli --to codex --session-id "$conversation_id" --no-launch
 
-# Review a Grok Build or legacy Cursor handoff before switching tools
+# Review a legacy Cursor handoff before switching tools
 crossby handoff --from cursor --to copilot --no-launch
 
 # Use the bundled Claude Code "compact" prompt instead of the default summary
@@ -24,7 +24,7 @@ Handoffs include user messages and visible assistant responses, including progre
 
 Antigravity CLI logs live under `~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/`. Crossby prefers `transcript_full.jsonl` and uses `transcript.jsonl` when the full log is unavailable. Automatic session selection requires a workspace match in Antigravity CLI's local history. Pass `--session-id` when the history has no verified workspace for that conversation.
 
-For Grok Build, use `--from cursor` or `--to cursor`. Crossby matches the workspace
+For Grok Build, use `--from grok` or `--to grok`. Crossby matches the workspace
 against Grok Build's local session metadata under `$GROK_HOME/agent-host/sessions/`
 (`~/.grok/agent-host/sessions/` by default) and reads user and visible assistant
 messages through ACP session replay. Legacy Cursor transcripts in

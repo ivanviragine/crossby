@@ -57,7 +57,7 @@ adapter's remediation rather than running with a guessed contract.
 | Claude Code | 2.1.263 | `claude --print` | stdin | text (from the json result), json, stream-json | `--json-schema` | `--permission-prompts none` denies anything that would prompt; `permission_denials` are reported |
 | Codex CLI | 0.154.0 | `codex exec --json` | stdin (`-`) | text, jsonl | `--output-schema` | no approval channel exists in `exec`; the requested `--sandbox` and pinned `network_access` are the whole policy |
 | Legacy Cursor | 2026.11.05-86047df | `agent --print` | stdin | text (from the stream-json result), json, stream-json | not supported | `--trust` clears the workspace-trust gate; `--force`/`--yolo` is never granted, so shell commands are refused, but print mode still applies file edits (use `read_only`) |
-| Grok Build (`cursor`) | 2.0.9 | `agent --single -` | stdin | text (from the stream-json result), json, stream-json | not supported | `--permission-mode dontAsk` declines interactive approvals. `read_only` narrows the tools to read and search and blocks web search, subagents, and MCP calls. |
+| Grok Build (`grok`) | 2.0.9 | `agent --single -` | stdin | text (from the stream-json result), json, stream-json | not supported | `--permission-mode dontAsk` declines interactive approvals. `read_only` narrows the tools to read and search and blocks web search, subagents, and MCP calls. |
 | GitHub Copilot CLI | 1.0.105 | `copilot -s --output-format json` (prompt mode) | stdin | text (from the JSONL final answer) | not supported | `--no-ask-user` removes `ask_user`; `--allow-all-tools` is never emitted, so tools outside the session command policy are denied and counted as denials |
 | OpenCode | 1.18.31 | `opencode run --format json` | stdin | text, jsonl | not supported | `--auto` is never emitted, so OpenCode's own noninteractive permission behavior stands |
 | Antigravity CLI | 1.5.4 | `agy --print= --input-format stream-json` | stdin (one stream-json message) | text, json and stream-json, all from the stream-json result | `--json-schema` | `--print-timeout` carries the session's overall Crossby deadline (it bounds the whole run, not one idle stretch); a native waiting state fails the session instead of stalling |
@@ -120,7 +120,7 @@ the brokered transport.
 | GitHub Copilot | optional Python SDK | runtime 1.0.97; SDK 1.0.21 | text | legacy questions, permissions and supported SDK UI forms | exact session | SDK `abort()` |
 | Codex CLI | app-server | 0.162.1 | text | questions, command/file and built-in permissions, MCP form/URL elicitation | exact thread | exact `turn/interrupt` |
 | Legacy Cursor | ACP | 2026.09.10-fd3934a | text | questions and permissions | exact session via `session/load` | exact `session/cancel` |
-| Grok Build (`cursor`) | ACP | 2.0.9 | text | permission requests | exact session via `session/load` | exact `session/cancel` |
+| Grok Build (`grok`) | ACP | 2.0.9 | text | permission requests | exact session via `session/load` | exact `session/cancel` |
 | OpenCode | authenticated loopback server | 1.19.0 | text | session questions and permissions | exact session | session abort for newly created sessions |
 | Antigravity CLI | JSON/stream-JSON continuation | 1.2.6 | JSON, JSONL | questions only | exact conversation ID | no native abort |
 
