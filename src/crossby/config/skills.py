@@ -11,6 +11,7 @@ from crossby.models.ai import AIToolID
 SKILLS_DIR: dict[AIToolID, str] = {
     AIToolID.CLAUDE: ".claude/skills",
     AIToolID.CURSOR: ".cursor/skills",
+    AIToolID.GROK: ".grok/skills",
     AIToolID.CODEX: ".agents/skills",
     AIToolID.ANTIGRAVITY_CLI: ".agents/skills",
     AIToolID.COPILOT: ".github/skills",
@@ -27,6 +28,7 @@ _SCAN_ORDER = [
     AIToolID.ANTIGRAVITY_CLI,
     AIToolID.CURSOR,
     AIToolID.COPILOT,
+    AIToolID.GROK,
 ]
 
 
@@ -34,9 +36,8 @@ def detect_skills_source(root: Path) -> Path | None:
     """Find the first real (non-symlinked) skills directory.
 
     Scans all tool locations in order: ``.claude/skills/``,
-    ``.agents/skills/``, ``.cursor/skills/``, ``.github/skills/``.  The
-    first two are checked first (highest priority); CURSOR and COPILOT are
-    checked last.  Returns None if no real skills directory exists.
+    ``.agents/skills/``, ``.cursor/skills/``, ``.github/skills/``, and
+    ``.grok/skills/``. Returns None if no real skills directory exists.
     """
     for tool_id in _SCAN_ORDER:
         rel = SKILLS_DIR[tool_id]

@@ -154,7 +154,8 @@ Launching and handoff reach a wider set of tools than sync:
 | Tool | Direct sync | Launch | Handoff source | Handoff target |
 | --- | :---: | :---: | :---: | :---: |
 | Claude | ✓ | ✓ | ✓ | ✓ auto |
-| Grok Build / legacy Cursor (`cursor`) | Cursor-format sync | ✓ | ✓ | ✓ auto |
+| Grok Build (`grok`) | Skills and pre-tool hooks | ✓ | ✓ | ✓ auto |
+| Legacy Cursor (`cursor`) | ✓ | ✓ | ✓ | ✓ auto |
 | Copilot | ✓ | ✓ | ✓ | ✓ auto |
 | Codex | ✓ | ✓ | ✓ | ✓ auto |
 | Antigravity CLI | ✓ | ✓ | ✓ | ✓ auto |
@@ -162,9 +163,10 @@ Launching and handoff reach a wider set of tools than sync:
 | Antigravity IDE | via Antigravity CLI | ✓ (GUI) | — | manual |
 | VS Code | — | ✓ (GUI) | — | manual |
 
-Use `--tool cursor` with Grok Build and keep your existing `cursor` configuration
-keys. Crossby detects the installed backend. For workspace trust, launch flags,
-and links to the session and sync guides, see [Launching Grok Build](https://github.com/ivanviragine/crossby/blob/main/docs/launch.md#grok-build-and-legacy-cursor).
+Use `--tool grok` for Grok Build and `--tool cursor` for legacy Cursor.
+If you configured the unified Grok Build CLI as `cursor` in Crossby 0.79.0,
+switch that setting to `grok`. For workspace trust, launch flags, and session
+handling, see [Launching Grok Build](https://github.com/ivanviragine/crossby/blob/main/docs/launch.md#grok-build-and-legacy-cursor).
 
 - **OpenCode and VS Code are launch adapters, not sync targets.** crossby can launch them (and hand off *to* them), but neither has its own sync writer, so a sync never targets them directly. (One shared-file caveat: Copilot's MCP config lives at `.vscode/mcp.json`, so a sync *to Copilot* does write into that workspace file — as the Copilot target, not a VS Code one.)
 - **The Antigravity IDE consumes the CLI's configuration transitively.** It reads the same project-level `.agents/` layout as **Antigravity CLI** (`AGENTS.md`, `.agents/skills`, `.agents/agents`, `.agents/mcp_config.json`), so syncing to `antigravity-cli` provisions the IDE too. There is no separate IDE sync target.

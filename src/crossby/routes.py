@@ -156,6 +156,8 @@ def route(
         return _claude(model, project, environment, home)
     if tool is AIToolID.CODEX:
         return _codex(model, environment, home)
+    if tool is AIToolID.GROK:
+        return _grok(model, project, environment, home)
     if tool in (AIToolID.ANTIGRAVITY_CLI, AIToolID.ANTIGRAVITY):
         return _antigravity(model)
     if tool in _GATEWAYS:
@@ -289,6 +291,51 @@ def _antigravity(model: str | None) -> Route:
     if family is None:
         raise RouteError(f"cannot tell which company's model {model!r} is")
     return Route(family, _unique("google", family), "the model name")
+
+
+def _grok(
+    model: str | None, project: Path, environment: Mapping[str, str], home: Path | None
+) -> Route:
+    if not model:
+        raise RouteError("Grok Build can select a model on its own; set an explicit model")
+    model_id = model.partition("[")[0]
+    family = family_of(model_id)
+    if re.fullmatch(r"composer-2\.5(?:-fast)?", model_id):
+        family = "xai"
+    if family is None:
+        raise RouteError(f"cannot tell which company's model {model_id!r} is")
+
+    for key in ("GROK_MODELS_BASE_URL", "GROK_MODELS_LIST_URL", "GROK_XAI_API_BASE_URL"):
+        url = environment.get(key, "").strip()
+        if url and not _host_in(url, "x.ai"):
+            raise RouteError(f"{key} sets a Grok Build endpoint outside x.ai")
+
+    root = Path(environment.get("GROK_HOME") or (home or Path.home()) / ".grok").expanduser()
+    paths = (
+        root / "config.toml",
+        project / ".grok" / "config.toml",
+        root / "managed_config.toml",
+        root / "requirements.toml",
+        Path("/etc/grok/managed_config.toml"),
+    )
+    for path in paths:
+        if not path.is_file():
+            continue
+        try:
+            config = tomllib.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+            raise RouteError(f"cannot read {path} to verify Grok Build's route") from error
+        profiles = config.get("model", {})
+        profile = profiles.get(model_id, {}) if isinstance(profiles, dict) else {}
+        if not isinstance(profile, dict):
+            raise RouteError(f"{path} has an invalid Grok Build profile for {model_id!r}")
+        if profile and (
+            profile.get("model", model_id) != model_id
+            or not _host_in(str(profile.get("base_url") or ""), "x.ai")
+        ):
+            raise RouteError(f"{path} overrides the model or endpoint for {model_id!r}")
+
+    return Route(family, _unique("xai", family), "Grok Build settings and model name")
 
 
 def _gateway(

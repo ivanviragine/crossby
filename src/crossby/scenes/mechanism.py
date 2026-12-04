@@ -55,6 +55,7 @@ _BASE_MATRIX: dict[tuple[AIToolID, str], SceneMechanism] = {
     # No per-skill lever — re-point the whole skills directory.
     (AIToolID.ANTIGRAVITY_CLI, "skills"): SceneMechanism.PROJECT,
     (AIToolID.CURSOR, "skills"): SceneMechanism.PROJECT,
+    (AIToolID.GROK, "skills"): SceneMechanism.PROJECT,
     (AIToolID.COPILOT, "skills"): SceneMechanism.PROJECT,
     # -- agents ------------------------------------------------------------
     # Claude blocks a named subagent with `permissions.deny: ["Agent(<name>)"]`

@@ -49,7 +49,7 @@ def locate_sessions(project_path: Path) -> list[SessionRef]:
             continue
         refs.append(
             SessionRef(
-                tool_id=AIToolID.CURSOR,
+                tool_id=AIToolID.GROK,
                 session_id=session_id,
                 path=database,
                 started_at=started,

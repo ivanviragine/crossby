@@ -1,8 +1,7 @@
-"""Unified Grok Build backend for the existing Cursor tool ID."""
+"""Adapter for the unified Grok Build CLI."""
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import time
@@ -39,10 +38,12 @@ from crossby.handoff.readers import grok_build as grok_reader
 from crossby.models.ai import (
     AIModel,
     AIToolCapabilities,
+    AIToolID,
     EffortLevel,
     HeadlessInteractionMode,
     HeadlessNativeOutput,
     HeadlessSessionRequest,
+    HookOutputDialect,
     OwnedWorkspaceLayout,
     PlanApprovalPolicy,
     PlanInteractionKind,
@@ -51,51 +52,11 @@ from crossby.models.ai import (
     RestrictionChannel,
     RestrictionState,
 )
-from crossby.utils.versioning import BinaryVersion, detect_binary_version_info
 
 _VERIFIED_VERSION = "2.0.9"
 _PLAN_REVIEW = "_x.ai/exit_plan_mode"
 _MODEL_CACHE_SECONDS = 30
 _ACP_CLOSE_TIMEOUT_SECONDS = 5
-
-
-@lru_cache(maxsize=8)
-def _installed_version(path: str, mtime_ns: int, inode: int) -> BinaryVersion | None:
-    # The stat fields invalidate the probe when the installer swaps the binary.
-    return detect_binary_version_info(path)
-
-
-def grok_build_binary() -> str | None:
-    """Find the unified CLI without mistaking the older Cursor or Grok CLI for it."""
-    aliases = ("cursor-agent", "grok")
-    paths = {binary: shutil.which(binary) for binary in ("agent", *aliases)}
-    for binary, path in paths.items():
-        if path is None:
-            continue
-        try:
-            executable = Path(path).resolve()
-            if binary == "agent":
-                # An unrelated generic agent executable is not a version probe target.
-                grok_home = Path(os.environ.get("GROK_HOME") or Path.home() / ".grok")
-                known_targets = {grok_home.expanduser().resolve() / "bin" / "agent-host"}
-                for alias in aliases:
-                    alias_path = paths[alias]
-                    if alias_path is not None:
-                        known_targets.add(Path(alias_path).resolve())
-                if executable not in known_targets:
-                    continue
-            stat = executable.stat()
-        except (OSError, RuntimeError):
-            continue
-        version = _installed_version(path, stat.st_mtime_ns, stat.st_ino)
-        if version is None:
-            continue
-        if version.text.casefold().startswith("grok ") and version.normalized[0] >= 2:
-            return binary
-        if binary == "agent" and version.normalized[0] >= 2020:
-            # Prefer legacy Cursor when it owns the primary agent command.
-            break
-    return None
 
 
 @lru_cache(maxsize=8)
@@ -113,8 +74,10 @@ def _model_ids(binary: str, refresh_window: int) -> tuple[str, ...]:
     return tuple(models)
 
 
-class GrokBuildAdapter(CursorAdapter, register=False):
+class GrokBuildAdapter(CursorAdapter):
     """Reuse Cursor's compatible result envelopes with Grok Build's own CLI contract."""
+
+    TOOL_ID: ClassVar[AIToolID] = AIToolID.GROK
 
     OWNED_WORKSPACE_LAYOUT: ClassVar[OwnedWorkspaceLayout | None] = OwnedWorkspaceLayout(
         instructions="AGENTS.md", skills=".grok/skills", verified_version=_VERIFIED_VERSION
@@ -130,20 +93,16 @@ class GrokBuildAdapter(CursorAdapter, register=False):
         RestrictionChannel.MCP_TOOLS: (RestrictionState.ENFORCED, "--deny mcp__*"),
     }
 
-    def __init__(self, binary: str) -> None:
-        self.binary = binary
-
     def capabilities(self) -> AIToolCapabilities:
         original = super().capabilities()
         brokered = original.headless.brokered
         assert brokered is not None
         return original.model_copy(
             update={
-                "binary": self.binary,
                 "display_name": "Grok Build",
-                "update_command": (self.binary, "update"),
                 "headless_flag": "--single",
                 "supports_resume": True,
+                "hook_output_dialect": HookOutputDialect.EXIT_CODE,
                 # Cursor hook entries for these events are not supported by the unified CLI.
                 "supports_stop_hook": False,
                 "supports_user_prompt_submit_hook": False,
@@ -185,6 +144,8 @@ class GrokBuildAdapter(CursorAdapter, register=False):
         )
 
     def get_models(self) -> list[AIModel]:
+        if not self.binary:
+            return []
         try:
             binary = shutil.which(self.binary) or self.binary
             model_ids = _model_ids(binary, int(time.monotonic() // _MODEL_CACHE_SECONDS))
@@ -574,20 +535,9 @@ class GrokBuildAdapter(CursorAdapter, register=False):
         )
 
     def locate_sessions(self, project_path: Path) -> list[SessionRef]:
-        native = grok_reader.locate_sessions(project_path)
-        native_ids = {ref.session_id for ref in native}
-        return [
-            *native,
-            *(
-                ref
-                for ref in super().locate_sessions(project_path)
-                if ref.session_id not in native_ids
-            ),
-        ]
+        return grok_reader.locate_sessions(project_path)
 
     def read_session(self, ref: SessionRef) -> ConversationTranscript:
-        if ref.path.name == "session.sqlite":
-            return grok_reader.read_session(
-                ref, self._acp_command(sandbox=True), self._acp_authentication_params
-            )
-        return super().read_session(ref)
+        return grok_reader.read_session(
+            ref, self._acp_command(sandbox=True), self._acp_authentication_params
+        )

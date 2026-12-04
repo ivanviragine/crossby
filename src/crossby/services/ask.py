@@ -723,7 +723,8 @@ FAILURE_PHRASES: dict[HeadlessFailureReason, str] = {
 _SIGN_IN: dict[AIToolID, str] = {
     AIToolID.CLAUDE: "Sign in with `claude` and /login, or set a valid ANTHROPIC_API_KEY.",
     AIToolID.CODEX: "Sign in with `codex login`.",
-    AIToolID.CURSOR: "Sign in with `agent login`, or set a valid CURSOR_API_KEY.",
+    AIToolID.CURSOR: "Sign in with `cursor-agent login`, or set a valid CURSOR_API_KEY.",
+    AIToolID.GROK: "Sign in with `grok login`, or configure a valid XAI_API_KEY.",
     AIToolID.COPILOT: "Sign in with `copilot` and /login, or set a valid COPILOT_GITHUB_TOKEN.",
     AIToolID.OPENCODE: "Sign in with `opencode auth login`.",
     AIToolID.ANTIGRAVITY_CLI: "Sign in by running `agy` once.",
