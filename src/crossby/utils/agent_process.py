@@ -45,13 +45,14 @@ _TOOLS: Mapping[str, AIToolID] = {
     "claude": AIToolID.CLAUDE,
     "codex": AIToolID.CODEX,
     "cursor-agent": AIToolID.CURSOR,
+    "grok": AIToolID.CURSOR,
     "opencode": AIToolID.OPENCODE,
     "agy": AIToolID.ANTIGRAVITY_CLI,
     "copilot": AIToolID.COPILOT,
 }
 # Cursor's agent runs as ``agent`` or through a JavaScript runtime, with its own folder among
 # the first arguments (``node /x/cursor-agent/index.js``).
-_CURSOR_LAUNCHERS = frozenset({"agent", "node", "bun"})
+_CURSOR_LAUNCHERS = frozenset({"agent", "agent-host", "node", "bun"})
 _CURSOR_MARKER = "/cursor-agent/"
 # A name that says nothing about the program: the real one is in argv[0].
 _RUNTIMES = frozenset({"node", "bun"})
@@ -151,6 +152,8 @@ def _program_name(pid: int, comm: str, short_name: bool) -> str:
     (``short_name``, from ``libproc``, which can hold a version string), a JavaScript runtime,
     or one that macOS cut off at 15 characters, is replaced by the base name of ``argv[0]``.
     """
+    if comm.endswith("/.grok/bin/agent-host"):
+        return "grok"
     base = os.path.basename(comm).lower()
     unhelpful = short_name or (
         base not in _TOOLS and (base in _RUNTIMES or len(base) >= _TRUNCATED_NAME_LENGTH)
@@ -165,6 +168,8 @@ def _program_name(pid: int, comm: str, short_name: bool) -> str:
 def _tool_for(name: str, argv: tuple[str, ...] | None) -> AIToolID | None:
     if name in _TOOLS:
         return _TOOLS[name]
+    if name in _CURSOR_LAUNCHERS and argv and argv[0].endswith("/.grok/bin/agent-host"):
+        return AIToolID.CURSOR
     if name in _CURSOR_LAUNCHERS and argv and any(_CURSOR_MARKER in word for word in argv[1:4]):
         return AIToolID.CURSOR
     return None

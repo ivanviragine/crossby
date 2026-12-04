@@ -1190,6 +1190,15 @@ Crossby translates its unified CLI flags into each tool's native syntax. A dash 
 
 ### Launch Flags
 
+The Cursor column covers the legacy CLI. `AbstractAITool.get("cursor")` selects
+`GrokBuildAdapter` for the unified Grok Build binary. Grok Build uses
+`--permission-mode plan`, `--permission-mode acceptEdits`, `--permission-mode auto`,
+`--always-approve`, and `--resume=<id>` for the corresponding launch requests.
+Its unattended and interactive selectors encode explicit effort as
+`[reasoning_effort=…]`. The Grok Build ACP collector uses the model's default
+effort. [Launch guide](docs/launch.md#grok-build-and-legacy-cursor) ·
+[Plan transport details](docs/plan-mode.md)
+
 | Crossby Flag  | Claude                             | Copilot           | Antigravity CLI                  | Codex                                      | OpenCode          | Cursor                     | VS Code | Antigravity IDE |
 | ------------- | ---------------------------------- | ----------------- | --------------------------------- | ------------------------------------------ | ----------------- | -------------------------- | ------- | --------------- |
 | Binary        | `claude`                           | `copilot`         | `agy`                             | `codex`                                    | `opencode`        | `agent`                    | `code`  | `antigravity`   |
@@ -1223,7 +1232,7 @@ compatibility. Complete collection accepts only `low`, `medium`, and `high`,
 because `run_plan_session()` rejects a requested effort tier that OpenCode's
 native `variant` value cannot preserve exactly.
 
-Cursor has no effort flag; its catalog encodes effort in the model ID
+Legacy Cursor's catalog encodes effort in the model ID
 (`claude-opus-5-5-high-fast`, `claude-opus-5-thinking-xhigh`,
 `claude-4.6-sonnet-medium-thinking`). At launch, `CursorAdapter.resolve_effort_model`
 swaps the given model for the registered sibling carrying the requested effort,
@@ -1312,7 +1321,8 @@ selection. Conversations without a verified workspace require `--session-id`.
 | Tool                                  | Source (read)                                        | Target (launch) |
 | ------------------------------------- | ---------------------------------------------------- | --------------- |
 | Claude                                | ✓ (`~/.claude/projects/<encoded>/<id>.jsonl`)        | ✓               |
-| Cursor                                | ✓ (`~/.cursor/projects/<encoded>/**/*.json`, chat-shaped) | ✓        |
+| Legacy Cursor                         | ✓ (`~/.cursor/projects/<encoded>/**/*.json`, chat-shaped) | ✓        |
+| Grok Build (`cursor`)                 | ✓ (native `export` for workspace-matched Grok sessions and the legacy reader for Cursor sessions) | ✓ |
 | Codex                                 | ✓ (`~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`)   | ✓               |
 | Copilot                               | ✓ (`~/.copilot/session-state/<id>/events.jsonl`)     | ✓               |
 | Antigravity CLI                       | ✓ (`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript{_full,}.jsonl`) | ✓ |

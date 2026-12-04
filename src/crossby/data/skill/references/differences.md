@@ -15,6 +15,10 @@ are flagged.
 Docs last checked: 2026-08-17. If today's date is later, re-open each
 tool's docs and confirm the schemas before trusting these rows.
 
+The Cursor entries describe the sync file formats. Grok Build uses the
+`cursor` tool ID and applies its own compatibility settings when loading
+those files. [Sync guide](https://github.com/ivanviragine/crossby/blob/main/docs/sync.md#cursor-format-and-grok-build)
+
 ## Rules / instructions
 
 | Source | Target | Strategy | Caveat |

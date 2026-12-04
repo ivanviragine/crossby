@@ -7,7 +7,8 @@ description: Carry the context of an existing coding-agent session into another 
 
 1. Identify the source tool, project, session, and destination tool. Use
    `crossby handoff --help` for available tools and flags. Use the session ID if
-   the latest session in the project is ambiguous.
+   the latest session in the project is ambiguous. Use `cursor` as the source or
+   target ID for Grok Build.
 2. Explain that Crossby reads the chosen transcript and sends its retained
    context to a summarizing model. If the transcript includes material the user
    has not authorized sharing, ask what may be included before running.

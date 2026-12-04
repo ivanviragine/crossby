@@ -10,7 +10,7 @@ crossby handoff --from claude --to codex --session-id 019cb497-ec14-7453-9224
 # Hand off an Antigravity CLI conversation with no recorded workspace
 crossby handoff --from antigravity-cli --to codex --session-id "$conversation_id" --no-launch
 
-# Write the handoff file but don't launch — review before switching tools
+# Review a Grok Build or legacy Cursor handoff before switching tools
 crossby handoff --from cursor --to copilot --no-launch
 
 # Use the bundled Claude Code "compact" prompt instead of the default summary
@@ -24,13 +24,19 @@ Handoffs include user messages and visible assistant responses, including progre
 
 Antigravity CLI logs live under `~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/`. Crossby prefers `transcript_full.jsonl` and uses `transcript.jsonl` when the full log is unavailable. Automatic session selection requires a workspace match in Antigravity CLI's local history. Pass `--session-id` when the history has no verified workspace for that conversation.
 
+For Grok Build, use `--from cursor` or `--to cursor`. Crossby matches the workspace
+against Grok Build's local session metadata under `$GROK_HOME/agent-host/sessions/`
+(`~/.grok/agent-host/sessions/` by default) and reads user and visible assistant
+messages through the native `export` command. Legacy Cursor transcripts in
+`~/.cursor/projects/` are also eligible.
+
 crossby reads the chosen session from the source tool, asks an LLM to summarize it into a structured handoff document, writes it to `.crossby/handoffs/HANDOFF-<timestamp>.md`, and — for a CLI target — launches the tool with the file **path** (not its contents) as the initial prompt, so it fits under OS argv limits regardless of transcript size.
 
 Use `--output <path>` to choose the destination. Relative output paths are resolved from your current directory, even when `--path` selects a different project; the target receives the absolute path to the written file.
 
 The default preset produces a structured six-section handoff (current task, key decisions, modified files, blockers, next steps, critical context). Pass `--prompt-preset cc-compact` to use Claude Code's partial-compaction prompt, or `--prompt <path>` to supply your own; both paths skip structured parsing and write the summarizer's output verbatim. The two flags are mutually exclusive.
 
-Crossby reads sessions from **Claude, Cursor, Codex, Copilot, and Antigravity CLI**. All supported tools can be handoff targets.
+Crossby reads sessions from **Claude, Grok Build, legacy Cursor, Codex, Copilot, and Antigravity CLI**. All supported tools can be handoff targets.
 
-- **Claude, Cursor, Codex, Copilot, OpenCode, Antigravity CLI** are launched with the handoff pre-loaded.
+- **Claude, Grok Build, legacy Cursor, Codex, Copilot, OpenCode, and Antigravity CLI** are launched with the handoff pre-loaded.
 - **VS Code and the Antigravity IDE** can't receive an initial message, so crossby writes the handoff file and prints its path for you to open by hand.

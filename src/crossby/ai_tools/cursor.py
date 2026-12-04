@@ -68,6 +68,7 @@ from crossby.models.ai import (
 
 if TYPE_CHECKING:
     from crossby.ai_tools.headless import HeadlessRuntimeContext
+    from crossby.ai_tools.session_protocol import ProtocolSessionController
 
 logger = structlog.get_logger()
 _CURSOR_MESSAGE_LIMIT = 8 * 1024 * 1024
@@ -327,6 +328,14 @@ class CursorAdapter(AbstractAITool):
     """
 
     TOOL_ID: ClassVar[AIToolID] = AIToolID.CURSOR
+
+    @classmethod
+    def _create(cls) -> CursorAdapter:
+        from crossby.ai_tools.grok_build import GrokBuildAdapter, grok_build_binary
+
+        binary = grok_build_binary()
+        return GrokBuildAdapter(binary) if binary is not None else cls()
+
     # A persona folder's instructions and skills; verified live in a plain
     # folder (docs/unattended-headless-verification.md#persona-folders).
     OWNED_WORKSPACE_LAYOUT: ClassVar[OwnedWorkspaceLayout | None] = OwnedWorkspaceLayout(
@@ -646,8 +655,20 @@ class CursorAdapter(AbstractAITool):
     ) -> list[str]:
         """Return Cursor's complete command; the prompt itself is piped on stdin."""
         if request.interaction_mode is HeadlessInteractionMode.BROKERED:
-            return ["agent", "--sandbox", "enabled" if request.sandbox else "disabled", "acp"]
+            return self._acp_command(request.sandbox)
         return self._headless_command(request)
+
+    def _acp_command(self, sandbox: bool) -> list[str]:
+        return ["agent", "--sandbox", "enabled" if sandbox else "disabled", "acp"]
+
+    def _acp_message_id(self, update: dict[str, Any]) -> str | None:
+        value = update.get("messageId")
+        return value if isinstance(value, str) else None
+
+    def _close_acp_session(
+        self, rpc: ProtocolSessionController, session_id: str, request_id: int
+    ) -> int | None:
+        return rpc.close_cleanly()
 
     def _headless_command(self, request: HeadlessSessionRequest) -> list[str]:
         """Build the exact unattended ``agent --print`` invocation.
@@ -681,6 +702,12 @@ class CursorAdapter(AbstractAITool):
         if model:
             command.extend(("--model", model))
         return command
+
+    def _headless_permission_warnings(self, request: HeadlessSessionRequest) -> tuple[str, ...]:
+        return (
+            "Cursor print mode ran without --force/--yolo, so tool calls needing explicit "
+            "approval are not auto-approved and file changes may remain proposals.",
+        )
 
     def _run_headless_session(
         self,
@@ -725,15 +752,7 @@ class CursorAdapter(AbstractAITool):
                 else None
             ),
         )
-        warnings = capture_failure_warnings(output)
-        # Print mode was not granted force/yolo, so Cursor decides each tool call
-        # under its own default policy: file changes can remain proposals rather
-        # than applied edits, and nothing escalates to a terminal prompt.
-        warnings = (
-            *warnings,
-            "Cursor print mode ran without --force/--yolo, so tool calls needing explicit "
-            "approval are not auto-approved and file changes may remain proposals.",
-        )
+        warnings = (*capture_failure_warnings(output), *self._headless_permission_warnings(request))
         if output.overflowed or output.undecodable:
             return context.complete(
                 HeadlessTerminalStatus.INVALID_OUTPUT,
@@ -855,7 +874,7 @@ class CursorAdapter(AbstractAITool):
 
         rpc = ProtocolSessionController(
             context,
-            ["agent", "--sandbox", "enabled" if request.sandbox else "disabled", "acp"],
+            self._acp_command(request.sandbox),
             cwd=request.working_dir,
         )
 
@@ -1045,7 +1064,7 @@ class CursorAdapter(AbstractAITool):
                     raise ValueError("Cursor emitted a malformed session update")
                 kind = update.get("sessionUpdate")
                 if kind == "agent_message_chunk":
-                    message_id = update.get("messageId")
+                    message_id = self._acp_message_id(update)
                     content = update.get("content")
                     text = content.get("text") if isinstance(content, dict) else None
                     if (
@@ -1126,8 +1145,8 @@ class CursorAdapter(AbstractAITool):
                 raise ValueError(f"Cursor requested unsupported ACP method {method!r}")
         joined = "\n".join(buffer.getvalue() for buffer in messages.values())
         final_text = joined if joined.strip() else None
-        exit_code = rpc.close_cleanly()
-        if exit_code != 0:
+        exit_code = self._close_acp_session(rpc, session_id, prompt_id + 1)
+        if exit_code not in (None, 0):
             terminal = HeadlessTerminalStatus.FAILED
         elif final_text is None:
             terminal = HeadlessTerminalStatus.INVALID_OUTPUT
@@ -1144,7 +1163,10 @@ class CursorAdapter(AbstractAITool):
         )
 
     def _collected_plan_capability(self, request: PlanSessionRequest) -> PlanModeCapability:
-        if request.transport is not PlanSessionTransport.HEADLESS_CLI:
+        if (
+            request.transport is not PlanSessionTransport.HEADLESS_CLI
+            or request.transport not in self.capabilities().plan_mode.additional_transports
+        ):
             return super()._collected_plan_capability(request)
         return self.capabilities().plan_mode.model_copy(
             update={

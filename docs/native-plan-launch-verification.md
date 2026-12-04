@@ -1,5 +1,14 @@
 # Native interactive Plan launch verification
 
+## Grok Build 2.0.9
+
+Verified on macOS on December 4, 2026. A sandboxed launch in a previously
+trusted scratch workspace showed native Plan mode and displayed the supplied
+initial prompt. The unified CLI uses `--permission-mode plan`.
+[Current Plan launch support](plan-mode.md#interactive-planning-and-approvals)
+
+## Legacy CLI probes
+
 Checked on 2026-09-15. This change covers ordinary interactive `launch()` and
 `crossby launch --plan`. Codex, collected-session transports, and WADE integration
 are outside this change.

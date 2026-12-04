@@ -6,9 +6,10 @@ description: Ask one other coding agent a focused question with Crossby. Use for
 # Ask another agent with Crossby
 
 1. Identify the question and target tool. Use the tool the user named. If they want
-   a second opinion and several tools are available, use `crossby tools` to
-   see the options and choose a different agent from the current host. Ask when
-   the choice changes which provider may receive sensitive material.
+   a second opinion, `crossby tools update --dry-run` lists installed CLI
+   backends that Crossby can update. Choose a different agent from the current
+   host. Ask when the choice changes which provider may receive sensitive material.
+   Use `crossby ask cursor` for Grok Build.
 2. State which agent will see the question and what project or files it needs.
    Use `--path` for the intended workspace and share only the requested context.
 3. Use the installed `crossby` command. Require the restrictions the task depends

@@ -4,6 +4,29 @@
 autonomy options may degrade when a tool lacks an exact equivalent; native plan
 mode is stricter and fails before launch when Crossby cannot guarantee it.
 
+## Grok Build and legacy Cursor
+
+Use `crossby launch --tool cursor` for either backend. Crossby detects the unified
+Grok Build CLI through `agent`, `cursor-agent`, or `grok` and continues to accept
+existing `cursor` settings. The unified launch and managed-session behavior was
+verified on Grok Build 2.0.9. [Grok Build migration guide](https://docs.grok.com/build/whats-new)
+
+- `crossby launch --tool cursor --plan` starts Grok Build in native Plan mode.
+  For Grok Build, use `--plan` on its own. The approval combinations in the
+  legacy Cursor row of the [Plan guide](plan-mode.md#interactive-planning-and-approvals)
+  apply to the legacy binary.
+- `crossby launch --tool cursor --resume <session-id>` reopens a Grok Build session.
+  See [session handoff](handoff.md) for using its transcript with another tool.
+- Specify `--model` when using `--effort` with Grok Build. Crossby passes the tier
+  as `reasoning_effort` in the model selector, and Grok Build checks the setting
+  against the model's available values. Model pickers use the installed CLI's list.
+- If Grok Build 2.0.9 cannot save a new workspace's trust during a sandboxed
+  launch, open the workspace once with `agent --trust`, then launch it through
+  Crossby.
+
+See [headless sessions](headless.md) for managed prompts and [syncing configuration](sync.md#cursor-format-and-grok-build)
+for the files Crossby reads and writes under the `cursor` ID.
+
 ## Programmatic sandbox selection
 
 Library consumers can choose sandbox confinement independently from autonomy by passing the keyword-only `sandbox=` argument to an adapter's `launch()`, `build_launch_command()`, or `build_resume_command()` method. This is an adapter API only; there is no `crossby launch` CLI flag or persisted config field for it.
@@ -11,10 +34,13 @@ Library consumers can choose sandbox confinement independently from autonomy by 
 | Adapter | `sandbox=True` (default) | `sandbox=False` |
 | --- | --- | --- |
 | Codex | Preserves the existing conditional `workspace-write` composition described below | `--sandbox danger-full-access` |
-| Cursor | `--sandbox enabled` | `--sandbox disabled` |
+| Grok Build / legacy Cursor | `--sandbox enabled` | `--sandbox disabled` |
 | All others | No sandbox-selection flag | No sandbox-selection flag |
 
-The setting never changes approval behavior: Codex `danger-full-access` does not imply `-a never`, and yolo does not imply an unrestricted sandbox. Cursor now explicitly enables its sandbox on the default adapter path instead of inheriting a potentially disabled user setting. The static `sandboxes_writes` capability still describes an adapter's normal confinement; it is not a guarantee for a particular invocation made with `sandbox=False`.
+Sandbox selection and tool approvals are independent. Grok Build and legacy
+Cursor both receive an explicit sandbox setting. The `sandboxes_writes`
+capability describes the adapter's usual confinement. Check the selected
+setting for any individual invocation.
 
 ## Autonomy modes
 
@@ -22,7 +48,7 @@ The remaining flags form the autonomy ladder (how much the agent may do without
 asking). They are permission modes, not model selection:
 
 - `--accept-edits` — auto-approve file edits, still prompt for shell/commands. Broadly portable (5 of the 6 CLIs support it at launch; OpenCode falls back to default prompting). *(Codex is the exception — its accept-edits is sandbox-confined rather than per-command-prompted; see the note below the table.)*
-- `--auto` — Classifier-mediated guarded autonomy, supported by **Claude Code and Cursor CLI**; on other tools it **downgrades to that tool's accept-edits**, then to default prompting — never to `--yolo`.
+- `--auto` requests classifier-mediated approvals on Claude Code, Grok Build, and legacy Cursor. Other tools can fall back to accept-edits or default prompting.
 - `--yolo` — skip all permission prompts.
 
 **Precedence (most permissive wins):** `yolo > auto > accept-edits`. If you pass
@@ -30,14 +56,14 @@ several of these three, the highest applies. A requested tier a tool doesn't
 support downgrades to the next lower autonomy tier it does support (emitting a
 `UserWarning`), stopping at default prompting — it never escalates. With `--plan`, only the explicitly supported native combinations above are accepted.
 
-Per-tool mapping (Cursor updated September 2026; other entries verified July 2026;
-CLI flags can drift between versions, so treat the table as a point-in-time snapshot):
+Per-tool mappings include Grok Build 2.0.9 and the legacy Cursor CLI.
 
 | Tool            | `--accept-edits`                      | `--auto` (classifier)                     |
 | --------------- | ------------------------------------- | ----------------------------------------- |
 | Claude          | `--permission-mode acceptEdits`       | `--permission-mode auto`                  |
 | Codex           | `-a on-request --sandbox workspace-write` | ↓ downgrades to accept-edits              |
-| Cursor CLI      | *(none — its default Agent mode already **is** accept-edits)* | `--auto-review` |
+| Legacy Cursor CLI | Default Agent mode | `--auto-review` |
+| Grok Build | `--permission-mode acceptEdits` | `--permission-mode auto` |
 | Copilot         | `--allow-tool write`                  | ↓ downgrades to accept-edits              |
 | Antigravity CLI | `--mode accept-edits`                 | ↓ downgrades to accept-edits              |
 | OpenCode        | ↓ default prompting (config-only)     | ↓ default prompting                       |

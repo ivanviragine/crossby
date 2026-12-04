@@ -22,7 +22,9 @@ if TYPE_CHECKING:
 
 def launch(
     path: Path = typer.Argument(Path("."), help="Working directory or profile name."),
-    tool: str | None = typer.Option(None, "--tool", "-t", help="AI tool to use."),
+    tool: str | None = typer.Option(
+        None, "--tool", "-t", help="AI tool to use. Use cursor for Grok Build or legacy Cursor."
+    ),
     model: str | None = typer.Option(None, "--model", "-m", help="Model to use."),
     effort: str | None = typer.Option(None, "--effort", "-e", help="Effort level."),
     yolo: bool | None = typer.Option(None, "--yolo", help="Skip permission prompts."),
@@ -42,9 +44,8 @@ def launch(
         None,
         "--auto",
         help=(
-            "Permission mode (not model selection): request the classifier-"
-            "mediated auto mode where available (Claude, Cursor); ordinary launches "
-            "downgrade elsewhere. With --plan, requires native support."
+            "Request classifier-mediated approvals where available "
+            "(Claude, Grok Build, and legacy Cursor). With --plan, requires native support."
         ),
     ),
     command: str | None = typer.Option(
@@ -570,7 +571,7 @@ def launch(
                     force=force,
                 )
                 exit_code = _dispatch(None)
-            except PlanModeLaunchError as exc:
+            except (PlanModeLaunchError, ValueError) as exc:
                 console.error(str(exc))
                 raise typer.Exit(1) from exc
 

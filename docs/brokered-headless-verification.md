@@ -348,3 +348,11 @@ sets and verifies native interactive mode, rejecting deferred transitions or
 model changes, and sends interactive message provenance. Reader-side message
 binding fences substantive root events and interaction replies at terminal
 idle before asynchronous SDK dispatch can approve late work.
+## Grok Build 2.0.9
+
+Verified on macOS on December 4, 2026. Crossby started a text turn through
+the unified CLI's ACP entry point and resumed the same session with
+`session/load`. Grok Build sends ordered text chunks without the legacy
+Cursor `messageId` extension. An `end_turn` result finishes the turn, and
+`session/close` acknowledges closure before Crossby cleans up the bridge.
+[Brokered support matrix](headless.md#brokered-sessions)
