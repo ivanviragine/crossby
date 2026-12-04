@@ -703,7 +703,7 @@ class CursorAdapter(AbstractAITool):
         size is not bounded by the command line.
         """
         command = [
-            "agent",
+            self.binary,
             "--print",
             "--output-format",
             "json" if request.native_output is HeadlessNativeOutput.JSON else "stream-json",
@@ -1791,7 +1791,7 @@ class CursorAdapter(AbstractAITool):
         # only reads and planning tools, excluding shell, MCP, edits, subagents,
         # and mode switching even when the model attempts implementation.
         command = [
-            "agent",
+            self.binary,
             "--print",
             "--output-format",
             "stream-json",

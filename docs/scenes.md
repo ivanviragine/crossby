@@ -193,7 +193,7 @@ crossby launch --scene pr-review --tool codex --model gpt-6-sol
 | Codex | `--profile <name>` layering a generated `$CODEX_HOME/<name>.config.toml` (needs `codex ≥ 0.134.0`) |
 | Copilot | `--disable-mcp-server <name>` per deselected server; profile `allow_tools` approvals are rendered independently and entries naming an excluded MCP server are dropped |
 | Legacy Cursor | Persistent activation with Cursor-format files. |
-| Grok Build | Skills and pre-tool hooks with native Grok Build files. |
+| Grok Build | Projected skills in `.grok/skills`. |
 | OpenCode | none — persistent fallback records the lifecycle but has no tool-config mechanism, so deselected servers stay enabled; `scene clear` removes the fallback state |
 | Antigravity CLI | none — falls back to persistent activation, warning that config was written |
 | VS Code / Antigravity IDE | none (GUI) — warns that the scene cannot apply, and launches without it |

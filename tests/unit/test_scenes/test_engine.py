@@ -65,6 +65,24 @@ class TestApplyProject:
         resolved = {p.name for p in shared.iterdir() if p.name != ".crossby-managed"}
         assert resolved == {"review-skill", "knowledge"}
 
+    def test_grok_skills_are_projected_to_the_scene_selection(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from crossby.models.ai import AIToolID
+
+        populate_project(tmp_path)
+        monkeypatch.setattr(
+            "crossby.ai_tools.base.AbstractAITool.detect_installed",
+            classmethod(lambda _cls: [AIToolID.GROK]),
+        )
+        apply_scene(resolve(tmp_path, SCENE, tools=[AIToolID.GROK]), tmp_path)
+        skills = tmp_path / ".grok" / "skills"
+        assert skills.is_symlink()
+        assert {path.name for path in skills.iterdir() if path.is_dir()} == {
+            "review-skill",
+            "knowledge",
+        }
+
     def test_shared_path_reported_once_for_both_tools(self, tmp_path: Path) -> None:
         populate_project(tmp_path)
         results = apply_scene(resolve(tmp_path, SCENE), tmp_path)

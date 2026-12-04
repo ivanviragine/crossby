@@ -81,6 +81,10 @@ def test_registry_distinguishes_products_with_shadowed_aliases(
     assert type(grok_adapter) is GrokBuildAdapter
     assert cursor_adapter.capabilities().binary == (str(legacy) if legacy_installed else "")
     assert grok_adapter.capabilities().binary == str(first / "agent")
+    if legacy_installed:
+        request = HeadlessSessionRequest(prompt="read source", working_dir=tmp_path, read_only=True)
+        assert cursor_adapter._headless_command(request)[0] == str(legacy)
+        assert cursor_adapter._acp_command(sandbox=True)[0] == str(legacy)
     assert grok_adapter.capabilities().headless.verified_version == "2.0.9"
     installed = AbstractAITool.detect_installed()
     assert AIToolID.GROK in installed
