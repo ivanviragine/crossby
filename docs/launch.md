@@ -17,7 +17,7 @@ verified on Grok Build 2.0.9. [Grok Build migration guide](https://docs.grok.com
   apply to the legacy binary.
 - `crossby launch --tool cursor --resume <session-id>` reopens a Grok Build session.
   See [session handoff](handoff.md) for using its transcript with another tool.
-- Specify `--model` when using `--effort` with Grok Build. Crossby passes the tier
+- Specify `--model` to apply `--effort` with Grok Build. Crossby passes the tier
   as `reasoning_effort` in the model selector, and Grok Build checks the setting
   against the model's available values. Model pickers use the installed CLI's list.
 - If Grok Build 2.0.9 cannot save a new workspace's trust during a sandboxed

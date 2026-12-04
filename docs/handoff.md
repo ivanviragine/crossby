@@ -27,7 +27,7 @@ Antigravity CLI logs live under `~/.gemini/antigravity-cli/brain/<conversation-i
 For Grok Build, use `--from cursor` or `--to cursor`. Crossby matches the workspace
 against Grok Build's local session metadata under `$GROK_HOME/agent-host/sessions/`
 (`~/.grok/agent-host/sessions/` by default) and reads user and visible assistant
-messages through the native `export` command. Legacy Cursor transcripts in
+messages through ACP session replay. Legacy Cursor transcripts in
 `~/.cursor/projects/` are also eligible.
 
 crossby reads the chosen session from the source tool, asks an LLM to summarize it into a structured handoff document, writes it to `.crossby/handoffs/HANDOFF-<timestamp>.md`, and — for a CLI target — launches the tool with the file **path** (not its contents) as the initial prompt, so it fits under OS argv limits regardless of transcript size.

@@ -1322,7 +1322,7 @@ selection. Conversations without a verified workspace require `--session-id`.
 | ------------------------------------- | ---------------------------------------------------- | --------------- |
 | Claude                                | ✓ (`~/.claude/projects/<encoded>/<id>.jsonl`)        | ✓               |
 | Legacy Cursor                         | ✓ (`~/.cursor/projects/<encoded>/**/*.json`, chat-shaped) | ✓        |
-| Grok Build (`cursor`)                 | ✓ (native `export` for workspace-matched Grok sessions and the legacy reader for Cursor sessions) | ✓ |
+| Grok Build (`cursor`)                 | ✓ (ACP replay for workspace-matched Grok sessions and the legacy reader for Cursor sessions) | ✓ |
 | Codex                                 | ✓ (`~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`)   | ✓               |
 | Copilot                               | ✓ (`~/.copilot/session-state/<id>/events.jsonl`)     | ✓               |
 | Antigravity CLI                       | ✓ (`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript{_full,}.jsonl`) | ✓ |

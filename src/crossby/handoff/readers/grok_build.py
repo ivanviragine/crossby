@@ -1,24 +1,27 @@
-"""Read unified Grok Build sessions through the CLI's transcript export."""
+"""Read unified Grok Build sessions through typed ACP replay."""
 
 from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
+import time
+from collections import deque
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
-import structlog
-
-from crossby.ai_tools.plan_process import run_captured
+from crossby.ai_tools.plan_process import JsonRpcProcess
 from crossby.handoff._utils import safe_resolve
 from crossby.handoff.models import ConversationTranscript, ConversationTurn, Role, SessionRef
 from crossby.models.ai import AIToolID
 
-logger = structlog.get_logger()
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_REPLAY_TIMEOUT_SECONDS = 30
+_REPLAY_BYTE_LIMIT = 8 * 1024 * 1024
+_REPLAY_TURN_LIMIT = 4096
+_ROLES: dict[str, Role] = {"user_message_chunk": "user", "agent_message_chunk": "assistant"}
 
 
 def locate_sessions(project_path: Path) -> list[SessionRef]:
@@ -39,7 +42,8 @@ def locate_sessions(project_path: Path) -> list[SessionRef]:
                 isinstance(path, str) and safe_resolve(Path(path)) == project for path in workspaces
             ):
                 continue
-            started = datetime.fromtimestamp(data["createdAtMs"] / 1000, tz=UTC)
+            activity_ms = data.get("updatedAtMs", data["createdAtMs"])
+            started = datetime.fromtimestamp(activity_ms / 1000, tz=UTC)
         except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
             continue
         refs.append(
@@ -54,51 +58,81 @@ def locate_sessions(project_path: Path) -> list[SessionRef]:
     return refs
 
 
-def read_session(ref: SessionRef, binary: str) -> ConversationTranscript:
+def read_session(
+    ref: SessionRef,
+    command: list[str],
+    authentication_params: Callable[[dict[str, Any]], dict[str, Any]],
+) -> ConversationTranscript:
+    deadline = time.monotonic() + _REPLAY_TIMEOUT_SECONDS
+    turns: deque[tuple[ConversationTurn, int]] = deque()
+    byte_count = 0
+    truncated = False
+    cwd = ref.cwd or Path.cwd()
+
     try:
-        result = run_captured([binary, "export", ref.session_id], cwd=Path.cwd(), timeout=10)
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        logger.warning(
-            "handoff.grok_build.export_failed", session_id=ref.session_id, error=type(exc).__name__
-        )
-        return ConversationTranscript(session_ref=ref, turns=[])
-    if result.returncode != 0:
-        logger.warning(
-            "handoff.grok_build.export_failed",
-            session_id=ref.session_id,
-            exit_code=result.returncode,
-        )
-        return ConversationTranscript(session_ref=ref, turns=[])
-    return ConversationTranscript(session_ref=ref, turns=_export_turns(result.stdout))
+        with JsonRpcProcess(command, cwd=cwd, deadline=deadline) as rpc:
+
+            def reply(request_id: int) -> dict[str, Any]:
+                nonlocal byte_count, truncated
+                while True:
+                    frame = rpc.read(timeout=deadline - time.monotonic())
+                    if "id" in frame:
+                        if "method" in frame:
+                            raise ValueError("Grok Build requested an interaction during replay.")
+                        if frame["id"] != request_id:
+                            continue
+                        result = frame.get("result")
+                        if "error" in frame or not isinstance(result, dict):
+                            raise ValueError("Grok Build rejected the transcript replay request.")
+                        return result
+                    if request_id != 3 or frame.get("method") != "session/update":
+                        continue
+                    turn = _replay_turn(frame.get("params"), ref.session_id)
+                    if turn is None:
+                        continue
+                    size = len(turn.content.encode("utf-8"))
+                    turns.append((turn, size))
+                    byte_count += size
+                    while byte_count > _REPLAY_BYTE_LIMIT or len(turns) > _REPLAY_TURN_LIMIT:
+                        byte_count -= turns.popleft()[1]
+                        truncated = True
+
+            rpc.request(1, "initialize", {"protocolVersion": 1, "clientCapabilities": {}})
+            rpc.request(2, "authenticate", authentication_params(reply(1)))
+            reply(2)
+            rpc.request(
+                3,
+                "session/load",
+                {"sessionId": ref.session_id, "cwd": str(cwd.resolve()), "mcpServers": []},
+            )
+            state = reply(3)
+            meta = state.get("_meta")
+            if isinstance(meta, dict) and meta.get("sessionId", ref.session_id) != ref.session_id:
+                raise ValueError("Grok Build loaded a different session.")
+            rpc.request(4, "session/close", {"sessionId": ref.session_id})
+            reply(4)
+    except TimeoutError as exc:
+        raise OSError("Grok Build timed out while replaying session history.") from exc
+    except (OSError, subprocess.SubprocessError, ValueError, EOFError) as exc:
+        raise OSError("Grok Build could not load the session history through ACP.") from exc
+
+    return ConversationTranscript(
+        session_ref=ref, turns=[turn for turn, _ in turns], truncated=truncated
+    )
 
 
-def _export_turns(markdown: str) -> list[ConversationTurn]:
-    headings: dict[str, Role | None] = {
-        "## User": "user",
-        "## Assistant": "assistant",
-        "## Tools": None,
-    }
-    role: Role | None = None
-    turns: list[ConversationTurn] = []
-    lines: list[str] = []
-    fence = ""
-    for line in markdown.splitlines():
-        match = _FENCE.match(line)
-        if match:
-            marker = match[1]
-            if not fence:
-                fence = marker
-            elif marker.startswith(fence) and not match[2].strip():
-                fence = ""
-        if not fence and line in headings:
-            content = "\n".join(lines).strip()
-            if role is not None and content:
-                turns.append(ConversationTurn(role=role, content=content))
-            role = headings[line]
-            lines.clear()
-        elif role is not None:
-            lines.append(line)
-    content = "\n".join(lines).strip()
-    if role is not None and content:
-        turns.append(ConversationTurn(role=role, content=content))
-    return turns
+def _replay_turn(params: Any, session_id: str) -> ConversationTurn | None:
+    if not isinstance(params, dict) or params.get("sessionId") != session_id:
+        raise ValueError("Grok Build replayed an update for a different session.")
+    update = params.get("update")
+    if not isinstance(update, dict):
+        raise ValueError("Grok Build replayed a malformed session update.")
+    kind = update.get("sessionUpdate")
+    role = _ROLES.get(kind) if isinstance(kind, str) else None
+    content = update.get("content")
+    if role is None or not isinstance(content, dict) or content.get("type") != "text":
+        return None
+    text = content.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return ConversationTurn(role=role, content=text)

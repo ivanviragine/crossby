@@ -97,8 +97,10 @@ class ProtocolSessionController:
         with self._operation() as timeout:
             self.process.notify(method, params, timeout=timeout)
 
-    def read(self) -> dict[str, Any]:
+    def read(self, *, timeout_seconds: float | None = None) -> dict[str, Any]:
         with self._operation() as timeout:
+            if timeout_seconds is not None:
+                timeout = min(timeout, timeout_seconds)
             return self.process.read(timeout=timeout)
 
     @contextmanager

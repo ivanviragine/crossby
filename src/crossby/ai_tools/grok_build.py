@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import shutil
-import signal
 import subprocess
 import time
+import warnings
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
@@ -54,23 +55,37 @@ from crossby.utils.versioning import BinaryVersion, detect_binary_version_info
 
 _VERIFIED_VERSION = "2.0.9"
 _PLAN_REVIEW = "_x.ai/exit_plan_mode"
+_MODEL_CACHE_SECONDS = 30
+_ACP_CLOSE_TIMEOUT_SECONDS = 5
 
 
 @lru_cache(maxsize=8)
 def _installed_version(path: str, mtime_ns: int, inode: int) -> BinaryVersion | None:
-    # The stat fields invalidate the successful probe when the installer swaps the binary.
+    # The stat fields invalidate the probe when the installer swaps the binary.
     return detect_binary_version_info(path)
 
 
 def grok_build_binary() -> str | None:
     """Find the unified CLI without mistaking the older Cursor or Grok CLI for it."""
-    for binary in ("agent", "cursor-agent", "grok"):
-        path = shutil.which(binary)
+    aliases = ("cursor-agent", "grok")
+    paths = {binary: shutil.which(binary) for binary in ("agent", *aliases)}
+    for binary, path in paths.items():
         if path is None:
             continue
         try:
-            stat = Path(path).stat()
-        except OSError:
+            executable = Path(path).resolve()
+            if binary == "agent":
+                # An unrelated generic agent executable is not a version probe target.
+                grok_home = Path(os.environ.get("GROK_HOME") or Path.home() / ".grok")
+                known_targets = {grok_home.expanduser().resolve() / "bin" / "agent-host"}
+                for alias in aliases:
+                    alias_path = paths[alias]
+                    if alias_path is not None:
+                        known_targets.add(Path(alias_path).resolve())
+                if executable not in known_targets:
+                    continue
+            stat = executable.stat()
+        except (OSError, RuntimeError):
             continue
         version = _installed_version(path, stat.st_mtime_ns, stat.st_ino)
         if version is None:
@@ -78,9 +93,24 @@ def grok_build_binary() -> str | None:
         if version.text.casefold().startswith("grok ") and version.normalized[0] >= 2:
             return binary
         if binary == "agent" and version.normalized[0] >= 2020:
-            # An explicit Cursor install takes precedence over a separate Grok CLI.
+            # Prefer legacy Cursor when it owns the primary agent command.
             break
     return None
+
+
+@lru_cache(maxsize=8)
+def _model_ids(binary: str, refresh_window: int) -> tuple[str, ...]:
+    # The cache window keeps the picker responsive and refreshes account model access.
+    proc = subprocess.run([binary, "models"], capture_output=True, text=True, timeout=5, check=True)
+    _, separator, catalog = proc.stdout.partition("Available models:")
+    if not separator:
+        return ()
+    models = []
+    for line in catalog.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[0] in {"*", "-"}:
+            models.append(fields[1])
+    return tuple(models)
 
 
 class GrokBuildAdapter(CursorAdapter, register=False):
@@ -156,27 +186,16 @@ class GrokBuildAdapter(CursorAdapter, register=False):
 
     def get_models(self) -> list[AIModel]:
         try:
-            proc = subprocess.run(
-                [self.binary, "models"], capture_output=True, text=True, timeout=5, check=True
-            )
+            binary = shutil.which(self.binary) or self.binary
+            model_ids = _model_ids(binary, int(time.monotonic() // _MODEL_CACHE_SECONDS))
         except (OSError, subprocess.SubprocessError, UnicodeError):
             return []
-        _, separator, catalog = proc.stdout.partition("Available models:")
-        if not separator:
-            return []
-        models = []
-        for line in catalog.splitlines():
-            fields = line.split()
-            if len(fields) >= 2 and fields[0] in {"*", "-"}:
-                model = fields[1]
-                models.append(
-                    AIModel(
-                        id=model,
-                        tier=classify_tier_universal(model),
-                        is_alias=not has_date_suffix(model),
-                    )
-                )
-        return models
+        return [
+            AIModel(
+                id=model, tier=classify_tier_universal(model), is_alias=not has_date_suffix(model)
+            )
+            for model in model_ids
+        ]
 
     def initial_message_args(self, prompt: str) -> list[str]:
         # A first word like "help" or "update" is also a CLI subcommand.
@@ -205,9 +224,13 @@ class GrokBuildAdapter(CursorAdapter, register=False):
         self, model: str | None, effort: EffortLevel | None, *, warn_on_fallback: bool = True
     ) -> str | None:
         if not model:
-            if effort is None:
-                return model
-            raise ValueError("Grok Build requires a model ID when reasoning effort is specified.")
+            if effort is not None and warn_on_fallback:
+                warnings.warn(
+                    "Grok Build uses the default model effort. Supply a model ID to set effort.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            return model
         # The unified harness can ignore the standalone --reasoning-effort flag.
         # The parameterized model selector validates the value against the actual model.
         base, bracket, settings = model.partition("[")
@@ -265,6 +288,12 @@ class GrokBuildAdapter(CursorAdapter, register=False):
                     capability=capability,
                 )
         else:
+            if request.effort is not None and not request.model:
+                raise HeadlessRequestError(
+                    "Grok Build requires a model ID when reasoning effort is specified.",
+                    tool_id=self.TOOL_ID,
+                    capability=capability,
+                )
             try:
                 self.resolve_effort_model(request.model, request.effort)
             except ValueError as exc:
@@ -325,12 +354,26 @@ class GrokBuildAdapter(CursorAdapter, register=False):
         # The unified CLI emits ordered text chunks without Cursor's messageId extension.
         return "assistant" if "messageId" not in update else super()._acp_message_id(update)
 
+    def _acp_authentication_params(self, initialized: dict[str, Any]) -> dict[str, Any]:
+        methods = initialized.get("authMethods")
+        if not isinstance(methods, list) or not any(
+            isinstance(method, dict) and method.get("id") == "cached_token" for method in methods
+        ):
+            raise ValueError("Grok Build requires a cached sign-in for managed ACP sessions.")
+        return {"methodId": "cached_token", "_meta": {"headless": True}}
+
+    def _brokered_model_settings(
+        self, request: HeadlessSessionRequest
+    ) -> tuple[str | None, EffortLevel | None, tuple[tuple[str, str], ...]]:
+        return request.model, None, ()
+
     def _close_acp_session(
         self, rpc: ProtocolSessionController, session_id: str, request_id: int
     ) -> int | None:
+        deadline = time.monotonic() + _ACP_CLOSE_TIMEOUT_SECONDS
         rpc.request(request_id, "session/close", {"sessionId": session_id})
         while True:
-            frame = rpc.read()
+            frame = rpc.read(timeout_seconds=deadline - time.monotonic())
             if "method" in frame and "id" in frame:
                 raise ValueError("Grok Build requested an interaction after the turn ended.")
             if frame.get("id") == request_id:
@@ -339,7 +382,7 @@ class GrokBuildAdapter(CursorAdapter, register=False):
                 break
         exit_code = rpc.close_cleanly()
         # The session is closed even if the shared process owner has to stop the idle bridge.
-        return None if exit_code == -getattr(signal, "SIGKILL", 9) else exit_code
+        return None if rpc.process.forced_close else exit_code
 
     def _validate_collected_plan_requirements(self, request: PlanSessionRequest) -> None:
         if request.effort is not None or "[" in (request.model or ""):
@@ -390,18 +433,7 @@ class GrokBuildAdapter(CursorAdapter, register=False):
                             return result
 
                 rpc.request(1, "initialize", _cursor_acp_initialize_params("plan-session-v1"))
-                initialized = reply(1)
-                methods = initialized.get("authMethods", [])
-                if not isinstance(methods, list) or not any(
-                    isinstance(method, dict) and method.get("id") == "cached_token"
-                    for method in methods
-                ):
-                    raise transport_error(
-                        "Grok Build did not advertise cached-token authentication."
-                    )
-                rpc.request(
-                    2, "authenticate", {"methodId": "cached_token", "_meta": {"headless": True}}
-                )
+                rpc.request(2, "authenticate", self._acp_authentication_params(reply(1)))
                 reply(2)
                 rpc.request(3, "session/new", _cursor_acp_session_params(request.working_dir))
                 state = reply(3)
@@ -505,12 +537,15 @@ class GrokBuildAdapter(CursorAdapter, register=False):
                         session_id=session_id,
                     )
                 meta = result.get("_meta")
-                if isinstance(meta, dict) and meta.get("sessionId") != session_id:
+                bound_id = meta.get("sessionId") if isinstance(meta, dict) else None
+                if bound_id is not None and bound_id != session_id:
                     raise transport_error(
                         "Grok Build returned completion metadata for a different session."
                     )
                 usage = usage_from(
-                    meta.get("usage") if isinstance(meta, dict) else None,
+                    meta.get("usage")
+                    if isinstance(meta, dict) and bound_id == session_id
+                    else None,
                     total="totalTokens",
                     input_tokens="inputTokens",
                     output_tokens="outputTokens",
@@ -520,7 +555,7 @@ class GrokBuildAdapter(CursorAdapter, register=False):
                 exit_code = rpc.close()
                 # Grok can keep its stdio server alive after acknowledging the cancellation.
                 # The shared process owner kills it if closing stdin doesn't stop it.
-                if exit_code not in {0, -getattr(signal, "SIGKILL", 9)}:
+                if exit_code != 0 and not rpc.forced_close:
                     raise transport_error(f"Grok Build ACP exited with status {exit_code}.")
         except (OSError, ValueError, EOFError, TimeoutError) as exc:
             raise transport_error(f"Grok Build ACP plan session failed: {exc}") from exc
@@ -552,5 +587,7 @@ class GrokBuildAdapter(CursorAdapter, register=False):
 
     def read_session(self, ref: SessionRef) -> ConversationTranscript:
         if ref.path.name == "session.sqlite":
-            return grok_reader.read_session(ref, self.binary)
+            return grok_reader.read_session(
+                ref, self._acp_command(sandbox=True), self._acp_authentication_params
+            )
         return super().read_session(ref)

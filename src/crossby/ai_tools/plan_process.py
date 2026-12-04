@@ -625,6 +625,7 @@ class JsonRpcProcess:
             min(computed_deadline, deadline) if deadline is not None else computed_deadline
         )
         self._cancel_event = cancel_event
+        self.forced_close = False
         self._write_thread: threading.Thread | None = None
         self._send_lock = threading.Lock()
         self._proc = subprocess.Popen(
@@ -962,6 +963,7 @@ class JsonRpcProcess:
                 with suppress(subprocess.TimeoutExpired):
                     self._proc.wait(timeout=min(1.0, remaining))
         # The server may already have exited while a helper still owns a pipe.
+        bridge_running = self._proc.poll() is None
         _kill_process_group(self._proc)
         if self._proc.poll() is None:
             # Reaping is cleanup, not session work: retain one fixed grace after
@@ -990,6 +992,7 @@ class JsonRpcProcess:
             if stream is not None and not thread.is_alive() and not stream.closed:
                 stream.close()
         returncode = self._proc.poll()
+        self.forced_close = bridge_running and returncode == -getattr(signal, "SIGKILL", 9)
         # Never report success while the child is still observable as alive.
         # The process group has already received SIGKILL, so use that status as
         # the fail-closed result when the OS has not reaped the direct child yet.

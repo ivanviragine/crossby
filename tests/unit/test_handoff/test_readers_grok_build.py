@@ -1,6 +1,7 @@
 import json
+from unittest.mock import MagicMock
 
-from crossby.handoff.readers.grok_build import _export_turns, locate_sessions
+from crossby.handoff.readers.grok_build import locate_sessions, read_session
 
 
 def test_locate_sessions_matches_workspace_and_native_id(tmp_path, monkeypatch):
@@ -17,6 +18,7 @@ def test_locate_sessions_matches_workspace_and_native_id(tmp_path, monkeypatch):
                 "sessionId": session_id,
                 "workspacePaths": [str(checkout)],
                 "createdAtMs": 1000,
+                "updatedAtMs": 2000,
             }
         ),
         encoding="utf-8",
@@ -24,16 +26,53 @@ def test_locate_sessions_matches_workspace_and_native_id(tmp_path, monkeypatch):
     [ref] = locate_sessions(checkout)
     assert ref.session_id == session_id
     assert ref.path == session / "session.sqlite"
-    assert ref.started_at.timestamp() == 1
+    assert ref.started_at.timestamp() == 2
     assert locate_sessions(tmp_path / "another-repo") == []
 
 
-def test_export_keeps_only_visible_turns_and_respects_code_fences():
-    turns = _export_turns(
-        "## User\n\nCheck this\n\n## Tools\n\n- Read: path\n\n"
-        "## Assistant\n\nFound this\n\n```markdown\n## User\n```\n"
+def test_replay_preserves_native_roles_and_ignores_non_message_updates(tmp_path, monkeypatch):
+    from crossby.handoff.models import SessionRef
+
+    sid = "23fc622f-92bc-479f-a970-e7b61cc407ab"
+    ref = SessionRef(
+        tool_id="cursor",
+        session_id=sid,
+        path=tmp_path / "session.sqlite",
+        cwd=tmp_path,
+        started_at="2026-12-04T00:00:00Z",
     )
-    assert [(turn.role, turn.content) for turn in turns] == [
+    rpc = MagicMock()
+    rpc.__enter__.return_value = rpc
+    monkeypatch.setattr("crossby.handoff.readers.grok_build.JsonRpcProcess", lambda *a, **kw: rpc)
+    replay = [
+        ("user_message_chunk", "Check this"),
+        ("agent_thought_chunk", "Internal"),
+        ("agent_message_chunk", "## User\n\nThis is part of the assistant's message."),
+    ]
+    rpc.read.side_effect = [
+        {"id": 1, "result": {}},
+        {"id": 2, "result": {}},
+        *[
+            {
+                "method": "session/update",
+                "params": {
+                    "sessionId": sid,
+                    "update": {"sessionUpdate": kind, "content": {"type": "text", "text": text}},
+                },
+            }
+            for kind, text in replay
+        ],
+        {"id": 3, "result": {"_meta": {"sessionId": sid}}},
+        {"id": 4, "result": {}},
+    ]
+    transcript = read_session(ref, ["agent", "acp"], lambda _: {"methodId": "cached_token"})
+    assert [(turn.role, turn.content) for turn in transcript.turns] == [
         ("user", "Check this"),
-        ("assistant", "Found this\n\n```markdown\n## User\n```"),
+        ("assistant", replay[-1][1]),
+    ]
+    assert [call.args[1] for call in rpc.request.call_args_list] == [
+        "initialize",
+        "authenticate",
+        "session/load",
+        "session/close",
     ]

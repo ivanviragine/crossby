@@ -665,6 +665,34 @@ class CursorAdapter(AbstractAITool):
         value = update.get("messageId")
         return value if isinstance(value, str) else None
 
+    def _acp_authentication_params(self, initialized: dict[str, Any]) -> dict[str, Any] | None:
+        methods = initialized.get("authMethods")
+        if not isinstance(methods, list) or not methods:
+            return None
+        first = methods[0]
+        method_id = first.get("id") if isinstance(first, dict) else first
+        if not isinstance(method_id, str) or not method_id.strip():
+            raise ValueError("Cursor advertised a malformed authentication method")
+        return {"methodId": method_id}
+
+    def _brokered_model_settings(
+        self, request: HeadlessSessionRequest
+    ) -> tuple[str | None, EffortLevel | None, tuple[tuple[str, str], ...]]:
+        if request.model is None:
+            return None, request.effort, ()
+        model_name = request.model.split("[", 1)[0]
+        effort = (
+            request.effort or _parameterized_effort(request.model) or _encoded_effort(request.model)
+        )
+        return (
+            _cursor_model_base(request.model),
+            effort,
+            (
+                ("thinking", "true" if "-thinking" in model_name else "false"),
+                ("fast", "true" if model_name.endswith("-fast") else "false"),
+            ),
+        )
+
     def _close_acp_session(
         self, rpc: ProtocolSessionController, session_id: str, request_id: int
     ) -> int | None:
@@ -904,13 +932,9 @@ class CursorAdapter(AbstractAITool):
             _cursor_acp_initialize_params("session-v1"),
         )
         initialized = response(1)
-        auth_methods = initialized.get("authMethods")
-        if isinstance(auth_methods, list) and auth_methods:
-            first = auth_methods[0]
-            method_id = first.get("id") if isinstance(first, dict) else first
-            if not isinstance(method_id, str) or not method_id.strip():
-                raise ValueError("Cursor advertised a malformed authentication method")
-            rpc.request(2, "authenticate", {"methodId": method_id})
+        auth = self._acp_authentication_params(initialized)
+        if auth is not None:
+            rpc.request(2, "authenticate", auth)
             response(2)
         if request.resume_id is None:
             rpc.request(3, "session/new", _cursor_acp_session_params(request.working_dir))
@@ -939,15 +963,10 @@ class CursorAdapter(AbstractAITool):
         rpc.set_abort("session/cancel", {"sessionId": session_id}, notify=True)
 
         next_id = 4
-        requested_effort = request.effort
-        if request.model is not None and requested_effort is None:
-            requested_effort = _parameterized_effort(request.model) or _encoded_effort(
-                request.model
-            )
+        model_base, requested_effort, variants = self._brokered_model_settings(request)
         configured_variants: dict[str, str] = {}
         configured_effort: tuple[str, str] | None = None
-        if request.model is not None:
-            model_base = _cursor_model_base(request.model)
+        if model_base is not None:
             offered = _cursor_config_option(state, option_id="model")
             if model_base not in {option["value"] for option in offered["options"]}:
                 raise ValueError("Cursor did not advertise the requested model")
@@ -976,12 +995,8 @@ class CursorAdapter(AbstractAITool):
                 raise ValueError("Cursor did not preserve the requested effort")
             configured_effort = (option["id"], value)
             next_id += 1
-        if request.model is not None:
-            model_name = request.model.split("[", 1)[0]
-            for variant_id, variant_value in (
-                ("thinking", "true" if "-thinking" in model_name else "false"),
-                ("fast", "true" if model_name.endswith("-fast") else "false"),
-            ):
+        if variants:
+            for variant_id, variant_value in variants:
                 variant_option = _cursor_optional_config_option(state, option_id=variant_id)
                 if variant_option is None:
                     if variant_value == "true":
@@ -1006,7 +1021,7 @@ class CursorAdapter(AbstractAITool):
                 configured_variants[variant_id] = variant_value
                 next_id += 1
         if (
-            request.model is not None
+            model_base is not None
             and _cursor_config_option(state, option_id="model")["currentValue"] != model_base
         ):
             raise ValueError("Cursor reset the requested model while configuring the session")
