@@ -1,0 +1,26 @@
+{
+  "cli_version": "1.5.25",
+  "model": "gemini-4-hydrogen-low",
+  "snapshots": [
+    {
+      "num_turns": 2,
+      "usage": {
+        "input_tokens": 13643,
+        "output_tokens": 572,
+        "thinking_tokens": 157,
+        "cache_read_tokens": 9133,
+        "total_tokens": 14215
+      }
+    },
+    {
+      "num_turns": 4,
+      "usage": {
+        "input_tokens": 18408,
+        "output_tokens": 646,
+        "thinking_tokens": 212,
+        "cache_read_tokens": 28746,
+        "total_tokens": 19054
+      }
+    }
+  ]
+}

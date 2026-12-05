@@ -1,0 +1,25 @@
+{
+  "info": {
+    "id": "ses_sanitized_123",
+    "directory": "/workspace"
+  },
+  "messages": [
+    {
+      "info": {
+        "id": "msg-sanitized-assistant",
+        "role": "assistant",
+        "sessionID": "ses_sanitized_123",
+        "finish": "stop",
+        "time": {"created": 1, "completed": 2},
+        "tokens": {
+          "input": 3880,
+          "output": 3,
+          "total": 5675,
+          "cache": {"read": 1792, "write": 0}
+        },
+        "cost": 0
+      },
+      "parts": []
+    }
+  ]
+}

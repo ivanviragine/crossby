@@ -64,6 +64,7 @@ from crossby.models.ai import (
     PlanSessionTransport,
     RestrictionChannel,
     RestrictionState,
+    TokenUsage,
 )
 
 if TYPE_CHECKING:
@@ -537,6 +538,11 @@ class CursorAdapter(AbstractAITool):
     def initial_message_args(self, prompt: str) -> list[str]:
         """Cursor accepts the initial message as a positional argument."""
         return [prompt]
+
+    def parse_transcript(self, transcript_path: Path) -> TokenUsage:
+        from crossby.ai_tools.session_usage import parse_provider_transcript
+
+        return parse_provider_transcript(transcript_path, self.TOOL_ID)
 
     def locate_sessions(self, project_path: Path) -> list[SessionRef]:
         return cursor_reader.locate_sessions(project_path)

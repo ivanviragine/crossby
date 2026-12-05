@@ -6,6 +6,10 @@ mode is stricter and fails before launch when Crossby cannot guarantee it.
 
 ## Grok Build and legacy Cursor
 
+Interactive usage is separate from launch/resume. See the [accounting coverage
+matrix](interactive-usage.md) for exact-session readers, terminal-summary support,
+and sources that remain unavailable.
+
 If you used the unified CLI through `cursor` in Crossby 0.79.0, change that tool
 selection to `grok` in commands, configuration, or recipes. Keep `cursor` for
 legacy Cursor. Each tool keeps its own model IDs and native session history.

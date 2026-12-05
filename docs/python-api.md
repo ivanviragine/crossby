@@ -1,5 +1,11 @@
 # Python API
 
+For interactive session accounting, see the [provider audit and exact-session
+reader](interactive-usage.md). `AbstractAITool.read_session_usage(id,
+working_dir=path)` returns provider-reported cumulative metrics without selecting
+an ambient recent session. `parse_transcript(path)` continues to accept recognized
+native artifacts and provider terminal summaries.
+
 `crossby.api` is the supported interface for programs that use crossby as a library. Everything it exports is the contract, and so are the exports of `crossby.ai_tools` and [`crossby.hooks`](hooks.md); every other module is internal. Before 1.0, patch releases keep it compatible and a minor release may change it only with a migration note, so pin a minor series (for example `crossby>=0.46,<0.47`). Serialized results carry a `schema_version` of their own.
 
 For the discussion APIs formerly exported by Crossby, use `comitia.api`. [Comitia](https://github.com/ivanviragine/comitia)
