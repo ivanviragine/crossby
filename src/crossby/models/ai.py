@@ -11,6 +11,8 @@ from typing import Any, Literal, Self, cast
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from crossby.models.usage import AccountUsage
+
 _HEADLESS_EVENT_LIMIT = 4096
 _HEADLESS_EVENT_MESSAGE_LIMIT = 64 * 1024
 _HEADLESS_EVENT_PAYLOAD_LIMIT = 256 * 1024
@@ -1428,6 +1430,7 @@ class HeadlessSessionResult(BaseModel):
     turn_id: str | None = None
     conversation_id: str | None = None
     usage: TokenUsage | None = None
+    account_usage: AccountUsage | None = None
     duration_seconds: float = Field(ge=0)
     denials: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()

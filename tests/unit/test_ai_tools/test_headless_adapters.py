@@ -632,7 +632,17 @@ def test_claude_denial_reporting_keeps_only_the_native_count(
 def test_claude_stream_json_progress_never_leaks_native_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    adapter = _adapter(monkeypatch, AIToolID.CLAUDE, _fake_cli(stdout=_jsonl(CLAUDE_STREAM)))
+    rate_limit = {
+        "type": "rate_limit_event",
+        "session_id": CLAUDE_RESULT["session_id"],
+        "rate_limit_info": {
+            "status": "allowed",
+            "unifiedWindows": {"five_hour": {"utilization": 0.2}},
+            "extra": "private quota metadata",
+        },
+    }
+    frames = (*CLAUDE_STREAM[:-1], rate_limit, CLAUDE_STREAM[-1])
+    adapter = _adapter(monkeypatch, AIToolID.CLAUDE, _fake_cli(stdout=_jsonl(frames)))
 
     result = adapter.run_headless_session(
         _request(tmp_path, native_output=HeadlessNativeOutput.JSONL)
@@ -644,6 +654,10 @@ def test_claude_stream_json_progress_never_leaks_native_text(
     kinds = [event.kind for event in result.events]
     assert kinds[0] is HeadlessEventKind.STARTED
     assert HeadlessEventKind.PROGRESS in kinds
+    assert result.account_usage is not None
+    assert result.account_usage.status == "partial"
+    assert result.account_usage.windows[0].used_percent == 20
+    assert "private quota metadata" not in result.model_dump_json()
     _assert_prompt_is_private(result)
 
 

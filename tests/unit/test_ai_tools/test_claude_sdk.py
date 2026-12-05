@@ -1654,6 +1654,10 @@ def test_sdk_rate_limit_notifications_preserve_active_run_and_privacy(
             "rate_limit": {
                 "status": status,
                 "overageDisabledReason": "private task",
+                "unifiedWindows": {
+                    "five_hour": {"utilization": 0.25, "resetsAt": 1796662800},
+                    "seven_day": {"utilization": 0.5},
+                },
                 "extra": "private rate detail",
             },
         },
@@ -1667,6 +1671,8 @@ def test_sdk_rate_limit_notifications_preserve_active_run_and_privacy(
     assert seen[0].uuid == "rate-exact"
     assert seen[0].session_id == "session-exact"
     assert seen[0].rate_limit_info.status == status
+    assert result.account_usage is not None
+    assert [window.used_percent for window in result.account_usage.windows] == [25, 50]
     assert "private task" not in result.model_dump_json()
     assert "private rate detail" not in result.model_dump_json()
     assert all(

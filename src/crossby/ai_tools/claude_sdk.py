@@ -22,6 +22,7 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
+from crossby.ai_tools.account_usage import claude_rate_limit_usage
 from crossby.ai_tools.headless import (
     HeadlessCleanupContext,
     HeadlessRuntimeContext,
@@ -347,8 +348,7 @@ class SDKTransport:
                 raise ValueError("Claude SDK emitted content outside its active run")
         if kind == "rate_limit_event":
             # Pinned SDK notifications do not reopen a turn or finish a run.
-            # Keep their native binding/required shape without exposing quota
-            # details (including arbitrary native reason/raw fields).
+            # Validate native binding before keeping the normalized quota snapshot.
             _identity(frame.get("uuid"))
             _identity(frame.get("session_id"))
             info = frame.get("rate_limit_info")
@@ -517,6 +517,7 @@ class SDKTransport:
                 self.run_complete = False
             self.context.mark_progress()
         elif kind in {"system", "rate_limit_event"}:
+            self.context.record_account_usage(claude_rate_limit_usage(frame))
             self.context.emit(HeadlessEventKind.PROGRESS)
 
     def _record_prompt_accounting(self, frame: dict[str, Any]) -> None:
