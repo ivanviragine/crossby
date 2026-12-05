@@ -39,7 +39,6 @@ def stats(
     from crossby.ai_tools.base import AbstractAITool
     from crossby.ai_tools.transcript import (
         format_count,
-        parse_copilot_transcript,
         parse_transcript_common,
     )
 
@@ -70,7 +69,7 @@ def stats(
                 console.error(f"Unknown AI tool: {tool}")
                 raise typer.Exit(1) from err
         elif "copilot" in transcript_path.name.lower():
-            usage = parse_copilot_transcript(transcript_path)
+            usage = AbstractAITool.get("copilot").parse_transcript(transcript_path)
         else:
             usage = parse_transcript_common(transcript_path)
 

@@ -80,7 +80,11 @@ def read_transcript_excerpt(transcript_path: Path, max_lines: int = 400) -> str:
         return ""
 
     try:
-        content = transcript_path.read_bytes()
+        # Keep memory and scan time bounded even for long-running terminal logs.
+        with transcript_path.open("rb") as stream:
+            stream.seek(0, 2)
+            stream.seek(max(0, stream.tell() - 2 * 1024 * 1024))
+            content = stream.read(2 * 1024 * 1024)
     except OSError:
         return ""
 
@@ -415,7 +419,7 @@ _SESSION_ID_PATTERNS: list[re.Pattern[str]] = [
     # Codex CLI: "codex resume <uuid>"
     re.compile(r"codex\s+resume\s+(" + _UUID_RE + r")", re.IGNORECASE),
     # OpenCode: "opencode -s ses_<alphanum>"
-    re.compile(r"opencode\s+-s\s+(ses_[A-Za-z0-9]+)"),
+    re.compile(r"opencode\s+-s\s+(ses_[A-Za-z0-9_-]+)"),
 ]
 
 

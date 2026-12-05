@@ -79,3 +79,18 @@ def test_menu_style_direct_callback_retains_normal_defaults(tmp_path, capsys):
     path.write_text("Token usage: total=0 input=0 output=0\n")
     stats(path, tool="codex")
     assert "Total tokens" in capsys.readouterr().out
+
+
+def test_copilot_filename_detection_uses_the_last_report_like_explicit_tool(tmp_path):
+    path = tmp_path / "copilot-session.log"
+    path.write_text(
+        "Total usage est. 2 Premium requests\n"
+        "gpt-4.1 100 in, 10 out, 50 cached (Est. 2 Premium requests)\n"
+        "Total usage est. 0 Premium requests\n"
+        "gpt-4.1 0 in, 0 out, 0 cached (Est. 0 Premium requests)\n"
+    )
+    detected = runner.invoke(app, ["stats", str(path)])
+    explicit = runner.invoke(app, ["stats", str(path), "--tool", "copilot"])
+    assert detected.exit_code == explicit.exit_code == 0
+    assert detected.output == explicit.output
+    assert "Input tokens" in detected.output and "100" not in detected.output

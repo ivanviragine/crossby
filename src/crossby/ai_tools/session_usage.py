@@ -290,8 +290,12 @@ def parse_provider_transcript(path: Path, tool: AIToolID) -> TokenUsage:
 
     usage = None
     try:
-        text = read_text_bounded(path, limit=_LIMIT)
-        if text.lstrip().startswith("{"):
+        if not path.is_file():
+            return TokenUsage(raw_transcript_path=path)
+        with path.open("rb") as stream:
+            prefix = stream.read(4096).decode("utf-8-sig", errors="replace")
+        if prefix.lstrip().startswith("{"):
+            text = read_text_bounded(path, limit=_LIMIT).lstrip("\ufeff")
             if tool is AIToolID.CLAUDE:
                 usage = claude_usage(text)
             elif tool is AIToolID.CODEX:

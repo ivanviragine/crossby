@@ -385,3 +385,42 @@ def test_opencode_snapshot_retains_native_history_when_a_fork_rewrites_ids(tmp_p
     )
     # Native 1.x exports do not prove the fork boundary. Never invent a delta.
     assert AbstractAITool.get("opencode").parse_transcript(path).input_tokens == 13
+
+
+@pytest.mark.parametrize(
+    "tool,filename", [("grok", "grok_usage.json"), ("opencode", "opencode_export.json")]
+)
+def test_native_exports_accept_utf8_bom(tmp_path, tool, filename):
+    source = Path(__file__).parents[2] / "fixtures" / "transcripts" / filename
+    path = tmp_path / "export.json"
+    path.write_bytes(b"\xef\xbb\xbf" + source.read_bytes())
+    assert AbstractAITool.get(tool).parse_transcript(path).input_tokens is not None
+
+
+@pytest.mark.parametrize(
+    "tool,footer",
+    [
+        ("claude", "in: 10 out: 2"),
+        ("codex", "Token usage: total=12 input=10 output=2"),
+        (
+            "copilot",
+            "Total usage est. 0 Premium requests\n"
+            "gpt-4.1 10 in, 2 out, 0 cached (Est. 0 Premium requests)",
+        ),
+    ],
+)
+def test_large_terminal_capture_retains_its_exit_summary(tmp_path, tool, footer):
+    path = tmp_path / "large-terminal.log"
+    with path.open("wb") as stream:
+        stream.write(b"Terminal session\n")
+        stream.seek(17 * 1024 * 1024)
+        stream.write(("\n" + footer + "\n").encode())
+    usage = AbstractAITool.get(tool).parse_transcript(path)
+    assert usage.input_tokens == 10 and usage.output_tokens == 2
+
+
+def test_common_parser_preserves_full_opencode_id():
+    from crossby.ai_tools.transcript import extract_token_usage_from_text
+
+    usage = extract_token_usage_from_text("opencode -s ses_sanitized_123-suffix")
+    assert usage.session_id == "ses_sanitized_123-suffix"
