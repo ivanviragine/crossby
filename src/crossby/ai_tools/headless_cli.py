@@ -431,6 +431,7 @@ def frame_streamer(
     provenance_of: Callable[[dict[str, Any]], dict[str, str | None]],
     progress: BoundedProgress | None = None,
     failure_text_of: Callable[[dict[str, Any]], str | None] | None = None,
+    on_frame: Callable[[dict[str, Any]], None] | None = None,
 ) -> StdoutLineHandler:
     """Turn live native JSONL frames into provenance and bounded progress.
 
@@ -461,6 +462,8 @@ def frame_streamer(
                 turn_id=observed.get("turn_id"),
                 conversation_id=observed.get("conversation_id"),
             )
+            if on_frame is not None:
+                on_frame(frame)
             kind = kind_of(frame)
             if kind:
                 progress.note()

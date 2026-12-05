@@ -74,6 +74,19 @@ crossby launch --scene pr-review    # only the skills, agents and MCP servers th
 
 Model, effort, plan mode and autonomy (`--accept-edits`, `--auto`, `--yolo`) map to each tool's own flags. [Launch](https://github.com/ivanviragine/crossby/blob/main/docs/launch.md) · [Scenes](https://github.com/ivanviragine/crossby/blob/main/docs/scenes.md)
 
+## Check current account usage
+
+```bash
+crossby usage
+crossby usage --tool claude --tool grok --json
+```
+
+Read the signed-in account's quota windows for Claude Code, Codex, GitHub Copilot,
+Antigravity CLI, and Grok Build. The JSON output includes the source and observation
+time for each reading. Each tool reports its own availability, so one failed query
+still leaves the other readings visible. The command exits successfully if at least
+one tool reports quota. Use `crossby stats` for token counts from a session transcript.
+
 ## Carry your setup
 
 ```bash

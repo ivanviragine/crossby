@@ -60,11 +60,13 @@ from crossby.cli.stats import stats  # noqa: E402
 from crossby.cli.sync import sync  # noqa: E402
 from crossby.cli.tools import tools_app, update  # noqa: E402
 from crossby.cli.ui import ui  # noqa: E402
+from crossby.cli.usage import usage  # noqa: E402
 
 app.command()(launch)
 app.command()(sync)
 app.command()(convert)
 app.command()(stats)
+app.command()(usage)
 app.command()(handoff)
 app.command()(ask)
 app.command()(init)

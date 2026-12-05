@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import structlog
 
+from crossby.ai_tools.account_usage import claude_rate_limit_usage
 from crossby.ai_tools.base import AbstractAITool
 from crossby.ai_tools.plan_mode import (
     PlanInteractionHandler,
@@ -645,6 +646,11 @@ class ClaudeAdapter(AbstractAITool):
                         provenance_of=lambda frame: {
                             "session_id": non_blank_text(frame.get("session_id"))
                         },
+                        on_frame=lambda frame: context.record_account_usage(
+                            claude_rate_limit_usage(frame)
+                            if frame.get("session_id") == expected_session
+                            else None
+                        ),
                     )
                     if streaming
                     else None

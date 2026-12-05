@@ -43,6 +43,12 @@ raise `HeadlessTransportError` with a bounded, prompt-free partial result.
 `final_json_present` distinguishes an explicit JSON `null` result from missing
 structured output.
 
+Claude Code JSONL and brokered runs may include `account_usage` when the native
+turn reports quota windows. The snapshot includes its observation time, usage
+percentages, and reset times when available. The separate `usage` field reports
+tokens consumed by the session. Use `crossby usage --tool claude` to refresh the
+current account quota on demand.
+
 Existing `supports_headless` / `headless_flag` command construction, interactive
 `launch()`, collected Plan sessions, and handoff summarization are unchanged.
 

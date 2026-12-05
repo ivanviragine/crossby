@@ -34,6 +34,7 @@ from crossby.models.ai import (
     SessionInteractionResponse,
     TokenUsage,
 )
+from crossby.models.usage import AccountUsage
 
 SessionInteractionHandler = Callable[[SessionInteraction], SessionInteractionResponse]
 HeadlessInteractionHandler = SessionInteractionHandler
@@ -345,6 +346,7 @@ class HeadlessRuntimeContext:
         self._terminal_state_lock = threading.Lock()
         self._runtime_stop: _HeadlessStopError | None = None
         self._result: HeadlessSessionResult | None = None
+        self._account_usage: AccountUsage | None = None
         self._provenance: dict[str, Any] = {
             "native_status": None,
             "exit_code": None,
@@ -788,6 +790,11 @@ class HeadlessRuntimeContext:
         """Retain a validated running aggregate before fallible event observers."""
         self.validate_provenance(usage=usage)
         self._provenance["usage"] = usage
+
+    def record_account_usage(self, reading: AccountUsage | None) -> None:
+        """Keep the latest account observation from a native turn."""
+        if reading is not None:
+            self._account_usage = reading
 
     def validate_provenance(
         self,
@@ -1248,6 +1255,7 @@ class HeadlessRuntimeContext:
             denials=tuple(self._denials),
             warnings=tuple(self._warnings),
             failure_reason=self._failure_reason if status in _CLASSIFIED_STATUSES else None,
+            account_usage=self._account_usage,
             **self._provenance,
         )
 
@@ -1291,6 +1299,7 @@ class HeadlessRuntimeContext:
             denials=tuple(self._denials),
             warnings=tuple(self._warnings),
             is_partial=True,
+            account_usage=self._account_usage,
             **self._provenance,
         )
 
