@@ -69,6 +69,7 @@ from crossby.models.ai import (
     RestrictionState,
     SubagentSpawnStatus,
     SubagentSpawnSupport,
+    TokenUsage,
 )
 from crossby.utils.git_worktree import outside_root_git_metadata_dirs
 
@@ -621,6 +622,11 @@ class CodexAdapter(AbstractAITool):
                 sandbox=sandbox,
             ),
         ]
+
+    def parse_transcript(self, transcript_path: Path) -> TokenUsage:
+        from crossby.ai_tools.session_usage import parse_provider_transcript
+
+        return parse_provider_transcript(transcript_path, self.TOOL_ID)
 
     def locate_sessions(self, project_path: Path) -> list[SessionRef]:
         return codex_reader.locate_sessions(project_path)

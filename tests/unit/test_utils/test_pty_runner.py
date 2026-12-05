@@ -473,6 +473,7 @@ class TestProcessGroupTeardown:
         assert events.index("reap") == len(events) - 1, f"signalled after reaping: {events}"
         assert f"signal:{int(signal.SIGKILL)}" in events, f"descendants never killed: {events}"
 
+    @pytest.mark.skipif(not Path("/proc").is_dir(), reason="needs procfs")
     def test_a_naturally_exited_session_is_not_reaped_before_close(self, tmp_path: Path) -> None:
         """The reader thread observes the exit; only close() collects it.
 

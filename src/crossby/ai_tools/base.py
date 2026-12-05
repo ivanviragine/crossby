@@ -1921,6 +1921,17 @@ class AbstractAITool(ABC):
 
         return parse_transcript_common(transcript_path)
 
+    def read_session_usage(self, session_id: str, *, working_dir: Path) -> TokenUsage:
+        """Read a reported usage snapshot for an exact native session ID.
+
+        This is a cumulative snapshot, including earlier resumed turns. Do not
+        sum repeated reads. Unsupported sources or unverifiable bindings return
+        unavailable metrics; this method never selects a recent session.
+        """
+        from crossby.ai_tools.session_usage import read_session_usage
+
+        return read_session_usage(self.TOOL_ID, self.capabilities().binary, session_id, working_dir)
+
     def is_model_compatible(self, model: str) -> bool:
         """Check if a model ID is valid for this tool."""
         return True  # Default: allow all. Override per tool.

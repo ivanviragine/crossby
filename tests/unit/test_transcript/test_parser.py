@@ -244,7 +244,7 @@ class TestCopilotExtraction:
         assert usage.output_tokens == 86
         assert usage.cached_tokens == 33_800
         assert usage.total_tokens == 87_586
-        assert usage.premium_requests is None  # 0 Premium requests -> None
+        assert usage.premium_requests == 0  # A reported zero remains available.
         assert len(usage.model_breakdown) == 1
         assert usage.model_breakdown[0].model == "gpt-4.1"
 

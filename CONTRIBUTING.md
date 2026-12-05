@@ -156,6 +156,14 @@ CLI command
 
 ### Headless vs. interactive launches
 
+`ai_tools/session_usage.py` owns exact native session accounting and recognized
+provider artifacts. These reads are cumulative snapshots, never inferred launch
+deltas. Keep native launch/planning and approval behavior unchanged. Validate the
+full native identity and project binding where available; no latest/title/prefix
+selection. Deduplicate message revisions and replace cumulative snapshots rather
+than adding them. Keep unavailable metrics distinct from zero and preserve each
+provider's cache inclusion semantics. See `docs/interactive-usage.md`.
+
 `build_launch_command` takes two distinct prompt-related parameters:
 - `prompt` — used for batch/headless invocations (one-shot runs, CI), gated by the tool's `headless_flag`.
 - `initial_message` — used for interactive sessions, placed as the first positional arg before any flags.

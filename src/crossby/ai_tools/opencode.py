@@ -796,7 +796,9 @@ class OpenCodeAdapter(AbstractAITool):
         )
 
     def parse_transcript(self, transcript_path: Path) -> TokenUsage:
-        return TokenUsage()
+        from crossby.ai_tools.session_usage import parse_provider_transcript
+
+        return parse_provider_transcript(transcript_path, self.TOOL_ID)
 
     def standardize_model_id(self, raw_model_id: str) -> str:
         """Convert OpenCode's dashed format back to the internal dotted format."""
