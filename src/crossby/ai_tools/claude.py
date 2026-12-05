@@ -395,7 +395,9 @@ class ClaudeAdapter(AbstractAITool):
         return [prompt]
 
     def parse_transcript(self, transcript_path: Path) -> TokenUsage:
-        usage = super().parse_transcript(transcript_path)
+        from crossby.ai_tools.session_usage import parse_provider_transcript
+
+        usage = parse_provider_transcript(transcript_path, self.TOOL_ID)
         # Standardize model IDs from Claude's dashed format to canonical dotted format
         for breakdown in usage.model_breakdown:
             breakdown.model = self.standardize_model_id(breakdown.model)

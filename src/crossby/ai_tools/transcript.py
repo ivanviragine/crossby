@@ -218,11 +218,11 @@ def _extract_copilot_summary(text: str) -> tuple[TokenUsage | None, list[ModelBr
     ]
 
     usage = TokenUsage(
-        total_tokens=total if total > 0 else None,
+        total_tokens=total,
         input_tokens=total_in,
         output_tokens=total_out,
         cached_tokens=total_cached,
-        premium_requests=total_premium if total_premium > 0 else None,
+        premium_requests=total_premium if premium_re.search(text) else None,
         model_breakdown=model_breakdowns,
     )
 
@@ -309,43 +309,30 @@ def _extract_codex_footer(text: str) -> TokenUsage | None:
     output_re = re.compile(r"output\s*=\s*([\d,]+(?:\.\d+)?[kKmM]?)")
     cached_re = re.compile(r"\+\s*([\d,]+(?:\.\d+)?[kKmM]?)\s+cached")
 
-    # Only match if we see "token" + "usage" in the text
-    token_usage_re = re.compile(r"token\s+usage:", re.IGNORECASE)
-    if not token_usage_re.search(text):
+    # Each native footer is a coherent cumulative snapshot. Never mix earlier
+    # counters or unrelated prose with the last reported footer.
+    headers = list(re.finditer(r"Token\s+usage:", text, re.IGNORECASE))
+    if not headers:
         return None
+    # Cursor-position escape sequences can concatenate the TUI and its exit
+    # footer onto one physical line. Start at the last native header itself.
+    line = text[headers[-1].start() :].splitlines()[0]
 
-    total: int | None = None
-    inp: int | None = None
-    out: int | None = None
-    cached: int | None = None
+    def count(pattern: re.Pattern[str]) -> int | None:
+        match = pattern.search(line)
+        return parse_token_count(match.group(1)) if match else None
 
-    tm = total_re.search(text)
-    im = input_re.search(text)
-    om = output_re.search(text)
-    cm = cached_re.search(text)
-
-    if tm:
-        total = parse_token_count(tm.group(1))
-    if im:
-        inp = parse_token_count(im.group(1))
-    if om:
-        out = parse_token_count(om.group(1))
-    if cm:
-        cached = parse_token_count(cm.group(1))
-
+    total, inp, out, cached = (
+        count(pattern) for pattern in (total_re, input_re, output_re, cached_re)
+    )
     if total is None and inp is None and out is None:
         return None
-
-    # Reconstruct total from parts if missing
-    if total is None or total <= 0:
-        total = (inp or 0) + (out or 0) + (cached or 0)
-
-    return TokenUsage(
-        total_tokens=total if total > 0 else None,
-        input_tokens=inp,
-        output_tokens=out,
-        cached_tokens=cached,
-    )
+    # The TUI prints non-cached input and a blended total (input + output),
+    # unlike native rollout counters. Preserve that display scope. An explicit
+    # zero stays zero, and a missing component never becomes an inferred zero.
+    if total is None and inp is not None and out is not None:
+        total = inp + out
+    return TokenUsage(total_tokens=total, input_tokens=inp, output_tokens=out, cached_tokens=cached)
 
 
 def _extract_generic_tokens(text: str) -> TokenUsage | None:
@@ -437,11 +424,10 @@ def _extract_session_id(text: str) -> str | None:
 
     Returns the bare session ID (UUID or token), or ``None`` if none is found.
     """
-    for pattern in _SESSION_ID_PATTERNS:
-        m = pattern.search(text)
-        if m:
-            return m.group(1)
-    return None
+    identities = {
+        match.group(1) for pattern in _SESSION_ID_PATTERNS for match in pattern.finditer(text)
+    }
+    return next(iter(identities)) if len(identities) == 1 else None
 
 
 # ---------------------------------------------------------------------------

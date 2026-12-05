@@ -107,6 +107,10 @@ sys.exit(out.exit_code)
 
 ## Build on it
 
+Read provider usage from an exact native session or a recognized export with the
+[interactive accounting API](https://github.com/ivanviragine/crossby/blob/main/docs/interactive-usage.md). Missing evidence remains
+unavailable; native session totals are cumulative across resumes.
+
 ```python
 from pathlib import Path
 

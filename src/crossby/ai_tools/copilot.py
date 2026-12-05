@@ -207,9 +207,9 @@ class CopilotAdapter(AbstractAITool):
         return ["-i", prompt]
 
     def parse_transcript(self, transcript_path: Path) -> TokenUsage:
-        from crossby.ai_tools.transcript import parse_copilot_transcript
+        from crossby.ai_tools.session_usage import parse_provider_transcript
 
-        return parse_copilot_transcript(transcript_path)
+        return parse_provider_transcript(transcript_path, self.TOOL_ID)
 
     def is_model_compatible(self, model: str) -> bool:
         """Copilot accepts all model IDs."""
