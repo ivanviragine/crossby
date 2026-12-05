@@ -915,7 +915,7 @@ class AntigravityCLIAdapter(AbstractAITool):
         version: str,
         interaction_handler: PlanInteractionHandler | None,
     ) -> PlanSessionResult:
-        """Collect schema-validated output from one exact agy conversation."""
+        """Collect output and final cumulative usage from one exact conversation."""
         from crossby.ai_tools.headless_cli import usage_from
         from crossby.ai_tools.plan_mode import (
             PlanArtifactMalformedError,
@@ -1144,6 +1144,9 @@ class AntigravityCLIAdapter(AbstractAITool):
             binding=PlanSessionBinding.CONVERSATION_ID,
             exit_code=0,
             artifact_id=artifact_id,
+            # Native print envelopes include the conversation's earlier turns,
+            # including --conversation continuations. Keep the final snapshot;
+            # summing question envelopes would count earlier usage again.
             usage=usage_from(
                 response.get("usage"),
                 total="total_tokens",

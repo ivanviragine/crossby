@@ -211,7 +211,23 @@ the accounting associated with its own native run.
 | Legacy Cursor | Headless: final successful print response `usage`, bound to the same fresh session as the completed native plan tool call. ACP: optional `session/prompt` response `usage`, when supplied. Context-window `usage_update.used` is occupancy and cannot supply spent-token counts. |
 | Grok Build | Usage from `session/prompt` completion metadata, when present and bound to the planning session. |
 | OpenCode | Assistant-message usage in the fresh session export, counted once per message ID across the planning steps. |
-| Antigravity CLI | Usage in the final print invocation's JSON response. Earlier question-continuation invocations have their own accounting. |
+| Antigravity CLI | Final cumulative conversation snapshot from the print JSON envelope, including earlier exact-conversation question continuations. Never sum successive envelopes. |
+
+Antigravity's result is a cumulative conversation snapshot, including earlier
+resumed turns. Missing final fields stay unavailable; earlier fields are not
+carried forward or added, and cache reads retain their native category. A final
+zero remains zero. The final envelope must pass the existing conversation,
+status and schema checks before any usage is returned.
+
+A disposable native check on CLI 1.5.25 resumed the same conversation in two
+separate print processes: totals rose from 14,215 to 19,054; output from 572 to
+646; cache reads from 9,133 to 28,746. The final report already included the
+first invocation. This matches the cumulative-envelope semantics documented in
+[Antigravity headless mode](https://antigravity.google/docs/cli/headless/).
+The question callback tests exercise multiple continuations with these native
+counter shapes; the live probe used successful print turns, not a captured
+`WAITING_FOR_INPUT` event. A later question request also returned `SUCCESS` on
+this CLI, so no native waiting-event claim is made for that probe.
 
 Claude's log and OpenCode's export may provide input, output, and cache-read
 counts without a total. Crossby preserves those fields individually. Claude's

@@ -1800,6 +1800,112 @@ class TestExactSessionCliCollectors:
             assert command[command.index("--model") + 1] == "gemini-3.8-flash-medium"
             assert command[command.index("--add-dir") + 1] == str(tmp_path / "reference")
 
+    def test_antigravity_questions_return_the_final_native_cumulative_snapshot(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        native = json.loads((FIXTURES / "antigravity_usage_snapshots.json").read_text())
+        first, last = native["snapshots"]
+        waiting = json.loads((FIXTURES / "antigravity_waiting.json").read_text())
+        success = json.loads((FIXTURES / "antigravity_success.json").read_text())
+        # The counter shapes are native captures; waiting events are simulated.
+        responses = iter(
+            [
+                {**waiting, **first},
+                {**waiting, **first, "question": {**waiting["question"], "id": "tests"}},
+                {**success, **last},
+            ]
+        )
+        monkeypatch.setattr(
+            "crossby.ai_tools.plan_process.run_captured",
+            lambda *_args, **_kwargs: CapturedProcess(0, json.dumps(next(responses)), ""),
+        )
+        result = AbstractAITool.get(AIToolID.ANTIGRAVITY_CLI).run_plan_session(
+            _antigravity_request(tmp_path),
+            lambda _interaction: PlanInteractionResponse(
+                outcome=PlanInteractionOutcome.ANSWERED, option_id="yes"
+            ),
+        )
+        assert result.usage is not None
+        assert result.usage.input_tokens == last["usage"]["input_tokens"] == 18408
+        assert result.usage.output_tokens == last["usage"]["output_tokens"] == 646
+        assert result.usage.total_tokens == last["usage"]["total_tokens"] == 19054
+        assert result.usage.cached_tokens == last["usage"]["cache_read_tokens"] == 28746
+        assert result.usage.session_id == result.session_id
+
+    @pytest.mark.parametrize(
+        "counts,expected",
+        [
+            (None, None),
+            ({}, None),
+            ({"input_tokens": 0}, (0, None, None, None)),
+            (
+                {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "cache_read_tokens": 0},
+                (0, 0, 0, 0),
+            ),
+            ({"output_tokens": 3}, (None, 3, None, None)),
+            ({"cache_read_tokens": 0}, (None, None, None, 0)),
+            ({"input_tokens": True, "output_tokens": -1}, None),
+        ],
+    )
+    def test_antigravity_final_usage_does_not_inherit_or_sum_earlier_fields(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        counts: dict[str, Any] | None,
+        expected: tuple[int | None, ...] | None,
+    ) -> None:
+        waiting = json.loads((FIXTURES / "antigravity_waiting.json").read_text())
+        waiting["usage"] = {
+            "input_tokens": 100,
+            "output_tokens": 10,
+            "total_tokens": 110,
+            "cache_read_tokens": 70,
+        }
+        success = json.loads((FIXTURES / "antigravity_success.json").read_text())
+        success["usage"] = counts
+        responses = iter([waiting, success])
+        monkeypatch.setattr(
+            "crossby.ai_tools.plan_process.run_captured",
+            lambda *_args, **_kwargs: CapturedProcess(0, json.dumps(next(responses)), ""),
+        )
+        result = AbstractAITool.get(AIToolID.ANTIGRAVITY_CLI).run_plan_session(
+            _antigravity_request(tmp_path),
+            lambda _interaction: PlanInteractionResponse(
+                outcome=PlanInteractionOutcome.ANSWERED, option_id="yes"
+            ),
+        )
+        if expected is None:
+            assert result.usage is None
+        else:
+            assert result.usage is not None
+            assert (
+                result.usage.input_tokens,
+                result.usage.output_tokens,
+                result.usage.total_tokens,
+                result.usage.cached_tokens,
+            ) == expected
+            assert result.usage.session_id == result.session_id
+
+    def test_antigravity_does_not_return_usage_from_a_foreign_continuation(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        waiting = json.loads((FIXTURES / "antigravity_waiting.json").read_text())
+        waiting["usage"] = {"input_tokens": 100}
+        foreign = json.loads((FIXTURES / "antigravity_success.json").read_text())
+        foreign.update(conversation_id="another-conversation", usage={"input_tokens": 999999})
+        responses = iter([waiting, foreign])
+        monkeypatch.setattr(
+            "crossby.ai_tools.plan_process.run_captured",
+            lambda *_args, **_kwargs: CapturedProcess(0, json.dumps(next(responses)), ""),
+        )
+        with pytest.raises(PlanBindingMismatchError, match="conversation ID"):
+            AbstractAITool.get(AIToolID.ANTIGRAVITY_CLI).run_plan_session(
+                _antigravity_request(tmp_path),
+                lambda _interaction: PlanInteractionResponse(
+                    outcome=PlanInteractionOutcome.ANSWERED, option_id="yes"
+                ),
+            )
+
     def test_antigravity_exposes_open_ended_questions_as_free_form(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
