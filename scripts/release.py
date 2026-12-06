@@ -19,6 +19,8 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r"\d+\.\d+\.\d+")
+PROPAGATION_ATTEMPTS = 31
+PROPAGATION_DELAY = 10
 
 
 class RegistryPendingError(ValueError):
@@ -71,19 +73,7 @@ def check(root: Path = ROOT, tag: str | None = None) -> dict[str, str]:
         if re.search(r"^## \[v?" + re.escape(version) + r"\]", notes, re.MULTILINE) is None:
             raise ValueError("CHANGELOG.md lacks the release version section")
         head = git(root, "rev-parse", "HEAD")
-        if git(
-            root,
-            "status",
-            "--porcelain",
-            "--",
-            "src",
-            "scripts",
-            "pyproject.toml",
-            "uv.lock",
-            "CHANGELOG.md",
-            ".release-please-manifest.json",
-            "release-please-config.json",
-        ):
+        if git(root, "status", "--porcelain"):
             raise ValueError("Release source must match the checked-out Git commit")
         if git(root, "rev-parse", "refs/tags/" + tag + "^{commit}") != head:
             raise ValueError("Release tag must point to the checked-out commit")
@@ -167,14 +157,14 @@ def verify_registry(
 def check_registry(directory: Path, *, require_all: bool = False) -> None:
     info = project()
     expected = distributions(directory, info)
-    for attempt in range(12 if require_all else 1):
+    for attempt in range(PROPAGATION_ATTEMPTS if require_all else 1):
         try:
             verify_registry(expected, registry(info), require_all=require_all)
             return
         except RegistryPendingError:
-            if attempt == 11:
+            if attempt == PROPAGATION_ATTEMPTS - 1:
                 raise
-            time.sleep(5)
+            time.sleep(PROPAGATION_DELAY)
 
 
 def finalize(tag: str) -> None:

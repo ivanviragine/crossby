@@ -108,8 +108,8 @@ failed jobs for the same tag. The GitHub release remains a draft until public
 verification succeeds. After a successful PyPI upload, rerunning the final
 notes job does not rebuild or upload the package.
 
-Verification allows a short propagation delay between PyPI's metadata API and
-package index. The public install is retried with a refreshed index, without
+Verification allows up to five minutes of backoff for each of PyPI's metadata
+and package-index checks to catch up. The public install refreshes its index without
 parsing resolver error messages. Persistent install failures, incorrect hashes
 and failing CLI checks still stop the release.
 

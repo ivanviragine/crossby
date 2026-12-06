@@ -14,7 +14,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from release import ROOT, distributions, project
+from release import PROPAGATION_ATTEMPTS, PROPAGATION_DELAY, ROOT, distributions, project
 
 
 def run(*args: str, cwd: Path = ROOT, env: dict[str, str] | None = None) -> str:
@@ -36,7 +36,7 @@ def install_public(info: dict[str, str], environment: Path, scratch: Path) -> No
         info["name"],
         requirement,
     ]
-    for attempt in range(12):
+    for attempt in range(PROPAGATION_ATTEMPTS):
         result = subprocess.run(command, cwd=scratch, capture_output=True, text=True)
         print(result.stdout, end="")
         print(result.stderr, end="", file=sys.stderr)
@@ -45,10 +45,10 @@ def install_public(info: dict[str, str], environment: Path, scratch: Path) -> No
         # uv has no structured signal for a missing index version. Bound the
         # install retries without depending on its diagnostic wording. The
         # final installation failure and subsequent CLI checks still stop.
-        if attempt == 11:
+        if attempt == PROPAGATION_ATTEMPTS - 1:
             result.check_returncode()
         print("Public install failed; retrying after a short propagation delay...")
-        time.sleep(5)
+        time.sleep(PROPAGATION_DELAY)
 
 
 def inspect(directory: Path, *, root: Path = ROOT) -> None:

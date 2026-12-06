@@ -107,7 +107,7 @@ def test_public_install_recovers_without_parsing_resolver_messages(
     assert len(commands) == 2
     assert commands[0] == commands[1]
     assert "--refresh-package" in commands[0]
-    assert sleeps == [5]
+    assert sleeps == [10]
 
 
 @pytest.mark.parametrize("message", ["", "An incompatible dependency was found"])
@@ -127,5 +127,5 @@ def test_public_install_never_hides_a_permanent_failure(
     with pytest.raises(subprocess.CalledProcessError) as failure:
         module.install_public({"name": "sample-cli", "version": "1.2.3"}, source, source)
     assert failure.value.stderr == message
-    assert len(commands) == 12
-    assert len(sleeps) == 11
+    assert len(commands) == 31
+    assert sum(sleeps) == 300
