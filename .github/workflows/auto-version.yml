@@ -1,89 +1,69 @@
-name: Auto Version Bump
+name: Prepare Release
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_as:
+        description: Optional exact MAJOR.MINOR.PATCH override for the pending release PR
+        required: false
+        type: string
 
 permissions:
   contents: read
 
+# One pending refresh is sufficient: Release Please scans all unreleased work.
+concurrency:
+  group: release-pr-main
+  cancel-in-progress: false
+
 jobs:
-  version-bump:
-    # Only run when the PR was actually merged
-    if: github.event.pull_request.merged == true
+  release:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - name: Detect bump type
-        id: detect
+      - name: Validate an optional version override
         env:
-          COMMIT_MSG: ${{ github.event.pull_request.title }}
+          RELEASE_AS: ${{ inputs.release_as }}
         run: |
-          MSG="$COMMIT_MSG"
-          FIRST_LINE=$(printf '%s\n' "$MSG" | head -n 1)
-
-          if printf '%s\n' "$MSG" | grep -q 'BREAKING CHANGE'; then
-            echo "bump=major" >> "$GITHUB_OUTPUT"
-          elif printf '%s\n' "$FIRST_LINE" | grep -qE '^[a-z]+(\(.+\))?!:'; then
-            echo "bump=major" >> "$GITHUB_OUTPUT"
-          elif printf '%s\n' "$FIRST_LINE" | grep -qE '^(feat|update)(\(.+\))?:'; then
-            echo "bump=minor" >> "$GITHUB_OUTPUT"
-          elif printf '%s\n' "$FIRST_LINE" | grep -qE '^(fix|docs|refactor|chore|style|perf|test|ci|build|revert)(\(.+\))?:'; then
-            echo "bump=patch" >> "$GITHUB_OUTPUT"
-          else
-            echo "bump=" >> "$GITHUB_OUTPUT"
+          if [[ -n "$RELEASE_AS" && ! "$RELEASE_AS" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version override must be exactly MAJOR.MINOR.PATCH." >&2
+            exit 1
           fi
-
-      - name: Skip if no conventional commit
-        if: steps.detect.outputs.bump == ''
-        run: echo "No conventional commit prefix detected — skipping version bump."
-
-      # Only the trusted base is checked out. The PR title is data.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.detect.outputs.bump != ''
-        with:
-          ref: refs/heads/main
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
-        if: steps.detect.outputs.bump != ''
-        with:
-          version: "latest"
-
-      - name: Set up Python
-        if: steps.detect.outputs.bump != ''
-        run: uv python install 3.13
-
-      - name: Install dependencies
-        if: steps.detect.outputs.bump != ''
-        run: uv sync --all-extras --locked
-
-      - name: Configure git
-        if: steps.detect.outputs.bump != ''
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-      - name: Bump version
-        if: steps.detect.outputs.bump != ''
-        run: uv run python scripts/auto_version.py ${{ steps.detect.outputs.bump }}
-
-      - name: Generate app token
-        if: steps.detect.outputs.bump != ''
+      - name: Generate release App token
         id: app-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
-
-      - name: Push commit and tag
-        if: steps.detect.outputs.bump != ''
+          permission-issues: write
+          permission-pull-requests: write
+      - name: Maintain the release PR or tag its reviewed merge
+        if: inputs.release_as == ''
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      # The pinned action ignores release-as in manifest mode. Its matching CLI
+      # correctly forwards this option to Manifest.fromManifest.
+      - name: Install the matching engine for an explicit version override
+        if: inputs.release_as != ''
+        run: >-
+          npm install --prefix "$RUNNER_TEMP/release-engine" --ignore-scripts
+          --no-audit --no-fund release-please@17.6.0
+      - name: Prepare the explicitly requested release PR
+        if: inputs.release_as != ''
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          RELEASE_AS: ${{ inputs.release_as }}
         run: |
-          tag="v$(uv version --short)"
-          test "$(git rev-parse "refs/tags/$tag^{}")" = "$(git rev-parse HEAD)"
-          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
-            push --atomic origin HEAD:refs/heads/main "refs/tags/$tag"
+          umask 077
+          token_file="$(mktemp "$RUNNER_TEMP/release-token.XXXXXX")"
+          trap 'rm -f "$token_file"' EXIT
+          printf '%s' "$GH_TOKEN" > "$token_file"
+          "$RUNNER_TEMP/release-engine/node_modules/.bin/release-please" release-pr \
+            --repo-url "$GITHUB_REPOSITORY" --target-branch main \
+            --release-as "$RELEASE_AS" --token "$token_file"

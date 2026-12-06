@@ -97,6 +97,11 @@ def is_git_repo() -> bool:
 
 
 def main() -> None:
+    if (ROOT_DIR / "release-please-config.json").exists():
+        raise SystemExit(
+            "Releases are prepared in reviewed PRs. Use the Prepare Release workflow; "
+            "see docs/releases.md. This legacy script no longer edits versions or tags."
+        )
     args = sys.argv[1:]
     dry_run = "--dry-run" in args
     push = "--push" in args

@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Build once, inspect wheel/sdist contents, and clean-install both distributions."""
+
+from __future__ import annotations
+
+import argparse
+import email
+import os
+import subprocess
+import tarfile
+import tempfile
+import zipfile
+from pathlib import Path
+
+from release import ROOT, distributions, project
+
+
+def run(*args: str, cwd: Path = ROOT, env: dict[str, str] | None = None) -> str:
+    return subprocess.check_output(args, cwd=cwd, env=env, text=True).strip()
+
+
+def inspect(directory: Path, *, root: Path = ROOT) -> None:
+    info = project(root)
+    distributions(directory, info)
+    module = info["module"]
+    source = root / "src" / module
+    required = {
+        str(path.relative_to(root / "src")): path.read_bytes()
+        for path in source.rglob("*")
+        if path.is_file()
+        and "__pycache__" not in path.parts
+        and path.suffix in {".py", ".json", ".yaml", ".yml", ".md", ".txt", ".toml"}
+    }
+    wheel = next(directory.glob("*.whl"))
+    with zipfile.ZipFile(wheel) as archive:
+        metadata = [name for name in archive.namelist() if name.endswith(".dist-info/METADATA")]
+        if len(metadata) != 1:
+            raise ValueError("Wheel must contain one distribution metadata file")
+        parsed = email.message_from_bytes(archive.read(metadata[0]))
+        if parsed["Name"] != info["name"] or parsed["Version"] != info["version"]:
+            raise ValueError("Wheel metadata differs from the source release")
+        for name, payload in required.items():
+            if archive.read(name) != payload:
+                raise ValueError("Wheel is missing or changed source data: " + name)
+    with tarfile.open(next(directory.glob("*.tar.gz")), "r:gz") as archive:
+        prefix = archive.getmembers()[0].name.split("/")[0]
+        metadata_file = archive.extractfile(prefix + "/PKG-INFO")
+        if metadata_file is None:
+            raise ValueError("Source archive lacks distribution metadata")
+        parsed = email.message_from_bytes(metadata_file.read())
+        if parsed["Name"] != info["name"] or parsed["Version"] != info["version"]:
+            raise ValueError("Source archive metadata differs from the release")
+        pyproject = archive.extractfile(prefix + "/pyproject.toml")
+        if pyproject is None or pyproject.read() != (root / "pyproject.toml").read_bytes():
+            raise ValueError("Source archive changed the reviewed project metadata")
+        for name, payload in required.items():
+            member = archive.extractfile(prefix + "/src/" + name)
+            if member is None or member.read() != payload:
+                raise ValueError("Source archive is missing or changed source data: " + name)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out-dir", type=Path)
+    parser.add_argument("--published", action="store_true")
+    args = parser.parse_args()
+    info = project()
+    with tempfile.TemporaryDirectory(prefix="release-package-") as temporary:
+        scratch = Path(temporary)
+        if args.published:
+            environment = scratch / "public-venv"
+            run(
+                "uv",
+                "venv",
+                "--no-project",
+                "--python",
+                os.environ.get("PACKAGE_PYTHON", "3.13"),
+                str(environment),
+                cwd=scratch,
+            )
+            run(
+                "uv",
+                "pip",
+                "install",
+                "--python",
+                str(environment / "bin" / "python"),
+                "--index-url",
+                "https://pypi.org/simple",
+                "--refresh-package",
+                info["name"],
+                info["name"] + "==" + info["version"],
+                cwd=scratch,
+            )
+            command = str(environment / "bin" / info["command"])
+            env = dict(os.environ, PYTHONPATH="")
+            if run(command, "--version", cwd=scratch, env=env).split()[-1:] != [info["version"]]:
+                raise ValueError("Published CLI does not report the release version")
+            run(command, "--help", cwd=scratch, env=env)
+            print("Public PyPI clean install passed")
+            return
+        directory = args.out_dir.resolve() if args.out_dir else scratch / "dist"
+        directory.mkdir(parents=True, exist_ok=True)
+        if list(directory.iterdir()):
+            raise ValueError("Build output directory must be empty")
+        env = dict(os.environ)
+        env["PYTHONPATH"] = ""
+        env["SOURCE_DATE_EPOCH"] = run("git", "show", "-s", "--format=%ct", "HEAD")
+        run("uv", "build", "--out-dir", str(directory), env=env)
+        inspect(directory)
+        requirements = scratch / "runtime.txt"
+        run(
+            "uv",
+            "export",
+            "--locked",
+            "--no-hashes",
+            "--no-dev",
+            "--no-emit-project",
+            "--no-editable",
+            "--output-file",
+            str(requirements),
+        )
+        artifact_paths = [directory / name for name in sorted(distributions(directory, info))]
+        for index, artifact in enumerate(artifact_paths):
+            environment = scratch / ("venv-" + str(index))
+            run(
+                "uv",
+                "venv",
+                "--no-project",
+                "--python",
+                os.environ.get("PACKAGE_PYTHON", "3.13"),
+                str(environment),
+                cwd=scratch,
+            )
+            executable = environment / "bin" / "python"
+            run(
+                "uv",
+                "pip",
+                "install",
+                "--python",
+                str(executable),
+                "--strict",
+                "--requirements",
+                str(requirements),
+                cwd=scratch,
+            )
+            run(
+                "uv",
+                "pip",
+                "install",
+                "--python",
+                str(executable),
+                "--no-deps",
+                str(artifact),
+                cwd=scratch,
+            )
+            command = str(environment / "bin" / info["command"])
+            output = run(command, "--version", cwd=scratch, env=env)
+            if output.split()[-1:] != [info["version"]]:
+                raise ValueError("Installed CLI does not report the release version")
+            run(command, "--help", cwd=scratch, env=env)
+            run(str(executable), "-c", "import " + info["module"], cwd=scratch, env=env)
+            print("Clean install passed: " + artifact.name)
+
+
+if __name__ == "__main__":
+    main()

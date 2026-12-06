@@ -14,11 +14,11 @@ done
 
 if $run_lint; then
     echo "=== Lint + format check ==="
-    uv run ruff check src/ tests/
-    uv run ruff format --check src/ tests/
+    uv run ruff check src/ tests/ scripts/release.py scripts/check_package.py
+    uv run ruff format --check src/ tests/ scripts/release.py scripts/check_package.py
 fi
 
 if $run_types; then
     echo "=== Type check ==="
-    uv run mypy src/crossby/
+    uv run mypy src/crossby/ scripts/release.py scripts/check_package.py
 fi

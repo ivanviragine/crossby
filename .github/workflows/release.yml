@@ -1,31 +1,29 @@
-name: Create Release
+name: Finalize Release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_call:
+    inputs:
+      tag:
+        description: Validated release tag whose distributions were uploaded
+        required: true
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   release:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      # Published (not draft) on purpose. A draft release never fires the
-      # `release: [published]` event, which is what stranded v0.12.1-v0.12.3 as
-      # drafts while PyPI stayed on 0.12.0.
-      #
-      # publish.yml does NOT rely on this release firing an event: GitHub
-      # deliberately does not trigger workflows from events raised with
-      # secrets.GITHUB_TOKEN, so a release created here can never start another
-      # workflow run. publish.yml keys off the same tag push instead.
-      - name: Create release
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+      - name: Fetch the reviewed main branch explicitly
+        run: git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+      - name: Publish the verified GitHub release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" \
-            --verify-tag --title "$GITHUB_REF_NAME" \
-            --generate-notes
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: python3 scripts/release.py finalize --tag "$RELEASE_TAG"
