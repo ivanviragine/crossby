@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.82.3](https://github.com/ivanviragine/crossby/compare/v0.82.2...v0.82.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* **release:** align propagation waits and tagged checkout checks ([#315](https://github.com/ivanviragine/crossby/issues/315)) ([16f2361](https://github.com/ivanviragine/crossby/commit/16f236109bdcd9cd9cb8962ab64e72a4f543c573))
+
 ## [0.82.2](https://github.com/ivanviragine/crossby/compare/v0.82.1...v0.82.2) (2026-12-06)
 
 
