@@ -57,6 +57,7 @@ from crossby.models.ai import (
     HeadlessFailureReason as FailureReason,
 )
 from crossby.models.config import MCPServerConfig
+from crossby.models.usage_history import RunUsage, UsageAttempt, UsageHistoryReport
 from crossby.routes import COMPANIES, Route, RouteError, company_name, family_of, route
 from crossby.services.ask import (
     ENVELOPE_VERSION,
@@ -89,6 +90,12 @@ from crossby.services.ask import (
     run_ask,
     run_cancellable,
     run_preflight,
+)
+from crossby.services.usage_history import (
+    UsageHistoryError,
+    query_usage_attempts,
+    record_usage_attempt,
+    resolve_usage_project,
 )
 from crossby.services.workspaces import (
     OwnedWorkspace,
@@ -141,7 +148,11 @@ __all__ = [
     "RestrictionState",
     "Route",
     "RouteError",
+    "RunUsage",
     "TextOutput",
+    "UsageAttempt",
+    "UsageHistoryError",
+    "UsageHistoryReport",
     "UsageReport",
     "Workspace",
     "WorkspaceChangedError",
@@ -161,8 +172,11 @@ __all__ = [
     "preflight",
     "project_files",
     "provision",
+    "query_usage_attempts",
     "read_grants",
+    "record_usage_attempt",
     "render_envelope",
+    "resolve_usage_project",
     "route",
     "run_cancellable",
     "tool_display_name",
