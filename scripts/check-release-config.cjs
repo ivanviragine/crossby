@@ -52,6 +52,8 @@ async function verifyBundledEngine() {
   const installed = JSON.parse(fs.readFileSync(path.join(engine, 'package.json'), 'utf8'));
   assert.equal(installed.version, lock.packages['node_modules/release-please'].version,
     'CI must exercise the exact engine in the pinned action; update the npm pin too');
+  assert.ok(workflow.includes('release-please@' + installed.version),
+    'The manual override CLI must use the matching engine too');
   // Exercise the actual SDK path: draft creation must also create the tag and
   // bind the draft to the full merge SHA, rather than a moving branch name.
   const { GitHubApi } = require(path.join(engine, 'build/src/github-api.js'));
@@ -74,6 +76,35 @@ async function verifyBundledEngine() {
   assert.equal(requests[0][1].ref, 'refs/tags/v99.98.97');
   assert.equal(requests[1][1].draft, true);
   assert.equal(requests[1][1].target_commitish, sha);
-  console.log('Pinned engine, version updaters and draft/tag lifecycle checks passed');
+  // Unlike the action's manifest path, the CLI forwards --release-as. Exercise
+  // its real parser and manifest loader, replacing only network and mutations.
+  const { GitHub } = require(path.join(engine, 'build/src/github.js'));
+  const { Manifest } = require(path.join(engine, 'build/src/manifest.js'));
+  const { parser } = require(path.join(engine, 'build/src/bin/release-please.js'));
+  const originalCreate = GitHub.create;
+  const originalCreatePRs = Manifest.prototype.createPullRequests;
+  let overrideChecked = false;
+  GitHub.create = async () => ({
+    repository: { owner: 'test', repo: 'test', defaultBranch: 'main' },
+    getFileJson: async filename => JSON.parse(read(filename)),
+  });
+  Manifest.prototype.createPullRequests = async function () {
+    const actual = this.repositoryConfig['.'];
+    assert.equal(actual.releaseAs, version.toString());
+    assert.equal(actual.packageName, original.project.name);
+    assert.equal(actual.draft, true);
+    assert.equal(actual.forceTag, true);
+    overrideChecked = true;
+    return [];
+  };
+  try {
+    await parser.parseAsync(['release-pr', '--repo-url', 'test/test',
+      '--target-branch', 'main', '--release-as', version.toString()]);
+    assert.ok(overrideChecked, 'The CLI must load a manifest with the requested version');
+  } finally {
+    GitHub.create = originalCreate;
+    Manifest.prototype.createPullRequests = originalCreatePRs;
+  }
+  console.log('Pinned engine, version updaters, override and draft/tag lifecycle checks passed');
 }
 verifyBundledEngine().catch(error => { console.error(error); process.exitCode = 1; });

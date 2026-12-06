@@ -36,8 +36,9 @@ an authorized agent. The automation never enables auto-merge itself.
 - A `!` or `BREAKING CHANGE:` footer produces a major release, including for
   packages below 1.0. The same policy applies across the four repositories.
 - Documentation, tests and maintenance changes can accumulate until the next
-  release-worthy change. Use an explicit override when deliberately shipping a
-  maintenance-only batch.
+  release-worthy change. Use a `fix:` commit for a maintenance correction that
+  needs a package release; an override alone does not make hidden changelog
+  entries release-worthy.
 - Crossby consumers keep independent version ranges. A new Crossby API can
   require a dependency-update PR in its consumers; it does not force identical
   package versions or simultaneous releases.
@@ -50,11 +51,15 @@ gh workflow run auto-version.yml --ref main -f release_as=X.Y.Z
 ```
 
 Use a real `MAJOR.MINOR.PATCH` value above the published version. Review the
-resulting release PR. Do not edit the manifest as an ordinary version-bump
+resulting release PR. The override chooses the version for that refresh; if
+another merge refreshes the PR, request the override again before merging the
+release. Do not edit the manifest as an ordinary version-bump
 shortcut. Keep the explicit package and lockfile updaters in
 `release-please-config.json`: `release-contract` exercises the actual engine
 bundled in the pinned action and verifies that dependency resolutions survive
-the update. Update its engine pin alongside any release-action upgrade.
+the update. The explicit override uses the matching CLI because the pinned
+action does not forward that input in manifest mode. The contract also exercises
+this CLI path. Update both engine pins alongside any release-action upgrade.
 
 ## One-time GitHub App configuration
 
