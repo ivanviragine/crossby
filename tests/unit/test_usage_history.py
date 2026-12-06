@@ -51,7 +51,7 @@ def attempt(project: Path, attempt_id: str, **kwargs) -> UsageAttempt:
 
 
 def test_empty_history_is_read_only(local_history):
-    assert query_usage_attempts() == []
+    assert query_usage_attempts().attempts == ()
     assert not local_history.parent.exists()
 
 
@@ -61,7 +61,7 @@ def test_concurrent_recorders_count_attempts_once(tmp_path, local_history):
     with ThreadPoolExecutor(max_workers=8) as executor:
         writes = list(executor.map(record_usage_attempt, records * 3))
     assert sum(writes) == 12
-    assert set(a.attempt_id for a in query_usage_attempts()) == {str(n) for n in range(12)}
+    assert set(a.attempt_id for a in query_usage_attempts().attempts) == {str(n) for n in range(12)}
     assert S_IMODE(local_history.stat().st_mode) == 0o600
     assert S_IMODE(local_history.parent.stat().st_mode) == 0o700
 
@@ -75,6 +75,29 @@ def test_unsupported_store_schema_is_preserved(tmp_path, local_history):
         record_usage_attempt(attempt(tmp_path, "next"))
     with pytest.raises(UsageHistoryError, match="schema version 99"):
         query_usage_attempts()
+
+
+def test_populated_database_without_a_version_is_not_reported_as_empty(tmp_path, local_history):
+    record_usage_attempt(attempt(tmp_path, "first"))
+    with sqlite3.connect(local_history) as db:
+        db.execute("PRAGMA user_version = 0")
+    with pytest.raises(UsageHistoryError, match="no schema version"):
+        query_usage_attempts()
+    with pytest.raises(UsageHistoryError, match="no schema version"):
+        record_usage_attempt(attempt(tmp_path, "next"))
+
+
+def test_invalid_row_does_not_hide_other_attempts(tmp_path, local_history):
+    record_usage_attempt(attempt(tmp_path, "first"))
+    record_usage_attempt(attempt(tmp_path, "second"))
+    with sqlite3.connect(local_history) as db:
+        db.execute("UPDATE attempts SET record = '{}' WHERE attempt_id = 'first'")
+    report = query_usage_attempts()
+    assert report.skipped_records == 1
+    assert [a.attempt_id for a in report.attempts] == ["second"]
+    result = CliRunner().invoke(app, ["stats", "--all-projects", "--json"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["skipped_records"] == 1
 
 
 def test_projects_follow_git_worktrees_but_keep_separate_repos(tmp_path):
@@ -106,9 +129,37 @@ def test_projects_follow_git_worktrees_but_keep_separate_repos(tmp_path):
     assert resolve_usage_project(nested) == canonical
     assert resolve_usage_project(clone) != canonical
     assert resolve_usage_project(tmp_path) == tmp_path.resolve()
-    assert record_usage_attempt(attempt(canonical, "linked", working_dir=linked))
+    assert record_usage_attempt(attempt(nested, "linked", working_dir=linked))
     assert record_usage_attempt(attempt(resolve_usage_project(clone), "clone"))
-    assert [a.attempt_id for a in query_usage_attempts(project=canonical)] == ["linked"]
+    report = query_usage_attempts(project=canonical)
+    assert [a.attempt_id for a in report.attempts] == ["linked"]
+    assert report.attempts[0].project == canonical
+
+
+def test_project_filters_normalize_symlink_aliases(tmp_path):
+    canonical = tmp_path / "project"
+    canonical.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(canonical, target_is_directory=True)
+    record_usage_attempt(attempt(alias, "first"))
+    for key in (alias, canonical):
+        assert query_usage_attempts(project=key).attempts[0].project == canonical.resolve()
+
+
+def test_separate_metadata_and_bare_repositories_use_their_own_key(tmp_path):
+    checkout = tmp_path / "checkout"
+    metadata = tmp_path / "metadata"
+    bare = tmp_path / "bare.git"
+    subprocess.run(
+        ["git", "init", "--separate-git-dir", str(metadata), str(checkout)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True)
+    record_usage_attempt(attempt(checkout, "checkout"))
+    record_usage_attempt(attempt(bare, "bare"))
+    for folder, expected in [(checkout, metadata), (bare, bare)]:
+        assert query_usage_attempts(project=folder).attempts[0].project == expected.resolve()
 
 
 def test_date_filters_use_exact_utc_boundaries(tmp_path):
@@ -116,8 +167,8 @@ def test_date_filters_use_exact_utc_boundaries(tmp_path):
     before = local - timedelta(microseconds=1)
     for attempt_id, instant in [("before", before), ("in", local), ("after", START + timedelta(1))]:
         record_usage_attempt(attempt(tmp_path, attempt_id, started_at=instant, finished_at=instant))
-    records = query_usage_attempts(since=START, until=START + timedelta(days=1))
-    assert [a.attempt_id for a in records] == ["in"]
+    report = query_usage_attempts(since=START, until=START + timedelta(days=1))
+    assert [a.attempt_id for a in report.attempts] == ["in"]
 
 
 def test_cli_uses_invocation_totals_including_failed_attempts(tmp_path):

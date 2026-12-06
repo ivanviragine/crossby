@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from datetime import UTC, date, datetime, time
 from pathlib import Path
@@ -17,7 +16,6 @@ from crossby.models.usage_history import UsageAttempt
 from crossby.services.usage_history import (
     UsageHistoryError,
     query_usage_attempts,
-    resolve_usage_project,
 )
 from crossby.ui.console import console
 
@@ -182,8 +180,8 @@ def _show_history(
     project: Path | None, since: str | None, until: str | None, as_json: bool
 ) -> None:
     try:
-        attempts = query_usage_attempts(
-            project=resolve_usage_project(project) if project is not None else None,
+        report = query_usage_attempts(
+            project=project,
             since=_date_boundary(since, "--since"),
             until=_date_boundary(until, "--until"),
         )
@@ -193,13 +191,11 @@ def _show_history(
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     if as_json:
-        typer.echo(
-            json.dumps(
-                {"schema_version": 1, "attempts": [a.model_dump(mode="json") for a in attempts]},
-                allow_nan=False,
-            )
-        )
+        typer.echo(report.model_dump_json())
         return
+    if report.skipped_records:
+        console.warn(f"Skipped {report.skipped_records} invalid usage records.")
+    attempts = report.attempts
     if not attempts:
         console.info("No recorded attempts match this history query.")
         return
@@ -218,6 +214,8 @@ def _show_history(
     table.add_column("Project")
     table.add_column("Tool / model / effort")
     table.add_column("Runs", justify="right")
+    table.add_column("Input tokens", justify="right")
+    table.add_column("Output tokens", justify="right")
     table.add_column("Total tokens", justify="right")
     table.add_column("Premium requests", justify="right")
     table.add_column("Reported USD", justify="right")
@@ -227,6 +225,8 @@ def _show_history(
             Text(project_path),
             Text(f"{tool} / {model} / {effort}"),
             str(len(runs)),
+            _reported([u.input_tokens for u in usage], len(runs)),
+            _reported([u.output_tokens for u in usage], len(runs)),
             _reported([u.total_tokens for u in usage], len(runs)),
             _reported([u.premium_requests for u in usage], len(runs)),
             _reported([u.reported_cost_usd for u in usage], len(runs)),

@@ -4,12 +4,15 @@
 that use Crossby's usage API. Filter by project or worktree with
 `--project PATH`. The `--since` and `--until` options use UTC dates and filter
 by start time. The first date is inclusive and the second is exclusive.
-`--json` returns the individual records and their accounting scope.
+`--json` returns the individual records, their accounting scope, and the
+number of invalid records skipped by the report.
 
 The database lives at `${XDG_STATE_HOME:-~/.local/state}/crossby/usage/history.sqlite3`.
 It stores run metadata and reported counters. The original app owns prompts,
 transcripts, and workflow state. Linked Git worktrees share a project key.
-Separate clones keep separate keys.
+Separate clones keep separate keys. Repositories with a separate Git metadata
+directory use that shared directory as their project key where there is no
+conventional checkout root.
 
 ## Recording from an app
 
@@ -51,4 +54,4 @@ except UsageHistoryError as error:
 Use timezone-aware timestamps and only report metrics that the provider
 returned. Use `scope="session"` for cumulative snapshots. The first write for an
 attempt ID is kept, so replay can use the same ID. `query_usage_attempts` returns
-the records for use in app reports or estimates.
+a report with matching attempts and a count of any unreadable rows.

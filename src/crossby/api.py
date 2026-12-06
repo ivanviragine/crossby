@@ -57,7 +57,7 @@ from crossby.models.ai import (
     HeadlessFailureReason as FailureReason,
 )
 from crossby.models.config import MCPServerConfig
-from crossby.models.usage_history import RunUsage, UsageAttempt
+from crossby.models.usage_history import RunUsage, UsageAttempt, UsageHistoryReport
 from crossby.routes import COMPANIES, Route, RouteError, company_name, family_of, route
 from crossby.services.ask import (
     ENVELOPE_VERSION,
@@ -152,6 +152,7 @@ __all__ = [
     "TextOutput",
     "UsageAttempt",
     "UsageHistoryError",
+    "UsageHistoryReport",
     "UsageReport",
     "Workspace",
     "WorkspaceChangedError",

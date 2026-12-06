@@ -76,3 +76,13 @@ class UsageAttempt(BaseModel):
         if self.finished_at < self.started_at:
             raise ValueError("An attempt cannot finish before it starts")
         return self
+
+
+class UsageHistoryReport(BaseModel):
+    """Matching attempts and the number of invalid rows omitted from the result."""
+
+    model_config = ConfigDict(frozen=True)
+
+    schema_version: Literal[1] = 1
+    attempts: tuple[UsageAttempt, ...] = ()
+    skipped_records: _Count = 0

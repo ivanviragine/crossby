@@ -100,7 +100,7 @@ Crossby reports metadata recorded by apps using the shared usage API. Linked
 Git worktrees share a project, and reported invocation totals stay separate
 from cumulative native session readings. Use `crossby stats TRANSCRIPT` or
 `crossby stats --session ID --tool TOOL` to inspect one session.
-[Usage history guide](docs/usage-history.md)
+[Usage history guide](https://github.com/ivanviragine/crossby/blob/main/docs/usage-history.md)
 
 ## Carry your setup
 

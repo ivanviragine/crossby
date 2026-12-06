@@ -11,7 +11,7 @@ from stat import S_IMODE
 
 from pydantic import ValidationError
 
-from crossby.models.usage_history import UsageAttempt
+from crossby.models.usage_history import UsageAttempt, UsageHistoryReport
 from crossby.utils.git_worktree import git_common_directory
 
 _SCHEMA_VERSION = 1
@@ -24,7 +24,9 @@ class UsageHistoryError(RuntimeError):
 def resolve_usage_project(directory: Path) -> Path:
     """Return a shared project key for linked worktrees and nested directories.
 
-    Separate clones keep separate keys. For a non-Git workspace, supply its root.
+    Separate clones keep separate keys. Bare repositories and repositories
+    with separate metadata directories use the shared Git directory when it
+    has no conventional checkout root. For a non-Git workspace, supply its root.
     """
     root = directory.resolve()
     common = git_common_directory(root)
@@ -57,6 +59,11 @@ def _version(db: sqlite3.Connection) -> int:
     version = int(db.execute("PRAGMA user_version").fetchone()[0])
     if version not in {0, _SCHEMA_VERSION}:
         raise UsageHistoryError(f"Unsupported usage history schema version {version}")
+    if (
+        version == 0
+        and db.execute("SELECT 1 FROM sqlite_schema WHERE name = 'attempts'").fetchone()
+    ):
+        raise UsageHistoryError("The existing usage history has no schema version")
     return version
 
 
@@ -68,6 +75,9 @@ def record_usage_attempt(attempt: UsageAttempt) -> bool:
     :class:`UsageHistoryError` without changing the provider run outcome.
     """
     try:
+        project = resolve_usage_project(attempt.project)
+        if project != attempt.project:
+            attempt = attempt.model_copy(update={"project": project})
         path = _database()
         _prepare_database(path)
         with closing(sqlite3.connect(path)) as db, db:
@@ -114,11 +124,11 @@ def query_usage_attempts(
     project: Path | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
-) -> list[UsageAttempt]:
+) -> UsageHistoryReport:
     """Read attempts sorted by start time, using an inclusive/exclusive range.
 
-    Pass the canonical project key from :func:`resolve_usage_project` to select
-    one project. An empty history is returned before any records are written.
+    Pass a project or worktree path to select one project. The report counts
+    unreadable rows so callers can detect a partial history.
     """
     start, end = _timestamp(since), _timestamp(until)
     if start is not None and end is not None and start >= end:
@@ -127,7 +137,7 @@ def query_usage_attempts(
     parameters: list[str] = []
     if project is not None:
         clauses.append("project = ?")
-        parameters.append(str(project))
+        parameters.append(str(resolve_usage_project(project)))
     if start is not None:
         clauses.append("started_at >= ?")
         parameters.append(start)
@@ -141,12 +151,18 @@ def query_usage_attempts(
     try:
         path = _database()
         if not path.exists():
-            return []
+            return UsageHistoryReport()
         with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+            db.execute("BEGIN")
             if _version(db) == 0:
-                return []
-            return [
-                UsageAttempt.model_validate_json(row[0]) for row in db.execute(query, parameters)
-            ]
-    except (OSError, sqlite3.Error, ValidationError) as exc:
+                return UsageHistoryReport()
+            attempts: list[UsageAttempt] = []
+            skipped_records = 0
+            for (record,) in db.execute(query, parameters):
+                try:
+                    attempts.append(UsageAttempt.model_validate_json(record))
+                except ValidationError:
+                    skipped_records += 1
+            return UsageHistoryReport(attempts=tuple(attempts), skipped_records=skipped_records)
+    except (OSError, sqlite3.Error) as exc:
         raise UsageHistoryError(f"Could not read usage history: {exc}") from exc
