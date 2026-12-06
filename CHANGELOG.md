@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.83.0](https://github.com/ivanviragine/crossby/compare/v0.82.3...v0.83.0) (2026-12-06)
+
+
+### Features
+
+* **usage:** record usage across projects ([#319](https://github.com/ivanviragine/crossby/issues/319)) ([836e516](https://github.com/ivanviragine/crossby/commit/836e516c5a9032bbdf6a003d830116a8b08ae1bb)), closes [#317](https://github.com/ivanviragine/crossby/issues/317)
+
 ## [0.82.3](https://github.com/ivanviragine/crossby/compare/v0.82.2...v0.82.3) (2026-12-06)
 
 
