@@ -87,7 +87,12 @@ def test_changelog_section_is_required_before_tagged_publication(
         release.check(source, "v1.2.3")
 
 
-def test_tag_identity_and_source_changes_are_checked(release: ModuleType, source: Path) -> None:
+@pytest.mark.parametrize(
+    "filename", ["src/sample/injected.py", "README.md", "tests/injected.py", "docs/unreviewed.md"]
+)
+def test_tag_identity_and_source_changes_are_checked(
+    release: ModuleType, source: Path, filename: str
+) -> None:
     def git(*args: str) -> str:
         return subprocess.check_output(
             [
@@ -110,7 +115,9 @@ def test_tag_identity_and_source_changes_are_checked(release: ModuleType, source
     git("tag", "v1.2.3")
     git("update-ref", "refs/remotes/origin/main", "HEAD")
     assert release.check(source, "v1.2.3")["version"] == "1.2.3"
-    (source / "src/sample/injected.py").write_text("raise RuntimeError('unreviewed')\n")
+    injected = source / filename
+    injected.parent.mkdir(parents=True, exist_ok=True)
+    injected.write_text("unreviewed source\n")
     with pytest.raises(ValueError, match="Git commit"):
         release.check(source, "v1.2.3")
     git("add", ".")
@@ -159,6 +166,50 @@ def test_complete_registry_verification_accepts_only_matching_hashes(release: Mo
         ]
     }
     release.verify_registry(expected, uploaded, require_all=True)
+
+
+def test_registry_recovers_after_more_than_a_minute_of_propagation(
+    release: ModuleType, source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[object] = []
+    sleeps: list[int] = []
+    monkeypatch.setattr(release, "project", lambda: {"name": "sample-cli", "version": "1.2.3"})
+    monkeypatch.setattr(release, "distributions", lambda directory, info: {"sample.whl": "abc"})
+
+    def registry(info: object) -> dict[str, object] | None:
+        calls.append(info)
+        if len(calls) <= 20:
+            return None
+        return {"urls": [{"filename": "sample.whl", "digests": {"sha256": "abc"}}]}
+
+    monkeypatch.setattr(release, "registry", registry)
+    monkeypatch.setattr(release.time, "sleep", sleeps.append)
+    release.check_registry(source, require_all=True)
+    assert len(calls) == 21
+    assert sum(sleeps) == 200
+
+
+@pytest.mark.parametrize("require_all", [False, True])
+def test_registry_waits_only_after_publication_and_stops_at_its_budget(
+    release: ModuleType, source: Path, monkeypatch: pytest.MonkeyPatch, require_all: bool
+) -> None:
+    calls: list[object] = []
+    sleeps: list[int] = []
+    monkeypatch.setattr(release, "project", lambda: {"name": "sample-cli", "version": "1.2.3"})
+    monkeypatch.setattr(release, "distributions", lambda directory, info: {"sample.whl": "abc"})
+
+    def registry(info: object) -> None:
+        calls.append(info)
+
+    monkeypatch.setattr(release, "registry", registry)
+    monkeypatch.setattr(release.time, "sleep", sleeps.append)
+    if require_all:
+        with pytest.raises(release.RegistryPendingError):
+            release.check_registry(source, require_all=True)
+    else:
+        release.check_registry(source)
+    assert len(calls) == (31 if require_all else 1)
+    assert sum(sleeps) == (300 if require_all else 0)
 
 
 def test_distribution_filenames_must_match_release(

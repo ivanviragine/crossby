@@ -1,6 +1,7 @@
 // Exercise the actual updaters bundled in the pinned Release Please action.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const engine = process.env.RELEASE_PLEASE_MODULE;
 if (!engine) throw new Error('Set RELEASE_PLEASE_MODULE to the installed release-please package');
@@ -83,11 +84,18 @@ async function verifyBundledEngine() {
   const { parser } = require(path.join(engine, 'build/src/bin/release-please.js'));
   const originalCreate = GitHub.create;
   const originalCreatePRs = Manifest.prototype.createPullRequests;
+  const tokenDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'release-cli-contract-'));
+  const tokenPath = path.join(tokenDirectory, 'token');
+  fs.writeFileSync(tokenPath, 'contract-test-token\n', { mode: 0o600 });
   let overrideChecked = false;
-  GitHub.create = async () => ({
-    repository: { owner: 'test', repo: 'test', defaultBranch: 'main' },
-    getFileJson: async filename => JSON.parse(read(filename)),
-  });
+  GitHub.create = async options => {
+    assert.equal(options.token, 'contract-test-token',
+      'The CLI must read the token file before authenticating');
+    return {
+      repository: { owner: 'test', repo: 'test', defaultBranch: 'main' },
+      getFileJson: async filename => JSON.parse(read(filename)),
+    };
+  };
   Manifest.prototype.createPullRequests = async function () {
     const actual = this.repositoryConfig['.'];
     assert.equal(actual.releaseAs, version.toString());
@@ -99,11 +107,12 @@ async function verifyBundledEngine() {
   };
   try {
     await parser.parseAsync(['release-pr', '--repo-url', 'test/test',
-      '--target-branch', 'main', '--release-as', version.toString()]);
+      '--target-branch', 'main', '--release-as', version.toString(), '--token', tokenPath]);
     assert.ok(overrideChecked, 'The CLI must load a manifest with the requested version');
   } finally {
     GitHub.create = originalCreate;
     Manifest.prototype.createPullRequests = originalCreatePRs;
+    fs.rmSync(tokenDirectory, { recursive: true, force: true });
   }
   console.log('Pinned engine, version updaters, override and draft/tag lifecycle checks passed');
 }
