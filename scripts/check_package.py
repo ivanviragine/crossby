@@ -7,8 +7,10 @@ import argparse
 import email
 import os
 import subprocess
+import sys
 import tarfile
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -17,6 +19,36 @@ from release import ROOT, distributions, project
 
 def run(*args: str, cwd: Path = ROOT, env: dict[str, str] | None = None) -> str:
     return subprocess.check_output(args, cwd=cwd, env=env, text=True).strip()
+
+
+def install_public(info: dict[str, str], environment: Path, scratch: Path) -> None:
+    """Allow the simple index to catch up with the already verified PyPI upload."""
+    requirement = info["name"] + "==" + info["version"]
+    command = [
+        "uv",
+        "pip",
+        "install",
+        "--python",
+        str(environment / "bin" / "python"),
+        "--index-url",
+        "https://pypi.org/simple",
+        "--refresh-package",
+        info["name"],
+        requirement,
+    ]
+    for attempt in range(12):
+        result = subprocess.run(command, cwd=scratch, capture_output=True, text=True)
+        print(result.stdout, end="")
+        print(result.stderr, end="", file=sys.stderr)
+        if result.returncode == 0:
+            return
+        # uv has no structured signal for a missing index version. Bound the
+        # install retries without depending on its diagnostic wording. The
+        # final installation failure and subsequent CLI checks still stop.
+        if attempt == 11:
+            result.check_returncode()
+        print("Public install failed; retrying after a short propagation delay...")
+        time.sleep(5)
 
 
 def inspect(directory: Path, *, root: Path = ROOT) -> None:
@@ -78,19 +110,7 @@ def main() -> None:
                 str(environment),
                 cwd=scratch,
             )
-            run(
-                "uv",
-                "pip",
-                "install",
-                "--python",
-                str(environment / "bin" / "python"),
-                "--index-url",
-                "https://pypi.org/simple",
-                "--refresh-package",
-                info["name"],
-                info["name"] + "==" + info["version"],
-                cwd=scratch,
-            )
+            install_public(info, environment, scratch)
             command = str(environment / "bin" / info["command"])
             env = dict(os.environ, PYTHONPATH="")
             if run(command, "--version", cwd=scratch, env=env).split()[-1:] != [info["version"]]:
