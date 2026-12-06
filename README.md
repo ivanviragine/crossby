@@ -193,6 +193,7 @@ Per-tool flag mappings and adapter internals live in [CONTRIBUTING.md](https://g
 
 ## Documentation
 
+- [Releases](https://github.com/ivanviragine/crossby/blob/main/docs/releases.md) — release approval, publishing, setup and recovery.
 - [Sync](https://github.com/ivanviragine/crossby/blob/main/docs/sync.md) — what gets synced, strategies, manual-fix blocks, revocation.
 - [Scenes](https://github.com/ivanviragine/crossby/blob/main/docs/scenes.md) — task-shaped scenes, session-scoped launches, isolated worktrees, authoring.
 - [Handoff](https://github.com/ivanviragine/crossby/blob/main/docs/handoff.md) — continue a session in another tool.
