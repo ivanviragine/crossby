@@ -1,0 +1,161 @@
+"""The public usage history API and its CLI report."""
+
+import json
+import sqlite3
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
+from stat import S_IMODE
+
+import pytest
+from typer.testing import CliRunner
+
+from crossby.api import (
+    RunUsage,
+    UsageAttempt,
+    UsageHistoryError,
+    query_usage_attempts,
+    record_usage_attempt,
+    resolve_usage_project,
+)
+from crossby.cli.main import app
+
+START = datetime(2026, 12, 1, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def local_history(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    return state / "crossby" / "usage" / "history.sqlite3"
+
+
+def attempt(project: Path, attempt_id: str, **kwargs) -> UsageAttempt:
+    return UsageAttempt(
+        **(
+            {
+                "attempt_id": attempt_id,
+                "app": "example",
+                "workflow": "review",
+                "project": project,
+                "started_at": START,
+                "finished_at": START + timedelta(minutes=1),
+                "tool": "codex",
+                "model": "gpt-6-sol",
+                "outcome": "succeeded",
+            }
+            | kwargs
+        )
+    )
+
+
+def test_empty_history_is_read_only(local_history):
+    assert query_usage_attempts() == []
+    assert not local_history.parent.exists()
+
+
+def test_concurrent_recorders_count_attempts_once(tmp_path, local_history):
+    project = tmp_path / "repo"
+    records = [attempt(project, str(n)) for n in range(12)]
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        writes = list(executor.map(record_usage_attempt, records * 3))
+    assert sum(writes) == 12
+    assert set(a.attempt_id for a in query_usage_attempts()) == {str(n) for n in range(12)}
+    assert S_IMODE(local_history.stat().st_mode) == 0o600
+    assert S_IMODE(local_history.parent.stat().st_mode) == 0o700
+
+
+def test_unsupported_store_schema_is_preserved(tmp_path, local_history):
+    attempt_one = attempt(tmp_path, "first")
+    assert record_usage_attempt(attempt_one)
+    with sqlite3.connect(local_history) as db:
+        db.execute("PRAGMA user_version = 99")
+    with pytest.raises(UsageHistoryError, match="schema version 99"):
+        record_usage_attempt(attempt(tmp_path, "next"))
+    with pytest.raises(UsageHistoryError, match="schema version 99"):
+        query_usage_attempts()
+
+
+def test_projects_follow_git_worktrees_but_keep_separate_repos(tmp_path):
+    def git(*args):
+        subprocess.run(["git", *args], check=True, capture_output=True)
+
+    root = tmp_path / "project"
+    linked = tmp_path / "linked"
+    clone = tmp_path / "clone"
+    git("init", str(root))
+    git(
+        "-C",
+        str(root),
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.test",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "initial",
+    )
+    git("-C", str(root), "worktree", "add", "--detach", str(linked))
+    git("clone", str(root), str(clone))
+    nested = linked / "src"
+    nested.mkdir()
+
+    canonical = resolve_usage_project(root)
+    assert resolve_usage_project(nested) == canonical
+    assert resolve_usage_project(clone) != canonical
+    assert resolve_usage_project(tmp_path) == tmp_path.resolve()
+    assert record_usage_attempt(attempt(canonical, "linked", working_dir=linked))
+    assert record_usage_attempt(attempt(resolve_usage_project(clone), "clone"))
+    assert [a.attempt_id for a in query_usage_attempts(project=canonical)] == ["linked"]
+
+
+def test_date_filters_use_exact_utc_boundaries(tmp_path):
+    local = START.astimezone(timezone(timedelta(hours=-3)))
+    before = local - timedelta(microseconds=1)
+    for attempt_id, instant in [("before", before), ("in", local), ("after", START + timedelta(1))]:
+        record_usage_attempt(attempt(tmp_path, attempt_id, started_at=instant, finished_at=instant))
+    records = query_usage_attempts(since=START, until=START + timedelta(days=1))
+    assert [a.attempt_id for a in records] == ["in"]
+
+
+def test_cli_uses_invocation_totals_including_failed_attempts(tmp_path):
+    run = RunUsage(scope="invocation", source="native", total_tokens=0, reported_cost_usd=0)
+    failed = attempt(tmp_path.resolve(), "failed", usage=run, outcome="failed")
+    assert record_usage_attempt(failed)
+    assert not record_usage_attempt(failed.model_copy(update={"outcome": "succeeded"}))
+    snapshot = RunUsage(scope="session", source="native", total_tokens=12345)
+    record_usage_attempt(attempt(tmp_path.resolve(), "snapshot", usage=snapshot))
+    record_usage_attempt(attempt(tmp_path / "other", "other"))
+    runner = CliRunner()
+    arguments = ["stats", "--all-projects", "--project", str(tmp_path), "--since", "2026-12-01"]
+
+    result = runner.invoke(app, arguments, terminal_width=160)
+    assert result.exit_code == 0, result.output
+    assert "0 (1/2)" in result.output
+    assert "12,345" not in result.output
+    result = runner.invoke(app, [*arguments, "--json"])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data["schema_version"] == 1
+    assert len(data["attempts"]) == 2
+    failed, snapshot = data["attempts"]
+    assert failed["outcome"] == "failed"
+    assert failed["usage"]["reported_cost_usd"] == 0
+    assert failed["usage"]["input_tokens"] is None
+    assert snapshot["usage"]["scope"] == "session"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--json"],
+        ["--all-projects", "--session", "id", "--tool", "codex"],
+        ["--all-projects", "--since", "invalid"],
+        ["--all-projects", "--since", "2026-12-02", "--until", "2026-12-01"],
+    ],
+)
+def test_cli_rejects_incompatible_history_flags(arguments):
+    result = CliRunner().invoke(app, ["stats", *arguments])
+    assert result.exit_code == 2, result.output

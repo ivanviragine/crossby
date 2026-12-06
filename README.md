@@ -87,7 +87,20 @@ time until each reset. Usage above 80%, 90%, and 95% gets one, two, and three
 warning icons, respectively. JSON output includes the source and observation time
 for each reading. Each tool reports its own availability, so one failed query
 still leaves the other readings visible. The command exits successfully if at least
-one tool reports quota. Use `crossby stats` for token counts from a session transcript.
+one tool reports quota.
+
+## Report usage across projects
+
+```bash
+crossby stats --all-projects
+crossby stats --all-projects --project . --since 2026-12-01 --json
+```
+
+Crossby reports metadata recorded by apps using the shared usage API. Linked
+Git worktrees share a project, and reported invocation totals stay separate
+from cumulative native session readings. Use `crossby stats TRANSCRIPT` or
+`crossby stats --session ID --tool TOOL` to inspect one session.
+[Usage history guide](docs/usage-history.md)
 
 ## Carry your setup
 

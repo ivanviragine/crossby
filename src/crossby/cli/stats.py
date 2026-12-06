@@ -1,12 +1,24 @@
-"""crossby stats — parse session transcripts for token usage."""
+"""Read usage from a transcript, a native session, or shared history."""
 
 from __future__ import annotations
 
+import json
+from collections import defaultdict
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import Annotated
 
 import typer
+from rich.markup import escape
+from rich.table import Table
+from rich.text import Text
 
+from crossby.models.usage_history import UsageAttempt
+from crossby.services.usage_history import (
+    UsageHistoryError,
+    query_usage_attempts,
+    resolve_usage_project,
+)
 from crossby.ui.console import console
 
 
@@ -30,12 +42,37 @@ def stats(
             help="Native session's project directory.",
         ),
     ] = Path("."),
+    all_projects: Annotated[
+        bool, typer.Option("--all-projects", help="Report usage from shared run history.")
+    ] = False,
+    project: Annotated[
+        Path | None, typer.Option("--project", help="Filter history by a project or worktree path.")
+    ] = None,
+    since: Annotated[
+        str | None, typer.Option("--since", help="First UTC start date to include (YYYY-MM-DD).")
+    ] = None,
+    until: Annotated[
+        str | None, typer.Option("--until", help="First UTC start date to exclude (YYYY-MM-DD).")
+    ] = None,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print machine-readable run history.")
+    ] = False,
 ) -> None:
-    """Parse a session transcript and display token usage statistics.
+    """Display token usage from a transcript, native session, or run history.
 
     Automatically detects the transcript format (Claude, Copilot, Codex, or
     generic). Optionally specify --tool for tool-specific parsing.
     """
+    if all_projects:
+        if transcript_path is not None or session is not None or tool is not None:
+            raise typer.BadParameter(
+                "--all-projects cannot be combined with a transcript or session."
+            )
+        _show_history(project, since, until, as_json)
+        return
+    if project is not None or since is not None or until is not None or as_json:
+        raise typer.BadParameter("History filters and --json require --all-projects.")
+
     from crossby.ai_tools.base import AbstractAITool
     from crossby.ai_tools.transcript import (
         format_count,
@@ -127,3 +164,81 @@ def stats(
                 tokens += f" ({mb.premium_requests} premium)"
             breakdown_rows.append((mb.model, tokens))
         console.summary_table(breakdown_rows, title="Per-Model Breakdown")
+
+
+def _date_boundary(value: str | None, option: str) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        day = date.fromisoformat(value)
+        if day.isoformat() != value:
+            raise ValueError("Expected a calendar date")
+        return datetime.combine(day, time.min, tzinfo=UTC)
+    except ValueError as exc:
+        raise typer.BadParameter("Expected YYYY-MM-DD.", param_hint=option) from exc
+
+
+def _show_history(
+    project: Path | None, since: str | None, until: str | None, as_json: bool
+) -> None:
+    try:
+        attempts = query_usage_attempts(
+            project=resolve_usage_project(project) if project is not None else None,
+            since=_date_boundary(since, "--since"),
+            until=_date_boundary(until, "--until"),
+        )
+    except UsageHistoryError as exc:
+        console.error(escape(str(exc)))
+        raise typer.Exit(1) from exc
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    if as_json:
+        typer.echo(
+            json.dumps(
+                {"schema_version": 1, "attempts": [a.model_dump(mode="json") for a in attempts]},
+                allow_nan=False,
+            )
+        )
+        return
+    if not attempts:
+        console.info("No recorded attempts match this history query.")
+        return
+
+    groups: dict[tuple[str, str, str, str], list[UsageAttempt]] = defaultdict(list)
+    for attempt in attempts:
+        key = (
+            str(attempt.project),
+            attempt.tool.value,
+            attempt.model or "—",
+            attempt.effort or "—",
+        )
+        groups[key].append(attempt)
+
+    table = Table(title="Usage history", header_style="header.title")
+    table.add_column("Project")
+    table.add_column("Tool / model / effort")
+    table.add_column("Runs", justify="right")
+    table.add_column("Total tokens", justify="right")
+    table.add_column("Premium requests", justify="right")
+    table.add_column("Reported USD", justify="right")
+    for (project_path, tool, model, effort), runs in sorted(groups.items()):
+        usage = [r.usage for r in runs if r.usage is not None and r.usage.scope == "invocation"]
+        table.add_row(
+            Text(project_path),
+            Text(f"{tool} / {model} / {effort}"),
+            str(len(runs)),
+            _reported([u.total_tokens for u in usage], len(runs)),
+            _reported([u.premium_requests for u in usage], len(runs)),
+            _reported([u.reported_cost_usd for u in usage], len(runs)),
+        )
+    console.out.print(table)
+    console.info("Per-run totals. Fractions show how many runs reported a value.")
+
+
+def _reported(values: list[int | float | None], total_runs: int) -> str:
+    known = [value for value in values if value is not None]
+    if not known:
+        return "—"
+    total = sum(known)
+    rendered = f"{total:,}" if isinstance(total, int) else f"{total:,.6f}".rstrip("0").rstrip(".")
+    return rendered if len(known) == total_runs else f"{rendered} ({len(known)}/{total_runs})"

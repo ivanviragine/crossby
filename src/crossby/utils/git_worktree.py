@@ -46,6 +46,21 @@ _GIT_TERMINATE_GRACE_SECONDS = 0.2
 _CONTAMINATING_GIT_ENV = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 
 
+def git_common_directory(working_dir: Path) -> Path | None:
+    """Return the canonical metadata directory shared by a repo's worktrees."""
+    lines = _run_git(working_dir, "--path-format=absolute", "--git-common-dir")
+    if lines is None or len(lines) != 1:
+        return None
+    path = Path(lines[0])
+    if not path.is_absolute():
+        return None
+    try:
+        common = path.resolve()
+        return common if _looks_like_git_metadata(common) else None
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
 def outside_root_git_metadata_dirs(
     working_dir: Path,
     *,
