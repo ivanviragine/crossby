@@ -146,6 +146,15 @@ def test_project_filters_normalize_symlink_aliases(tmp_path):
         assert query_usage_attempts(project=key).attempts[0].project == canonical.resolve()
 
 
+def test_failed_git_probe_cannot_split_a_project(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    subprocess.run(["git", "init", str(root)], check=True, capture_output=True)
+    monkeypatch.setattr("crossby.services.usage_history.git_common_directory", lambda _path: None)
+    with pytest.raises(UsageHistoryError, match="Could not resolve the Git repository"):
+        record_usage_attempt(attempt(root, "first"))
+    assert query_usage_attempts().attempts == ()
+
+
 def test_separate_metadata_and_bare_repositories_use_their_own_key(tmp_path):
     checkout = tmp_path / "checkout"
     metadata = tmp_path / "metadata"

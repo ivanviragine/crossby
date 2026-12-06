@@ -27,10 +27,16 @@ def resolve_usage_project(directory: Path) -> Path:
     Separate clones keep separate keys. Bare repositories and repositories
     with separate metadata directories use the shared Git directory when it
     has no conventional checkout root. For a non-Git workspace, supply its root.
+    Unreadable Git metadata raises :class:`UsageHistoryError` so a recorder can retry.
     """
-    root = directory.resolve()
-    common = git_common_directory(root)
+    try:
+        root = directory.resolve()
+        common = git_common_directory(root)
+    except (OSError, RuntimeError) as exc:
+        raise UsageHistoryError(f"Could not resolve usage project {directory}: {exc}") from exc
     if common is None:
+        if any((parent / ".git").exists() for parent in (root, *root.parents)):
+            raise UsageHistoryError(f"Could not resolve the Git repository for {directory}")
         return root
     return common.parent if common.name == ".git" else common
 
@@ -129,6 +135,9 @@ def query_usage_attempts(
 
     Pass a project or worktree path to select one project. The report counts
     unreadable rows so callers can detect a partial history.
+
+    Raises :class:`ValueError` for naive timestamps or a reversed or empty
+    interval, and :class:`UsageHistoryError` for storage or project lookup failures.
     """
     start, end = _timestamp(since), _timestamp(until)
     if start is not None and end is not None and start >= end:

@@ -232,7 +232,7 @@ def _show_history(
             _reported([u.reported_cost_usd for u in usage], len(runs)),
         )
     console.out.print(table)
-    console.info("Per-run totals. Fractions show how many runs reported a value.")
+    console.info("Fractions show how many runs reported a per-invocation value.")
 
 
 def _reported(values: list[int | float | None], total_runs: int) -> str:
