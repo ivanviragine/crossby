@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.82.2](https://github.com/ivanviragine/crossby/compare/v0.82.1...v0.82.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** tolerate PyPI package index propagation ([#313](https://github.com/ivanviragine/crossby/issues/313)) ([fdcb411](https://github.com/ivanviragine/crossby/commit/fdcb4115848fca842e16ce849848aaa8f670a8da))
+
 ## [0.82.1](https://github.com/ivanviragine/crossby/compare/v0.82.0...v0.82.1) (2026-12-06)
 
 
