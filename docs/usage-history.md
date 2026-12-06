@@ -7,7 +7,9 @@ by start time. The first date is inclusive and the second is exclusive.
 `--json` returns the individual records, their accounting scope, and the
 number of invalid records skipped by the report.
 
-The database lives at `${XDG_STATE_HOME:-~/.local/state}/crossby/usage/history.sqlite3`.
+On Unix the database lives at `${XDG_STATE_HOME:-~/.local/state}/crossby/usage/history.sqlite3`.
+On Windows it lives at `%LOCALAPPDATA%\crossby\usage\history.sqlite3` and
+inherits the profile directory's access controls.
 It stores run metadata and reported counters. The original app owns prompts,
 transcripts, and workflow state. Linked Git worktrees share a project key.
 Separate clones keep separate keys. Repositories with a separate Git metadata

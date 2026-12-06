@@ -1,12 +1,14 @@
 """The public usage history API and its CLI report."""
 
 import json
+import os
 import sqlite3
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from stat import S_IMODE
+from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
@@ -20,6 +22,7 @@ from crossby.api import (
     resolve_usage_project,
 )
 from crossby.cli.main import app
+from crossby.services import usage_history
 
 START = datetime(2026, 12, 1, tzinfo=UTC)
 
@@ -28,6 +31,7 @@ START = datetime(2026, 12, 1, tzinfo=UTC)
 def local_history(tmp_path, monkeypatch):
     state = tmp_path / "state"
     monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    monkeypatch.setenv("LOCALAPPDATA", str(state))
     return state / "crossby" / "usage" / "history.sqlite3"
 
 
@@ -62,8 +66,23 @@ def test_concurrent_recorders_count_attempts_once(tmp_path, local_history):
         writes = list(executor.map(record_usage_attempt, records * 3))
     assert sum(writes) == 12
     assert set(a.attempt_id for a in query_usage_attempts().attempts) == {str(n) for n in range(12)}
-    assert S_IMODE(local_history.stat().st_mode) == 0o600
-    assert S_IMODE(local_history.parent.stat().st_mode) == 0o700
+    if os.name == "posix":
+        assert S_IMODE(local_history.stat().st_mode) == 0o600
+        assert S_IMODE(local_history.parent.stat().st_mode) == 0o700
+
+
+def test_windows_uses_local_app_data_without_posix_mode_checks(tmp_path, monkeypatch):
+    local_app_data = tmp_path / "AppData" / "Local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local_app_data))
+    windows_os = SimpleNamespace(**(vars(os) | {"name": "nt"}))
+    monkeypatch.setattr(usage_history, "os", windows_os)
+    path = local_app_data / "crossby" / "usage" / "history.sqlite3"
+    path.parent.mkdir(parents=True)
+    path.parent.chmod(0o755)
+    assert record_usage_attempt(attempt(tmp_path, "first"))
+    path.chmod(0o644)
+    assert record_usage_attempt(attempt(tmp_path, "second"))
+    assert len(query_usage_attempts().attempts) == 2
 
 
 def test_unsupported_store_schema_is_preserved(tmp_path, local_history):

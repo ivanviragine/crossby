@@ -42,20 +42,32 @@ def resolve_usage_project(directory: Path) -> Path:
 
 
 def _database() -> Path:
-    state = Path(os.environ.get("XDG_STATE_HOME", ""))
-    if not state.is_absolute():
-        state = Path.home() / ".local" / "state"
+    if os.name == "nt":
+        state = Path(os.environ.get("LOCALAPPDATA", ""))
+        if not state.is_absolute():
+            state = Path.home() / "AppData" / "Local"
+    else:
+        state = Path(os.environ.get("XDG_STATE_HOME", ""))
+        if not state.is_absolute():
+            state = Path.home() / ".local" / "state"
     return state / "crossby" / "usage" / "history.sqlite3"
 
 
 def _prepare_database(path: Path) -> None:
     path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-    if path.parent.is_symlink() or S_IMODE(path.parent.stat().st_mode) & 0o077:
+    # Windows inherits access controls from the per-user app data directory.
+    if path.parent.is_symlink() or (
+        os.name == "posix" and S_IMODE(path.parent.stat().st_mode) & 0o077
+    ):
         raise UsageHistoryError("The usage history directory must be private to the user")
     try:
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError as exc:
-        if path.is_symlink() or not path.is_file() or S_IMODE(path.stat().st_mode) & 0o077:
+        if (
+            path.is_symlink()
+            or not path.is_file()
+            or (os.name == "posix" and S_IMODE(path.stat().st_mode) & 0o077)
+        ):
             raise UsageHistoryError("The usage history database must be a private file") from exc
     else:
         os.close(descriptor)
