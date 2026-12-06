@@ -108,6 +108,11 @@ failed jobs for the same tag. The GitHub release remains a draft until public
 verification succeeds. After a successful PyPI upload, rerunning the final
 notes job does not rebuild or upload the package.
 
+Verification allows a short propagation delay between PyPI's metadata API and
+package index. The public install is retried with a refreshed index, without
+parsing resolver error messages. Persistent install failures, incorrect hashes
+and failing CLI checks still stop the release.
+
 To restart publishing explicitly, dispatch the workflow **at the tag**, rather
 than at `main` with only a tag input:
 

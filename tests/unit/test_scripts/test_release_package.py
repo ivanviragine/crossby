@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import subprocess
 import tarfile
 import zipfile
 from pathlib import Path
@@ -83,3 +84,48 @@ def test_source_archive_must_preserve_reviewed_project_metadata(
     )
     with pytest.raises(ValueError, match="project metadata"):
         module.inspect(directory, root=source)
+
+
+def test_public_install_recovers_without_parsing_resolver_messages(
+    artifacts: tuple[ModuleType, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module, source, _ = artifacts
+    commands: list[list[str]] = []
+    sleeps: list[int] = []
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        if len(commands) == 1:
+            return subprocess.CompletedProcess(
+                command, 1, "", "The package index is still updating"
+            )
+        return subprocess.CompletedProcess(command, 0, "installed\n", "")
+
+    monkeypatch.setattr(module.subprocess, "run", run)
+    monkeypatch.setattr(module.time, "sleep", sleeps.append)
+    module.install_public({"name": "sample-cli", "version": "1.2.3"}, source, source)
+    assert len(commands) == 2
+    assert commands[0] == commands[1]
+    assert "--refresh-package" in commands[0]
+    assert sleeps == [5]
+
+
+@pytest.mark.parametrize("message", ["", "An incompatible dependency was found"])
+def test_public_install_never_hides_a_permanent_failure(
+    artifacts: tuple[ModuleType, Path, Path], monkeypatch: pytest.MonkeyPatch, message: str
+) -> None:
+    module, source, _ = artifacts
+    commands: list[list[str]] = []
+    sleeps: list[int] = []
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 1, "", message)
+
+    monkeypatch.setattr(module.subprocess, "run", run)
+    monkeypatch.setattr(module.time, "sleep", sleeps.append)
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        module.install_public({"name": "sample-cli", "version": "1.2.3"}, source, source)
+    assert failure.value.stderr == message
+    assert len(commands) == 12
+    assert len(sleeps) == 11
