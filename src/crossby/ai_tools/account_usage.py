@@ -34,6 +34,7 @@ _TOOL_SOURCES = {
     AIToolID.GROK: ("grok", "Grok Build", "grok usage"),
 }
 USAGE_TOOLS = tuple(_TOOL_SOURCES)
+AccountScope = tuple[AIToolID, Path | None]
 _TIMEOUT_SECONDS = 15.0
 _CLAUDE_WINDOWS = {"five_hour": "5 hours", "seven_day": "7 days"}
 _CLAUDE_USAGE_ROW = re.compile(
@@ -49,19 +50,32 @@ def usage_tool_name(tool: AIToolID) -> str:
     return _TOOL_SOURCES[tool][1]
 
 
-def read_account_usage(
-    tools: Sequence[AIToolID], *, identify_account: bool = False
-) -> list[tuple[AIToolID, AccountUsage]]:
+def read_account_usage(tools: Sequence[AIToolID]) -> list[tuple[AIToolID, AccountUsage]]:
     """Read each selected account in parallel, preserving requested order."""
-    if not tools:
+    return [
+        (tool, usage) for (tool, _), usage in _read_scopes([(tool, None) for tool in tools], False)
+    ]
+
+
+def read_capacity_usage(scopes: Sequence[AccountScope]) -> dict[AccountScope, AccountUsage]:
+    """Probe native capacity scopes with identity when the tool reports it."""
+    return dict(_read_scopes(scopes, True))
+
+
+def _read_scopes(
+    scopes: Sequence[AccountScope], identify_account: bool
+) -> list[tuple[AccountScope, AccountUsage]]:
+    if not scopes:
         return []
     with (
         TemporaryDirectory(prefix="crossby-usage-") as directory,
         ThreadPoolExecutor(max_workers=len(USAGE_TOOLS)) as executor,
     ):
-        cwd = Path(directory)
-        readings = executor.map(lambda tool: _read_tool_usage(tool, cwd, identify_account), tools)
-        return list(zip(tools, readings, strict=True))
+        readings = executor.map(
+            lambda scope: _read_tool_usage(scope[0], scope[1] or Path(directory), identify_account),
+            scopes,
+        )
+        return list(zip(scopes, readings, strict=True))
 
 
 def _read_tool_usage(tool: AIToolID, cwd: Path, identify_account: bool) -> AccountUsage:

@@ -62,8 +62,8 @@ a report with matching attempts and a count of any unreadable rows.
 
 Use `preview_capacity` from `crossby.api` with one or more `CapacityTarget`
 objects. Pass the directory where the native command will run and the concrete
-tool, model, and effort. All candidates in a single preview share the same
-account snapshots. The API makes no model calls.
+tool, model, and effort. Candidates that share a native launch scope reuse
+one account snapshot per preview. The API makes no model calls.
 
 For each candidate, the preview reports the provider source and time, the
 quota windows Crossby could bind to the launch, and the most constraining
@@ -74,8 +74,8 @@ Apply your own eligibility, freshness, and paid-usage policy before selection.
 
 Crossby can bind an included model on supported Grok Build weekly plans and
 an explicit model in a native Antigravity CLI group to their reported pools.
-An Antigravity pool key applies within the preview only, because the quota
-command omits a stable account identity. Unverified model-to-pool mappings
+An Antigravity pool key applies within the preview and launch directory only,
+because the quota command omits a stable account identity. Unverified model-to-pool mappings
 from other tools are informational. Custom launches and resumed sessions
 need their own binding evidence.
 
@@ -85,6 +85,8 @@ and both previews, then include its returned charges when recording the
 attempt. Pass `overlapping=True` if another invocation on that account was
 active. Crossby requires a verified, unchanged pool and reset boundary before
 using an account delta and excludes known overlapping attempts in history.
+An exhausted window can hide consumption, so its account delta is omitted.
+A Grok plan change starts a new series because the percentage scale can change.
 Activity from other clients can still affect deltas.
 
 Set the same `workflow` on the target and recorded attempt to enable estimates.

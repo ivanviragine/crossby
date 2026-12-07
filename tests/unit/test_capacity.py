@@ -145,12 +145,11 @@ def test_batch_reuses_account_reads_and_keeps_paid_usage_out_of_headroom(tmp_pat
     }
     calls = []
 
-    def read(tools, *, identify_account):
-        assert identify_account
-        calls.append(tuple(tools))
-        return [(tool, readings[tool]) for tool in tools]
+    def read(scopes):
+        calls.append(tuple(scopes))
+        return {scope: readings[scope[0]] for scope in scopes}
 
-    monkeypatch.setattr(capacity, "read_account_usage", read)
+    monkeypatch.setattr(capacity, "read_capacity_usage", read)
     grok, composer, third_party, neon, carbon, codex = preview_capacity(
         [
             _target(tmp_path, "grok-4.7"),
@@ -161,7 +160,13 @@ def test_batch_reuses_account_reads_and_keeps_paid_usage_out_of_headroom(tmp_pat
             _target(tmp_path, "gpt-6.2-sol", tool=AIToolID.CODEX),
         ]
     )
-    assert calls == [(AIToolID.GROK, AIToolID.ANTIGRAVITY_CLI, AIToolID.CODEX)]
+    assert calls == [
+        (
+            (AIToolID.GROK, tmp_path.resolve()),
+            (AIToolID.ANTIGRAVITY_CLI, tmp_path.resolve()),
+            (AIToolID.CODEX, None),
+        )
+    ]
     assert grok.status == composer.status == "available"
     assert composer.windows[0].pool_key == grok.windows[0].pool_key
     assert composer.windows[0].account_verified
@@ -179,7 +184,12 @@ def test_batch_reuses_account_reads_and_keeps_paid_usage_out_of_headroom(tmp_pat
 
 def test_custom_launch_and_ambient_key_do_not_read_the_default_account(tmp_path, monkeypatch):
     monkeypatch.setenv("XAI_API_KEY", "overridden")
-    monkeypatch.setattr(capacity, "read_account_usage", lambda tools, **kwargs: list(tools))
+
+    def read(scopes):
+        assert not scopes
+        return {}
+
+    monkeypatch.setattr(capacity, "read_capacity_usage", read)
     previews = preview_capacity(
         [_target(tmp_path), _target(tmp_path, tool=AIToolID.CODEX, launch="custom")]
     )
@@ -193,9 +203,7 @@ def test_stale_and_reset_readings_do_not_look_like_known_headroom(tmp_path, monk
     incomplete = _antigravity_reading(now)
     incomplete = incomplete.model_copy(update={"windows": incomplete.windows[:1]})
     reads = iter([stale, reset, incomplete])
-    monkeypatch.setattr(
-        capacity, "read_account_usage", lambda tools, **kwargs: [(tools[0], next(reads))]
-    )
+    monkeypatch.setattr(capacity, "read_capacity_usage", lambda scopes: {scopes[0]: next(reads)})
     [first] = preview_capacity([_target(tmp_path)])
     [second] = preview_capacity([_target(tmp_path)])
     [third] = preview_capacity([_target(tmp_path, "gemini-4-neon", tool=AIToolID.ANTIGRAVITY_CLI)])
@@ -204,7 +212,9 @@ def test_stale_and_reset_readings_do_not_look_like_known_headroom(tmp_path, monk
     assert third.status == "partial" and third.windows[0].remaining_percent == 10
 
 
-@pytest.mark.parametrize("change", ["match", "reset", "account", "overlap", "zero", "late"])
+@pytest.mark.parametrize(
+    "change", ["match", "partial", "reset", "account", "overlap", "zero", "late", "exhausted"]
+)
 def test_measurement_respects_window_identity_timing_and_overlap(tmp_path, monkeypatch, change):
     now = datetime.now(UTC)
     started = now - timedelta(seconds=22)
@@ -212,20 +222,20 @@ def test_measurement_respects_window_identity_timing_and_overlap(tmp_path, monke
     first = _grok_reading(now, observed_at=started - timedelta(seconds=1))
     second = _grok_reading(
         now,
-        used=80 if change == "zero" else 85,
+        used={"zero": 80, "exhausted": 100}.get(change, 85),
         account_key="account-b" if change == "account" else "account-a",
         resets_at=now + timedelta(days=3) if change == "reset" else None,
     )
+    if change == "partial":
+        second = second.model_copy(update={"status": UsageStatus.PARTIAL})
     reads = iter([first, second])
-    monkeypatch.setattr(
-        capacity, "read_account_usage", lambda tools, **kwargs: [(tools[0], next(reads))]
-    )
+    monkeypatch.setattr(capacity, "read_capacity_usage", lambda scopes: {scopes[0]: next(reads)})
     [before] = preview_capacity([target], estimate_runs=False)
     [after] = preview_capacity([target], estimate_runs=False)
     when = started - timedelta(seconds=2) if change == "late" else started
     recorded = _attempt(target, when, "one")
     charges = measure_capacity_charges(recorded, before, after, overlapping=change == "overlap")
-    if change == "match":
+    if change in ("match", "partial"):
         assert len(charges) == 1
         assert charges[0].quantity == 5
         assert charges[0].unit == "percentage_points"
@@ -238,9 +248,7 @@ def test_estimate_counts_comparable_nonoverlapping_attempts_only(tmp_path, monke
     now = datetime.now(UTC)
     target = _target(tmp_path, diff_lines=100)
     reading = _grok_reading(now, used=94)
-    monkeypatch.setattr(
-        capacity, "read_account_usage", lambda tools, **kwargs: [(tools[0], reading)]
-    )
+    monkeypatch.setattr(capacity, "read_capacity_usage", lambda scopes: {scopes[0]: reading})
     [cold] = preview_capacity([target])
     window = cold.windows[0]
 
@@ -273,3 +281,22 @@ def test_estimate_counts_comparable_nonoverlapping_attempts_only(tmp_path, monke
     assert estimate.quantity == 7
     assert estimate.confidence == "low"
     assert forecast.windows[0].fit == "exceeds"
+
+
+def test_native_probe_receives_each_launch_directory(tmp_path, monkeypatch):
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    now = datetime.now(UTC)
+    calls = []
+
+    def native(tool, cwd, identify_account):
+        assert identify_account
+        calls.append((tool, cwd))
+        return _grok_reading(now, account_key=cwd.name)
+
+    monkeypatch.setattr(account_usage, "_read_tool_usage", native)
+    one, two = preview_capacity([_target(first), _target(second)])
+    assert set(calls) == {(AIToolID.GROK, first.resolve()), (AIToolID.GROK, second.resolve())}
+    assert one.windows[0].pool_key != two.windows[0].pool_key

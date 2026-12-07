@@ -10,7 +10,7 @@ from hashlib import sha256
 from typing import Literal, TypedDict
 from uuid import uuid4
 
-from crossby.ai_tools.account_usage import USAGE_TOOLS, read_account_usage
+from crossby.ai_tools.account_usage import USAGE_TOOLS, AccountScope, read_capacity_usage
 from crossby.models.ai import AIToolID
 from crossby.models.capacity import (
     CapacityEstimate,
@@ -25,6 +25,7 @@ from crossby.services.usage_history import UsageHistoryError, query_usage_attemp
 
 _GROK_INCLUDED_MODELS = frozenset({"grok-4.7", "grok-4.6", "grok-4.5", "composer-2.5"})
 _GROK_WEEKLY_PLANS = frozenset({"Free", "Plus", "Premium", "Super", "Ultra"})
+_SCOPED_TOOLS = frozenset({AIToolID.GROK, AIToolID.ANTIGRAVITY_CLI})
 _AUTH_OVERRIDES = {
     AIToolID.GROK: (
         "XAI_API_KEY",
@@ -73,6 +74,12 @@ def _model_id(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")
 
 
+def _account_scope(target: CapacityTarget) -> AccountScope:
+    tool = target.tool
+    directory = target.working_dir.resolve() if tool in _SCOPED_TOOLS else None
+    return tool, directory
+
+
 def _matching_windows(target: CapacityTarget, usage: AccountUsage) -> tuple[QuotaWindow, ...]:
     if target.tool is AIToolID.GROK and target.model in _GROK_INCLUDED_MODELS:
         if usage.account_key is None:
@@ -106,34 +113,34 @@ def preview_capacity(
     *,
     estimate_runs: bool = True,
 ) -> list[CapacityPreview]:
-    """Read current quota without launching a model, with one read per tool.
+    """Read current quota without launching a model, with one read per known scope.
 
-    Pass all candidates for one scheduling decision together so they share the
-    same snapshot and pool keys. When the native probe cannot bind a pool to
+    Pass all candidates for one scheduling decision together to reuse account
+    snapshots for identical native launch scopes. When the probe cannot bind a pool to
     the target, its windows remain informational. Candidate eligibility and
     policy about paid usage belong to the caller.
     """
     candidates = tuple(targets)
     context = tuple(_context_can_bind(target) for target in candidates)
-    tools = tuple(
-        dict.fromkeys(
-            target.tool
-            for target, can_bind in zip(candidates, context, strict=True)
-            if can_bind and target.tool in USAGE_TOOLS
-        )
+    scopes = tuple(
+        _account_scope(target) if can_bind and target.tool in USAGE_TOOLS else None
+        for target, can_bind in zip(candidates, context, strict=True)
     )
-    readings = dict(read_account_usage(tools, identify_account=True))
+    readings = read_capacity_usage(tuple(dict.fromkeys(scope for scope in scopes if scope)))
     now = datetime.now(UTC)
     history = (
         _read_history(now)
         if estimate_runs
-        and any(target.workflow and target.tool in readings for target in candidates)
+        and any(
+            target.workflow and scope in readings
+            for target, scope in zip(candidates, scopes, strict=True)
+        )
         else ()
     )
     observation = uuid4().hex
     reports = []
-    for target, can_bind in zip(candidates, context, strict=True):
-        usage = readings.get(target.tool) if can_bind else None
+    for target, scope, can_bind in zip(candidates, scopes, context, strict=True):
+        usage = readings.get(scope) if scope is not None else None
         if usage is None:
             reason = (
                 "No native quota reading is supported for this tool."
@@ -142,7 +149,7 @@ def preview_capacity(
             )
             reports.append(CapacityPreview(target=target, status="unknown", reason=reason))
             continue
-        reports.append(_preview(target, usage, now, observation, history))
+        reports.append(_preview(target, usage, now, f"{observation}:{scope}", history))
     return reports
 
 
@@ -221,6 +228,7 @@ def _window(
     # Batch-only keys allow a panel to add demand for seats sharing the same
     # reading. Only a verified account can consume historical observations.
     account = account_key or observation
+    # Plan changes can shift the scale of a percentage even with the same account.
     plan = item.name if target.tool is AIToolID.GROK else ""
     pool_key = sha256(f"{target.tool.value}:{account}:{item.pool_id}:{plan}".encode()).hexdigest()
     window_id = item.window_id or item.period or item.name
@@ -365,8 +373,8 @@ def measure_capacity_charges(
     target = before.target
     if (
         overlapping
-        or before.status != "available"
-        or after.status != "available"
+        or before.status not in ("available", "partial")
+        or after.status not in ("available", "partial")
         or target != after.target
         or target.tool is not attempt.tool
         or target.model != attempt.model
@@ -429,8 +437,13 @@ def _window_charge(
         quantity = right.used_percent - left.used_percent
     else:
         return None
-    if source == "account_delta" and quantity <= 0:
-        return None
+    if source == "account_delta":
+        # A capped meter can hide additional consumption beyond included quota.
+        exhausted = (right.used_percent is not None and right.used_percent >= 100) or (
+            right.limit is not None and right.used is not None and right.used >= right.limit
+        )
+        if quantity <= 0 or exhausted:
+            return None
     return QuotaCharge(
         pool_key=before.pool_key,
         window_id=before.window_id,
