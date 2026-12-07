@@ -392,15 +392,18 @@ def test_quota_rpc_only_queries_account_scope(
 
 
 @pytest.mark.parametrize("use_bucket_map", [False, True])
-def test_codex_reports_individual_monthly_credit_limit(use_bucket_map: bool) -> None:
+@pytest.mark.parametrize(("used", "limit"), [("5021.15", "25000"), (5021.15, 25000)])
+def test_codex_reports_individual_monthly_credit_limit(
+    use_bucket_map: bool, used: str | float, limit: str | int
+) -> None:
     bucket = {
         "limitId": "codex",
         "planType": "self_serve_business_usage_based",
         "primary": None,
         "secondary": None,
         "individualLimit": {
-            "limit": "25000",
-            "used": "5021.15",
+            "limit": limit,
+            "used": used,
             "remainingPercent": 80,
             "resetsAt": 1798761601,
         },

@@ -203,12 +203,12 @@ def _claude_control_windows(
 ) -> tuple[QuotaWindow, ...]:
     # This experimental control exchange asks only for account data. It sends no turn.
     requests = (
-        {"subtype": "initialize"},
-        {"subtype": "get_usage", "skip_behaviors": True},
+        ("initialize", {"subtype": "initialize"}),
+        ("usage", {"subtype": "get_usage", "skip_behaviors": True}),
     )
     input_text = "".join(
-        json.dumps({"type": "control_request", "request_id": str(i), "request": request}) + "\n"
-        for i, request in enumerate(requests)
+        json.dumps({"type": "control_request", "request_id": request_id, "request": request}) + "\n"
+        for request_id, request in requests
     )
     try:
         result = run_captured(
@@ -240,7 +240,7 @@ def _claude_control_windows(
         response = _object(frame.get("response"))
         if (
             frame.get("type") == "control_response"
-            and response.get("request_id") == "1"
+            and response.get("request_id") == "usage"
             and response.get("subtype") == "success"
         ):
             data = _object(response.get("response"))
@@ -381,6 +381,7 @@ def _claude_structured_windows(limits: dict[str, Any]) -> tuple[QuotaWindow, ...
     windows = []
     for key, label, period in _CLAUDE_USAGE_WINDOWS:
         entry = _object(limits.get(key))
+        # get_usage returns percentages. Per-turn rate_limit_event uses fractions.
         percent = _number(entry.get("utilization"))
         if percent is not None:
             windows.append(
@@ -500,6 +501,8 @@ def _codex_individual_window(entry: dict[str, Any], pool_id: str | None) -> Quot
 def _decimal_amount(raw: object) -> Decimal | None:
     if isinstance(raw, str) and re.fullmatch(r"[0-9]{1,40}(?:\.[0-9]{1,40})?", raw):
         return Decimal(raw)
+    if _number(raw) is not None:
+        return Decimal(str(raw))
     return None
 
 
