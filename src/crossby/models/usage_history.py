@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from crossby.models.ai import AIToolID, EffortLevel
+from crossby.models.usage import QuotaCharge
 
 _Count = Annotated[int, Field(ge=0)]
 _Amount = Annotated[float, Field(ge=0, allow_inf_nan=False)]
@@ -56,6 +57,7 @@ class UsageAttempt(BaseModel):
     finished_at: AwareDatetime
     outcome: Literal["succeeded", "failed", "cancelled", "timed_out", "invalid_output"]
     usage: RunUsage | None = None
+    quota_charges: tuple[QuotaCharge, ...] = ()
     diff_lines: _Count | None = None
     file_count: _Count | None = None
 
@@ -75,6 +77,14 @@ class UsageAttempt(BaseModel):
     def _ordered_times(self) -> UsageAttempt:
         if self.finished_at < self.started_at:
             raise ValueError("An attempt cannot finish before it starts")
+        windows = {(charge.pool_key, charge.window_id) for charge in self.quota_charges}
+        if len(windows) != len(self.quota_charges):
+            raise ValueError("Record only one charge per quota window and attempt")
+        if any(
+            not charge.observed_from <= self.started_at <= self.finished_at <= charge.observed_to
+            for charge in self.quota_charges
+        ):
+            raise ValueError("Quota observations must bound the attempt")
         return self
 
 

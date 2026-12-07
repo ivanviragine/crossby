@@ -57,3 +57,42 @@ Use timezone-aware timestamps and only report metrics that the provider
 returned. Use `scope="session"` for cumulative snapshots. The first write for an
 attempt ID is kept, so replay can use the same ID. `query_usage_attempts` returns
 a report with matching attempts and a count of any unreadable rows.
+
+## Previewing quota for a candidate
+
+Use `preview_capacity` from `crossby.api` with one or more `CapacityTarget`
+objects. Pass the directory where the native command will run and the concrete
+tool, model, and effort. All candidates in a single preview share the same
+account snapshots. The API makes no model calls.
+
+For each candidate, the preview reports the provider source and time, the
+quota windows Crossby could bind to the launch, and the most constraining
+window. Included quota and reported paid usage have separate fields. A
+window's remaining percentage describes headroom. The estimate, when
+available, describes the consumption of similar runs in that window's units.
+Apply your own eligibility, freshness, and paid-usage policy before selection.
+
+Crossby can bind an included model on supported Grok Build weekly plans and
+an explicit model in a native Antigravity CLI group to their reported pools.
+An Antigravity pool key applies within the preview only, because the quota
+command omits a stable account identity. Unverified model-to-pool mappings
+from other tools are informational. Custom launches and resumed sessions
+need their own binding evidence.
+
+For a sampled run, capture a preview immediately before and after the same
+managed launch. Call `measure_capacity_charges` with the completed attempt
+and both previews, then include its returned charges when recording the
+attempt. Pass `overlapping=True` if another invocation on that account was
+active. Crossby requires a verified, unchanged pool and reset boundary before
+using an account delta and excludes known overlapping attempts in history.
+Activity from other clients can still affect deltas.
+
+Set the same `workflow` on the target and recorded attempt to enable estimates.
+Set `diff_lines` on both where diff size helps characterize a comparable run.
+The estimate uses the largest comparable observed charge from the last 90
+days. It requires at least three comparable account deltas, and it labels
+delta-based estimates as low confidence. A fresh account can still show
+headroom while the cost of a run is unknown.
+
+[Grok Build pricing](https://docs.grok.com/build/agents-window/models-and-pricing) ·
+[Codex model-to-bucket mapping request](https://github.com/openai/codex/issues/36432)

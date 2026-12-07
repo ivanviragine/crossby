@@ -11,6 +11,7 @@ import subprocess
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -23,7 +24,7 @@ from crossby.ai_tools.plan_process import (
     run_captured,
 )
 from crossby.models.ai import AIToolID
-from crossby.models.usage import AccountUsage, QuotaWindow, UsageStatus
+from crossby.models.usage import AccountUsage, QuotaSpend, QuotaWindow, UsageStatus
 
 _TOOL_SOURCES = {
     AIToolID.CLAUDE: ("claude", "Claude Code", "claude /usage"),
@@ -48,7 +49,9 @@ def usage_tool_name(tool: AIToolID) -> str:
     return _TOOL_SOURCES[tool][1]
 
 
-def read_account_usage(tools: Sequence[AIToolID]) -> list[tuple[AIToolID, AccountUsage]]:
+def read_account_usage(
+    tools: Sequence[AIToolID], *, identify_account: bool = False
+) -> list[tuple[AIToolID, AccountUsage]]:
     """Read each selected account in parallel, preserving requested order."""
     if not tools:
         return []
@@ -57,17 +60,22 @@ def read_account_usage(tools: Sequence[AIToolID]) -> list[tuple[AIToolID, Accoun
         ThreadPoolExecutor(max_workers=len(USAGE_TOOLS)) as executor,
     ):
         cwd = Path(directory)
-        readings = executor.map(lambda tool: _read_tool_usage(tool, cwd), tools)
+        readings = executor.map(lambda tool: _read_tool_usage(tool, cwd, identify_account), tools)
         return list(zip(tools, readings, strict=True))
 
 
-def _read_tool_usage(tool: AIToolID, cwd: Path) -> AccountUsage:
+def _read_tool_usage(tool: AIToolID, cwd: Path, identify_account: bool) -> AccountUsage:
     binary_name, _, source = _TOOL_SOURCES[tool]
     try:
         binary = find_binary(tool) if tool is AIToolID.GROK else shutil.which(binary_name)
         if binary is None:
             return AccountUsage(source=source, status=UsageStatus.NOT_INSTALLED)
-        windows, partial = _probe(tool, binary, cwd)
+        verify_grok = identify_account and tool is AIToolID.GROK
+        account = _grok_account_key(binary, cwd) if verify_grok else None
+        windows, partial, paid_usage = _probe(tool, binary, cwd)
+        observed_at = datetime.now(UTC)
+        if account is not None and account != _grok_account_key(binary, cwd):
+            account = None
     except _UsageError as exc:
         return AccountUsage(source=source, status=exc.status)
     except (TimeoutError, subprocess.TimeoutExpired):
@@ -75,16 +83,25 @@ def _read_tool_usage(tool: AIToolID, cwd: Path) -> AccountUsage:
     except (EOFError, OSError, subprocess.SubprocessError, ValueError, RecursionError):
         return AccountUsage(source=source, status=UsageStatus.UNAVAILABLE)
     if not windows:
-        return AccountUsage(source=source, status=UsageStatus.UNAVAILABLE)
+        return AccountUsage(
+            source=source,
+            status=UsageStatus.UNAVAILABLE,
+            observed_at=observed_at if paid_usage else None,
+            paid_usage=paid_usage,
+        )
     return AccountUsage(
         source=source,
         status=UsageStatus.PARTIAL if partial else UsageStatus.AVAILABLE,
-        observed_at=datetime.now(UTC),
+        observed_at=observed_at,
         windows=windows,
+        paid_usage=paid_usage,
+        account_key=account,
     )
 
 
-def _probe(tool: AIToolID, binary: str, cwd: Path) -> tuple[tuple[QuotaWindow, ...], bool]:
+def _probe(
+    tool: AIToolID, binary: str, cwd: Path
+) -> tuple[tuple[QuotaWindow, ...], bool, tuple[QuotaSpend, ...]]:
     if tool is AIToolID.CODEX:
         with HeaderlessJsonRpcProcess(
             [binary, "app-server", "--stdio"], cwd=cwd, timeout=_TIMEOUT_SECONDS
@@ -96,13 +113,13 @@ def _probe(tool: AIToolID, binary: str, cwd: Path) -> tuple[tuple[QuotaWindow, .
                 {"clientInfo": {"name": "crossby", "title": "Crossby", "version": "usage"}},
             )
             rpc.notify("initialized")
-            return _codex_windows(_rpc_result(rpc, 2, "account/rateLimits/read", {})), False
+            return _codex_windows(_rpc_result(rpc, 2, "account/rateLimits/read", {})), False, ()
     if tool is AIToolID.COPILOT:
         with ContentLengthJsonRpcProcess(
             [binary, "--headless", "--stdio"], cwd=cwd, timeout=_TIMEOUT_SECONDS
         ) as rpc:
             _rpc_result(rpc, 1, "ping", {"message": "Crossby usage"})
-            return _copilot_windows(_rpc_result(rpc, 2, "account.getQuota", {})), False
+            return _copilot_windows(_rpc_result(rpc, 2, "account.getQuota", {})), False, ()
     if tool is AIToolID.CLAUDE:
         text = _command_output(
             [
@@ -121,12 +138,24 @@ def _probe(tool: AIToolID, binary: str, cwd: Path) -> tuple[tuple[QuotaWindow, .
         windows = _claude_text_windows(text)
         if not windows:
             raise _UsageError(_failure_status(text))
-        return windows, False
+        return windows, False, ()
 
     data = _object(json.loads(_command_output([binary, "usage", "--json"], cwd)))
     if tool is AIToolID.ANTIGRAVITY_CLI:
-        return _antigravity_windows(data), False
-    return _grok_windows(data), bool(data.get("partialFailure"))
+        return _antigravity_windows(data), False, ()
+    return _grok_windows(data), bool(data.get("partialFailure")), _grok_spend(data)
+
+
+def _grok_account_key(binary: str, cwd: Path) -> str | None:
+    try:
+        data = _object(json.loads(_command_output([binary, "whoami", "--format", "json"], cwd)))
+        raw_id = _object(data.get("userInfo")).get("userId")
+        user_id = str(raw_id) if type(raw_id) is int and raw_id > 0 else _label(raw_id)
+    except (_UsageError, OSError, TimeoutError, subprocess.SubprocessError, ValueError):
+        return None
+    if data.get("isAuthenticated") is not True or not user_id:
+        return None
+    return sha256(f"grok:{user_id}".encode()).hexdigest()
 
 
 class _UsageError(Exception):
@@ -240,6 +269,8 @@ def _claude_text_windows(text: str) -> tuple[QuotaWindow, ...]:
             period=period,
             used_percent=float(percent),
             reset_label=_label(reset),
+            pool_id="claude-code",
+            window_id=label.casefold(),
         )
     return tuple(windows.values())
 
@@ -263,6 +294,8 @@ def claude_rate_limit_usage(frame: dict[str, Any]) -> AccountUsage | None:
                     period=period,
                     used_percent=100 * fraction,
                     resets_at=_reset_at(entry.get("resetsAt")),
+                    pool_id="claude-code",
+                    window_id=key,
                 )
             )
     if not windows:
@@ -296,6 +329,8 @@ def _codex_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
                         window_minutes=_count(window.get("windowDurationMins")) or None,
                         used_percent=used,
                         resets_at=_reset_at(window.get("resetsAt")),
+                        pool_id=_label(bucket.get("limitId")) or _label(key),
+                        window_id=period,
                     )
                 )
     return tuple(windows)
@@ -331,6 +366,8 @@ def _copilot_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
                 unlimited=unlimited,
                 resets_at=resets_at,
                 reset_label=_label(reset) if resets_at is None else None,
+                pool_id=name,
+                window_id="entitlement",
             )
         )
     return tuple(windows)
@@ -345,6 +382,11 @@ def _antigravity_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
     for raw_group in groups:
         group = _object(raw_group)
         name = _label(group.get("name")) or "Antigravity"
+        description = group.get("description")
+        models: tuple[str, ...] = ()
+        if isinstance(description, str) and description.startswith("Models within this group: "):
+            names = description.removeprefix("Models within this group: ").split(",")
+            models = tuple(label for item in names if (label := _label(item.strip())) is not None)
         for raw_bucket in _array(group.get("buckets")):
             bucket = _object(raw_bucket)
             remaining = _number(bucket.get("remaining_fraction"))
@@ -355,6 +397,9 @@ def _antigravity_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
                         period=_label(bucket.get("window")) or _label(bucket.get("name")),
                         used_percent=100 * (1 - remaining),
                         resets_at=_reset_at(bucket.get("reset_time")),
+                        pool_id=_label(group.get("name")),
+                        window_id=_label(bucket.get("id")),
+                        models=models,
                     )
                 )
     return tuple(windows)
@@ -364,11 +409,24 @@ def _grok_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
     used = _number(result.get("usedPercent"))
     if used is None:
         return ()
+    period = _label(result.get("period"))
     return (
         QuotaWindow(
             name=_label(result.get("plan")) or "Grok Build",
-            period=_label(result.get("period")),
+            period=period,
             used_percent=used,
             resets_at=_reset_at(result.get("resetsAt")),
+            pool_id="included" if period == "weekly" and result.get("status") == "ok" else None,
+            window_id=period,
         ),
+    )
+
+
+def _grok_spend(result: dict[str, Any]) -> tuple[QuotaSpend, ...]:
+    paid = _object(result.get("payAsYouGo"))
+    cents = _count(paid.get("usedCents"))
+    if cents is None:
+        return ()
+    return (
+        QuotaSpend(source="Grok Build overage", used_cents=cents, mode=_label(paid.get("mode"))),
     )
