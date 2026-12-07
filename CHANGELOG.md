@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.84.0](https://github.com/ivanviragine/crossby/compare/v0.83.0...v0.84.0) (2026-12-07)
+
+
+### Features
+
+* **usage:** preview quota capacity for candidate runs ([#321](https://github.com/ivanviragine/crossby/issues/321)) ([38b1d90](https://github.com/ivanviragine/crossby/commit/38b1d905e7140a58995168bb3b8550962162f8b9)), closes [#318](https://github.com/ivanviragine/crossby/issues/318)
+
 ## [0.83.0](https://github.com/ivanviragine/crossby/compare/v0.82.3...v0.83.0) (2026-12-06)
 
 
