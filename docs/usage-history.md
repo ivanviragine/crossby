@@ -74,6 +74,8 @@ Apply your own eligibility, freshness, and paid-usage policy before selection.
 
 Crossby can bind an included model on supported Grok Build weekly plans and
 an explicit model in a native Antigravity CLI group to their reported pools.
+Composer 2.5 Fast binds for plans that offer it. Grok delta attribution
+requires a verified individual account and plan.
 For older Antigravity replies with group names and no model list, only
 members verified for those named groups are eligible.
 An Antigravity pool key applies within the preview and launch directory only,
@@ -102,4 +104,5 @@ The preview reports unavailable history and counts unreadable rows so callers
 can account for missing evidence.
 
 [Grok Build pricing](https://docs.grok.com/build/agents-window/models-and-pricing) ·
+[Composer 2.5 pricing](https://docs.grok.com/build/agents-window/models/cursor-composer-2-5) ·
 [Codex model-to-bucket mapping request](https://github.com/openai/codex/issues/36432)

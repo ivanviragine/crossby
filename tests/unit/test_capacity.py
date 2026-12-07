@@ -252,7 +252,17 @@ def test_grok_effort_variants_bind_without_assuming_fast_usage(tmp_path, monkeyp
         ]
     )
     assert {p.windows[0].pool_key for p in (base, medium, parameter)} == {base.windows[0].pool_key}
+    assert base.windows[0].account_verified
+    assert not base.windows[0].stable_pool
     assert fast.status == "unknown"
+
+
+def test_composer_fast_draws_from_the_same_pool_on_compatible_plans(tmp_path, monkeypatch):
+    usage = _grok_reading(datetime.now(UTC), plan="Premium")
+    monkeypatch.setattr(capacity, "read_capacity_usage", lambda scopes: {scopes[0]: usage})
+    base, fast = preview_capacity([_target(tmp_path), _target(tmp_path, "composer-2.5-fast")])
+    assert fast.windows[0].pool_key == base.windows[0].pool_key
+    assert fast.windows[0].stable_pool
 
 
 def test_stale_and_reset_readings_do_not_look_like_known_headroom(tmp_path, monkeypatch):

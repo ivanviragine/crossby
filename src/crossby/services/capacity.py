@@ -24,6 +24,8 @@ from crossby.routes import RouteError, route
 from crossby.services.usage_history import UsageHistoryError, query_usage_attempts
 
 _GROK_INCLUDED_MODELS = frozenset({"grok-4.7", "grok-4.6", "grok-4.5", "composer-2.5"})
+_GROK_INDIVIDUAL_PLANS = frozenset({"Free", "Plus", "Premium", "Super", "Ultra"})
+_GROK_COMPOSER_FAST_PLANS = frozenset({"Premium", "Super", "Ultra", "Teams", "Enterprise"})
 _GROK_EFFORT_VARIANT = re.compile(
     r"(?P<base>grok-4\.[567])(?:-(?:low|medium|high|xhigh|max)"
     r"|\[reasoning_effort=(?:low|medium|high|xhigh|max)\])"
@@ -92,10 +94,18 @@ def _grok_included_model(model: str) -> bool:
 
 
 def _matching_windows(target: CapacityTarget, usage: AccountUsage) -> tuple[QuotaWindow, ...]:
-    if target.tool is AIToolID.GROK and _grok_included_model(target.model):
+    if target.tool is AIToolID.GROK:
         if usage.account_key is None:
             return ()
-        return tuple(w for w in usage.windows if w.pool_id == "included")
+        return tuple(
+            w
+            for w in usage.windows
+            if w.pool_id == "included"
+            and (
+                _grok_included_model(target.model)
+                or (target.model == "composer-2.5-fast" and w.name in _GROK_COMPOSER_FAST_PLANS)
+            )
+        )
     if target.tool is AIToolID.ANTIGRAVITY_CLI:
         model = _model_id(target.model)
         candidates = tuple(
@@ -252,9 +262,8 @@ def _window(
     # reading. Only a verified account can consume historical observations.
     # Plan changes can shift the scale of a percentage even with the same account.
     plan = item.name if target.tool is AIToolID.GROK else ""
-    if plan == "Grok Build":  # The native reply omitted the plan label.
-        account_key = None
-    account = account_key or observation
+    stable_pool = account_key is not None and plan in _GROK_INDIVIDUAL_PLANS
+    account = account_key if stable_pool else observation
     pool_key = sha256(f"{target.tool.value}:{account}:{item.pool_id}:{plan}".encode()).hexdigest()
     window_id = item.window_id or item.period or item.name
     fresh = item.resets_at is None or item.resets_at > now
@@ -268,13 +277,14 @@ def _window(
             remaining_percent = max(0.0, 100 - item.used_percent)
         elif remaining_requests is not None and item.limit:
             remaining_percent = 100.0 * remaining_requests / item.limit
-        if history is not None and account_key is not None and target.workflow is not None:
+        if history is not None and stable_pool and target.workflow is not None:
             estimate = _estimate(target, pool_key, window_id, history)
     return CapacityWindow(
         reading=item,
         pool_key=pool_key,
         window_id=window_id,
         account_verified=account_key is not None,
+        stable_pool=stable_pool,
         remaining_percent=remaining_percent,
         remaining_requests=remaining_requests,
         estimate=estimate,
@@ -429,8 +439,8 @@ def measure_capacity_charges(
         other = later.get((item.pool_key, item.window_id))
         if (
             other is None
-            or not item.account_verified
-            or not other.account_verified
+            or not item.stable_pool
+            or not other.stable_pool
             or item.reading.resets_at != other.reading.resets_at
             or item.reading.resets_at is None
             or item.reading.resets_at <= end

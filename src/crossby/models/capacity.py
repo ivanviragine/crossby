@@ -57,6 +57,7 @@ class CapacityWindow(BaseModel):
     pool_key: str
     window_id: str
     account_verified: bool
+    stable_pool: bool
     remaining_percent: float | None = None
     remaining_requests: int | None = None
     estimate: CapacityEstimate | None = None
