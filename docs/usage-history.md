@@ -60,7 +60,22 @@ a report with matching attempts and a count of any unreadable rows.
 
 ## Previewing quota for a candidate
 
-Use `preview_capacity` from `crossby.api` with one or more `CapacityTarget`
+Run the quota preview from the terminal with the native model and the name of a
+workflow recorded by your app.
+
+```bash
+crossby usage --tool grok --model composer-2.5 --workflow review
+crossby usage --tool grok --model composer-2.5 --workflow review --json
+```
+
+The preview estimates whole runs available on the included quota. Each count
+uses the remaining amount divided by the measured charge of one comparable run.
+The overall estimate uses the smallest count across the applicable windows. It
+is unavailable when a required window lacks sufficient evidence. A current
+exhausted window gives zero included runs. JSON includes `estimated_runs_left`
+on the preview and on each matched window.
+
+Apps can use `preview_capacity` from `crossby.api` with one or more `CapacityTarget`
 objects. Pass the directory where the native command will run and the concrete
 tool, model, and effort. Candidates that share a native launch scope reuse
 one account snapshot per preview. The API makes no model calls.

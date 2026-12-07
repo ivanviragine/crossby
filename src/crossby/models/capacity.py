@@ -62,6 +62,7 @@ class CapacityWindow(BaseModel):
     remaining_percent: float | None = None
     remaining_requests: int | None = None
     estimate: CapacityEstimate | None = None
+    estimated_runs_left: int | None = Field(default=None, ge=0)
     fit: Literal["fits", "exceeds", "unknown"] = "unknown"
 
 
@@ -82,4 +83,5 @@ class CapacityPreview(BaseModel):
     windows: tuple[CapacityWindow, ...] = ()
     unbound_windows: tuple[QuotaWindow, ...] = ()
     limiting_window: CapacityWindow | None = None
+    estimated_runs_left: int | None = Field(default=None, ge=0)
     paid_usage: tuple[QuotaSpend, ...] = ()

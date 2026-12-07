@@ -6,6 +6,7 @@ import os
 import re
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from fractions import Fraction
 from hashlib import sha256
 from typing import Literal, TypedDict
 from uuid import uuid4
@@ -243,13 +244,15 @@ def _preview(
         reason = "The provider reported headroom without a reset time for usage sampling."
     elif partial:
         reason = "The provider returned only part of the expected quota reading."
+    complete = not (partial or stale_windows or missing_reset)
     return CapacityPreview(
         target=target,
-        status="partial" if partial or stale_windows or missing_reset else "available",
+        status="available" if complete else "partial",
         reason=reason,
         windows=windows,
         unbound_windows=tuple(w for w in usage.windows if w not in matched),
         limiting_window=_limiting_window(windows),
+        estimated_runs_left=_runs_left_across_windows(windows, complete=complete),
         **evidence,
     )
 
@@ -281,7 +284,7 @@ def _window(
         if request_limit is not None and isinstance(item.used, int):
             remaining_requests = max(0, request_limit - item.used)
         if item.used_percent is not None:
-            remaining_percent = max(0.0, 100 - item.used_percent)
+            remaining_percent = max(0.0, float(100 - Fraction(str(item.used_percent))))
         elif remaining_requests is not None and request_limit:
             remaining_percent = 100.0 * remaining_requests / request_limit
         if history is not None and stable_pool and target.workflow is not None:
@@ -304,8 +307,34 @@ def _window(
         remaining_percent=remaining_percent,
         remaining_requests=remaining_requests,
         estimate=estimate,
+        estimated_runs_left=_runs_left_in_window(remaining_percent, remaining_requests, estimate),
         fit=_fit(item.unlimited and fresh, remaining_percent, remaining_requests, estimate),
     )
+
+
+def _runs_left_in_window(
+    remaining_percent: float | None,
+    remaining_requests: int | None,
+    estimate: CapacityEstimate | None,
+) -> int | None:
+    headroom = remaining_requests if remaining_requests is not None else remaining_percent
+    if headroom == 0:
+        return 0
+    if estimate is None or estimate.quantity == 0:
+        return None
+    remaining = remaining_requests if estimate.unit == "requests" else remaining_percent
+    if remaining is None:
+        return None
+    return Fraction(str(remaining)) // Fraction(str(estimate.quantity))
+
+
+def _runs_left_across_windows(windows: tuple[CapacityWindow, ...], *, complete: bool) -> int | None:
+    estimates = [window.estimated_runs_left for window in windows if not window.reading.unlimited]
+    if 0 in estimates:
+        return 0
+    if not complete or any(estimate is None for estimate in estimates):
+        return None
+    return min((estimate for estimate in estimates if estimate is not None), default=None)
 
 
 def _fit(

@@ -15,7 +15,7 @@ from typer.testing import CliRunner
 from crossby.ai_tools import account_usage
 from crossby.ai_tools.plan_process import CapturedProcess
 from crossby.cli.main import app
-from crossby.cli.usage import _reset, _used
+from crossby.cli.usage import _quota_title, _reset, _used
 from crossby.models.ai import AIToolID
 from crossby.models.usage import AccountUsage, QuotaWindow, UsageStatus
 
@@ -253,7 +253,10 @@ def test_claude_reads_structured_usage_without_a_model_turn(
                 },
             }
             for request_id, response in (
-                (init["request_id"], {"account": {"id": "private account"}}),
+                (
+                    init["request_id"],
+                    {"account": {"id": "private account", "subscriptionType": "pro"}},
+                ),
                 (usage["request_id"], payload),
             )
         ]
@@ -270,7 +273,29 @@ def test_claude_reads_structured_usage_without_a_model_turn(
     assert "private account" not in result.stdout
     windows = reading["windows"]
     assert [(window["window_id"], window["used_percent"]) for window in windows] == expected
+    assert all(window["plan"] == "pro" for window in windows)
     assert windows[0]["resets_at"] == ("2026-12-07T16:00:00Z" if "five_hour" in limits else None)
+
+
+def test_claude_keeps_an_absolute_total_only_when_supplied() -> None:
+    short, weekly = account_usage._claude_structured_windows(
+        {
+            "five_hour": {"utilization": 25, "remaining_dollars": 7.5, "limit_dollars": 10},
+            "seven_day": {"utilization": 1, "used_dollars": None, "limit_dollars": None},
+        },
+        plan="Pro",
+    )
+
+    assert _quota_title(short) == "Current session · 5 hours · Pro"
+    assert _used(short).plain == "2.5 / 10 USD (25.0%)"
+    assert weekly.limit is None
+    assert _used(weekly).plain == "1.0%"
+
+
+@pytest.mark.parametrize("options", [["--model", "composer-2.5"], ["--workflow", "review"]])
+def test_usage_requires_one_tool_and_a_model_for_capacity_options(options: list[str]) -> None:
+    result = CliRunner().invoke(app, ["usage", *options])
+    assert result.exit_code == 2
 
 
 def test_usage_returns_failure_if_no_account_reading_is_available(
@@ -332,7 +357,17 @@ def test_usage_rejects_unsupported_selection_before_querying(
                         "entitlementRequests": 50,
                         "resetDate": "2026-12-07",
                     },
-                    "completions": {"remainingPercentage": 100, "entitlementRequests": -1},
+                    "chat": {
+                        "remainingPercentage": 80,
+                        "usedRequests": 300,
+                        "entitlementRequests": 1500,
+                        "tokenBasedBilling": True,
+                    },
+                    "completions": {
+                        "remainingPercentage": 100,
+                        "entitlementRequests": -1,
+                        "tokenBasedBilling": True,
+                    },
                 }
             },
         ),
@@ -386,9 +421,13 @@ def test_quota_rpc_only_queries_account_scope(
         assert len(result.windows) == 1
         assert result.windows[0].window_minutes == 300
     else:
-        assert result.windows[0].resets_at is None
-        assert result.windows[0].reset_label == "2026-12-07"
-        assert result.windows[1].unlimited
+        requests, credits, completions = result.windows
+        assert requests.resets_at is None
+        assert requests.reset_label == "2026-12-07"
+        assert _used(requests).plain == "10 / 50 requests (20.0%)"
+        assert _used(credits).plain == "300 / 1,500 AI credits (20.0%)"
+        assert completions.unlimited
+        assert completions.unit == "requests"
 
 
 @pytest.mark.parametrize("use_bucket_map", [False, True])
@@ -419,7 +458,7 @@ def test_codex_reports_individual_monthly_credit_limit(
     assert window.resets_at == datetime(2027, 1, 1, 0, 0, 1, tzinfo=UTC)
     assert window.model_dump(mode="json")["used"] == "5021.15"
     assert window.model_dump(mode="json")["limit"] == "25000"
-    assert _used(window).plain == "20.0% · 5,021 / 25,000 credits"
+    assert _used(window).plain == "5,021.15 / 25,000 credits (20.0%)"
 
 
 def test_codex_reports_uncapped_usd_spend_alongside_rolling_usage() -> None:
@@ -442,7 +481,7 @@ def test_codex_reports_uncapped_usd_spend_alongside_rolling_usage() -> None:
     assert monthly.unlimited
     assert monthly.used_percent is None
     assert monthly.used == Decimal("47.432")
-    assert _used(monthly).plain == "Unlimited · 47.43 USD used"
+    assert _used(monthly).plain == "47.432 USD used · Unlimited"
 
 
 def test_antigravity_keeps_parallel_model_pools_and_converts_remaining_fraction(
@@ -467,7 +506,12 @@ def test_antigravity_keeps_parallel_model_pools_and_converts_remaining_fraction(
                                 "remaining_fraction": 0,
                                 "window": "5h",
                                 "reset_time": "2026-12-05T18:00:00-03:00",
-                            }
+                            },
+                            {
+                                "remaining_fraction": 1,
+                                "window": "weekly",
+                                "reset_time": "1970-01-01T00:00:00Z",
+                            },
                         ],
                     },
                 ]
@@ -481,6 +525,10 @@ def test_antigravity_keeps_parallel_model_pools_and_converts_remaining_fraction(
 
     [(_, result)] = account_usage.read_account_usage([AIToolID.ANTIGRAVITY_CLI])
 
-    assert [entry.name for entry in result.windows] == ["Gemini Models", "Claude and GPT models"]
-    assert [entry.used_percent for entry in result.windows] == [25, 100]
-    assert result.windows[1].model_dump(mode="json")["resets_at"] == "2026-12-05T21:00:00Z"
+    gemini, exhausted, untouched = result.windows
+    assert gemini.name == "Gemini Models"
+    assert exhausted.name == untouched.name == "Claude and GPT models"
+    assert [entry.used_percent for entry in result.windows] == [25, 100, 0]
+    assert exhausted.model_dump(mode="json")["resets_at"] == "2026-12-05T21:00:00Z"
+    assert untouched.resets_at is None
+    assert _reset(untouched, _NOW, _NOW) == "—"

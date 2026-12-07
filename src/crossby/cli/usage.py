@@ -5,12 +5,16 @@ from __future__ import annotations
 import json
 import re
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import typer
 from rich.table import Table
 from rich.text import Text
 
+from crossby.models.ai import EffortLevel
+from crossby.models.capacity import CapacityTarget, CapacityWindow
 from crossby.models.usage import QuotaWindow, UsageStatus
 from crossby.ui.console import console
 
@@ -24,6 +28,7 @@ _STATUS_TEXT = {
     UsageStatus.TIMED_OUT: "Timed out",
 }
 _WARNING_THRESHOLDS = (80, 90, 95)
+_QUOTA_UNIT_LABELS = {"ai_credits": "AI credits", "usd": "USD"}
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _CLAUDE_RESET = re.compile(
     r"(?:(?P<month>[a-z]{3}) (?P<day>[0-9]{1,2}) at )?"
@@ -38,8 +43,26 @@ def usage(
         None, "--tool", "-t", help="Query only these tool IDs. Repeat for multiple tools."
     ),
     as_json: bool = typer.Option(False, "--json", help="Print machine-readable usage readings."),
+    model: str | None = typer.Option(
+        None, "--model", help="Preview a quota for this native model."
+    ),
+    effort: EffortLevel | None = typer.Option(None, "--effort", case_sensitive=False),
+    workflow: str | None = typer.Option(
+        None, "--workflow", help="Match the workflow name in recorded usage history."
+    ),
+    directory: Path | None = typer.Option(
+        None,
+        "--directory",
+        exists=True,
+        file_okay=False,
+        resolve_path=True,
+        help="Native launch directory for a capacity preview. Defaults to the current directory.",
+    ),
+    diff_lines: int | None = typer.Option(
+        None, "--diff-lines", min=0, help="Diff size for matching comparable recorded runs."
+    ),
 ) -> None:
-    """Show current account quota for Claude, Codex, Copilot, Antigravity CLI, and Grok."""
+    """Show current account quota or preview capacity for a specific workload."""
     from crossby.ai_tools.account_usage import USAGE_TOOLS, read_account_usage, usage_tool_name
 
     selected = USAGE_TOOLS
@@ -52,6 +75,28 @@ def usage(
                 param_hint="--tool",
             )
         selected = tuple(dict.fromkeys(allowed[name] for name in tool))
+
+    if model is not None:
+        if len(selected) != 1:
+            raise typer.BadParameter("Choose one --tool with --model.", param_hint="--tool")
+        if not model.strip():
+            raise typer.BadParameter("Provide a native model ID.", param_hint="--model")
+        if workflow is not None and not workflow.strip():
+            raise typer.BadParameter("Provide a workflow name.", param_hint="--workflow")
+        _show_capacity(
+            CapacityTarget(
+                tool=selected[0],
+                model=model.strip(),
+                effort=effort,
+                workflow=workflow,
+                working_dir=directory or Path.cwd(),
+                diff_lines=diff_lines,
+            ),
+            as_json,
+        )
+        return
+    if any(option is not None for option in (effort, workflow, directory, diff_lines)):
+        raise typer.BadParameter("Pass --model to preview capacity for a workload.")
 
     readings = read_account_usage(selected)
     if as_json:
@@ -93,6 +138,69 @@ def usage(
         raise typer.Exit(1)
 
 
+def _show_capacity(target: CapacityTarget, as_json: bool) -> None:
+    from crossby.ai_tools.account_usage import usage_tool_name
+    from crossby.services.capacity import preview_capacity
+
+    (preview,) = preview_capacity([target])
+    if as_json:
+        typer.echo(json.dumps(preview.model_dump(mode="json"), allow_nan=False))
+    else:
+        title = Text(f"{usage_tool_name(target.tool)} · {target.model}")
+        if target.effort is not None:
+            title.append(f" · {target.effort.value}")
+        if target.workflow is not None:
+            title.append(f" · {target.workflow}")
+        table = Table(title=title, header_style="header.title")
+        table.add_column("Quota")
+        table.add_column("Used", justify="right")
+        table.add_column("Reset", no_wrap=True)
+        table.add_column("Runs left", justify="right")
+        now = datetime.now(UTC).astimezone()
+        observed_at = preview.observed_at or now
+        for window in preview.windows:
+            table.add_row(
+                Text(_quota_title(window.reading)),
+                _used(window.reading),
+                _reset(window.reading, now, observed_at),
+                _runs_label(window),
+            )
+        for reading in preview.unbound_windows:
+            table.add_row(
+                Text(_quota_title(reading)), _used(reading), _reset(reading, now, observed_at), "—"
+            )
+        if preview.windows or preview.unbound_windows:
+            console.out.print(table)
+        if preview.reason:
+            console.out.print(Text(preview.reason))
+        runs = preview.estimated_runs_left
+        if runs == 0:
+            console.out.print("Estimated included runs left · 0")
+        elif runs is not None:
+            console.out.print(f"About {_quantity(runs, 'comparable run')} left on included quota.")
+        elif preview.history_status == "unavailable":
+            console.out.print("Usage history is unavailable.")
+        elif preview.windows and target.workflow is None:
+            console.out.print("Pass --workflow to match recorded runs for an estimate.")
+        elif preview.windows and not any(window.stable_pool for window in preview.windows):
+            console.out.print("The provider quota could not be matched to a stable account.")
+        elif preview.windows:
+            console.out.print(
+                "Comparable quota measurements are needed for all applicable windows."
+            )
+    if not (preview.windows or preview.unbound_windows):
+        raise typer.Exit(1)
+
+
+def _runs_label(window: CapacityWindow) -> str:
+    runs = window.estimated_runs_left
+    if runs is None:
+        return "—"
+    if window.estimate is not None:
+        return f"~{runs:,} · {_quantity(window.estimate.sample_count, 'sample')}"
+    return str(runs)
+
+
 def _quota_title(window: QuotaWindow) -> str:
     period = window.period
     if window.window_minutes is not None:
@@ -102,42 +210,47 @@ def _quota_title(window: QuotaWindow) -> str:
             period = f"{window.window_minutes // 60}h"
         else:
             period = f"{window.window_minutes}m"
-    return f"{window.name} · {period}" if period else window.name
+    label = f"{window.name} · {period}" if period else window.name
+    if window.plan and window.plan.casefold() != window.name.casefold():
+        label += f" · {window.plan}"
+    return label
 
 
 def _used(window: QuotaWindow) -> Text:
-    amounts = _spend_amounts(window)
-    if window.unlimited:
-        return Text(f"Unlimited · {amounts} used" if amounts else "Unlimited")
     percent, used, limit = window.used_percent, window.used, window.limit
-    if percent is not None:
-        label = f"{percent:.1f}%"
-        cell = Text(f"{label} · {amounts}" if amounts else label)
-        warnings = sum(percent > threshold for threshold in _WARNING_THRESHOLDS)
-    elif used is not None and limit is not None:
-        cell = Text(amounts or f"{used:,} / {limit:,}")
-        warnings = (
-            sum(used * 100 > limit * threshold for threshold in _WARNING_THRESHOLDS)
-            if limit > 0
-            else 0
-        )
+    unit = _QUOTA_UNIT_LABELS.get(window.unit or "", window.unit)
+    suffix = f" {unit}" if unit else ""
+    if window.unlimited:
+        if used is not None:
+            return Text(f"{_amount_label(used)}{suffix} used · Unlimited")
+        return Text("Unlimited")
+    if used is not None and limit is not None:
+        cell = Text(f"{_amount_label(used)} / {_amount_label(limit)}{suffix}")
+        if percent is not None:
+            cell.append(f" ({percent:.1f}%)")
+    elif percent is not None:
+        cell = Text(f"{percent:.1f}%")
+        if limit is not None:
+            cell.append(f" of {_amount_label(limit)}{suffix}")
     elif used is not None:
-        return Text(amounts or f"{used:,} {window.unit or ''}".strip())
+        return Text(f"{_amount_label(used)}{suffix}")
+    elif limit is not None:
+        return Text(f"— / {_amount_label(limit)}{suffix}")
     else:
         return Text("—")
+
+    warnings = 0
+    if percent is not None:
+        warnings = sum(percent > threshold for threshold in _WARNING_THRESHOLDS)
+    elif used is not None and limit is not None and limit > 0:
+        warnings = sum(used * 100 > limit * threshold for threshold in _WARNING_THRESHOLDS)
     if warnings:
         cell.append(" " + "⚠" * warnings, style="warning")
     return cell
 
 
-def _spend_amounts(window: QuotaWindow) -> str | None:
-    if window.unit not in ("credits", "usd") or window.used is None:
-        return None
-    fmt, unit = (",.0f", "credits") if window.unit == "credits" else (",.2f", "USD")
-    amount = format(window.used, fmt)
-    if window.limit is not None and not window.unlimited:
-        amount += f" / {window.limit:{fmt}}"
-    return f"{amount} {unit}"
+def _amount_label(amount: int | Decimal) -> str:
+    return format(amount, ",f" if isinstance(amount, Decimal) else ",")
 
 
 def _reset(window: QuotaWindow, now: datetime, observed_at: datetime) -> str:
