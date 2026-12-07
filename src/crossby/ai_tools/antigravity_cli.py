@@ -1289,6 +1289,12 @@ def _agy_model_encodes_effort(model: str | None, effort: EffortLevel) -> bool:
     )
 
 
+def antigravity_quota_model(model: str) -> str:
+    """Return the base for a supported effort-qualified ID and keep fixed IDs intact."""
+    base, effort = _split_effort_suffix(model)
+    return base if effort in _ANTIGRAVITY_CLI_EFFORT_TIERS.get(base, ()) else model
+
+
 def _agy_conversation_id(payload: dict[str, Any]) -> str | None:
     value = payload.get("conversation_id") or payload.get("conversationId")
     return value if isinstance(value, str) and value.strip() else None

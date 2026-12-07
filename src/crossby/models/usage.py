@@ -35,6 +35,33 @@ class QuotaWindow(BaseModel):
     unlimited: bool = False
     resets_at: AwareDatetime | None = None
     reset_label: str | None = None
+    pool_id: str | None = None
+    window_id: str | None = None
+    models: tuple[str, ...] = ()
+
+
+class QuotaSpend(BaseModel):
+    """A paid usage reading outside included quota."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source: str
+    used_cents: int = Field(ge=0)
+    mode: str | None = None
+
+
+class QuotaCharge(BaseModel):
+    """One attempt's measured consumption against a verified quota window."""
+
+    model_config = ConfigDict(frozen=True)
+
+    pool_key: str
+    window_id: str
+    unit: Literal["requests", "percentage_points"]
+    quantity: float = Field(ge=0, allow_inf_nan=False)
+    source: Literal["native_charge", "account_delta"]
+    observed_from: AwareDatetime
+    observed_to: AwareDatetime
 
 
 class AccountUsage(BaseModel):
@@ -46,3 +73,6 @@ class AccountUsage(BaseModel):
     status: UsageStatus
     observed_at: AwareDatetime | None = None
     windows: tuple[QuotaWindow, ...] = ()
+    paid_usage: tuple[QuotaSpend, ...] = ()
+    # This value binds repeat observations. Keep it out of the ordinary usage payload.
+    account_key: str | None = Field(default=None, exclude=True, repr=False)

@@ -56,7 +56,14 @@ from crossby.models.ai import (
 from crossby.models.ai import (
     HeadlessFailureReason as FailureReason,
 )
+from crossby.models.capacity import (
+    CapacityEstimate,
+    CapacityPreview,
+    CapacityTarget,
+    CapacityWindow,
+)
 from crossby.models.config import MCPServerConfig
+from crossby.models.usage import QuotaCharge, QuotaSpend, QuotaWindow, UsageStatus
 from crossby.models.usage_history import RunUsage, UsageAttempt, UsageHistoryReport
 from crossby.routes import COMPANIES, Route, RouteError, company_name, family_of, route
 from crossby.services.ask import (
@@ -91,6 +98,7 @@ from crossby.services.ask import (
     run_cancellable,
     run_preflight,
 )
+from crossby.services.capacity import measure_capacity_charges, preview_capacity
 from crossby.services.usage_history import (
     UsageHistoryError,
     query_usage_attempts,
@@ -129,6 +137,10 @@ __all__ = [
     "AskResult",
     "AskStatus",
     "AskUnsupportedError",
+    "CapacityEstimate",
+    "CapacityPreview",
+    "CapacityTarget",
+    "CapacityWindow",
     "CliBackend",
     "CliProvenance",
     "EffortLevel",
@@ -142,6 +154,9 @@ __all__ = [
     "PreflightReport",
     "ProjectHooksError",
     "ProjectWorkspace",
+    "QuotaCharge",
+    "QuotaSpend",
+    "QuotaWindow",
     "RequirementNotMetError",
     "Restriction",
     "RestrictionChannel",
@@ -154,6 +169,7 @@ __all__ = [
     "UsageHistoryError",
     "UsageHistoryReport",
     "UsageReport",
+    "UsageStatus",
     "Workspace",
     "WorkspaceChangedError",
     "WorkspaceConflictError",
@@ -167,9 +183,11 @@ __all__ = [
     "failure_hint",
     "family_of",
     "has_search_tool",
+    "measure_capacity_charges",
     "nearest_agent",
     "parent_program",
     "preflight",
+    "preview_capacity",
     "project_files",
     "provision",
     "query_usage_attempts",

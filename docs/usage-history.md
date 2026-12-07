@@ -57,3 +57,54 @@ Use timezone-aware timestamps and only report metrics that the provider
 returned. Use `scope="session"` for cumulative snapshots. The first write for an
 attempt ID is kept, so replay can use the same ID. `query_usage_attempts` returns
 a report with matching attempts and a count of any unreadable rows.
+
+## Previewing quota for a candidate
+
+Use `preview_capacity` from `crossby.api` with one or more `CapacityTarget`
+objects. Pass the directory where the native command will run and the concrete
+tool, model, and effort. Candidates that share a native launch scope reuse
+one account snapshot per preview. The API makes no model calls.
+
+For each candidate, the preview reports the provider source and time, the
+quota windows Crossby could bind to the launch, and the most constraining
+window. Included quota and reported paid usage have separate fields. A
+window's remaining percentage describes headroom. The estimate, when
+available, describes the consumption of similar runs in that window's units.
+Apply your own eligibility, freshness, and paid-usage policy before selection.
+
+Crossby can bind an included model on supported Grok Build weekly plans and
+an explicit model in a native Antigravity CLI group to their reported pools.
+Composer 2.5 Fast binds for plans that offer it. Grok delta attribution
+requires a verified individual account and plan.
+For older Antigravity replies with group names and no model list, only
+members verified for those named groups are eligible.
+An Antigravity pool key applies within the preview and launch directory only,
+because the quota command omits a stable account identity. Unverified model-to-pool mappings
+from other tools are informational. Custom launches and resumed sessions
+need their own binding evidence.
+
+For a sampled run, capture a preview immediately before and after the same
+managed launch. Include its working directory in the recorded attempt.
+Call `measure_capacity_charges` with the completed attempt
+and both previews, then include its returned charges when recording the
+attempt. Pass `overlapping=True` if another invocation on that account was
+active. Crossby requires a verified, unchanged pool and reset boundary before
+using an account delta and excludes known overlapping attempts in history.
+Check `can_measure_account_delta` before sampling. A current reading can
+show headroom even when the provider omits the reset time needed for sampling.
+An exhausted window can hide consumption, so its account delta is omitted.
+A Grok plan change starts a new series because the percentage scale can change.
+Activity from other clients can still affect deltas.
+
+Set the same `workflow` on the target and recorded attempt to enable estimates.
+Set `diff_lines` on both where diff size helps characterize a comparable run.
+The estimate uses the largest comparable observed charge from the last 90
+days. It requires at least three comparable account deltas, and it labels
+delta-based estimates as low confidence. A fresh account can still show
+headroom while the cost of a run is unknown.
+The preview reports unavailable history and counts unreadable rows so callers
+can account for missing evidence.
+
+[Grok Build pricing](https://docs.grok.com/build/agents-window/models-and-pricing) ·
+[Composer 2.5 pricing](https://docs.grok.com/build/agents-window/models/cursor-composer-2-5) ·
+[Codex model-to-bucket mapping request](https://github.com/openai/codex/issues/36432)
