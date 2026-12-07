@@ -298,7 +298,18 @@ def test_stale_and_reset_readings_do_not_look_like_known_headroom(tmp_path, monk
 
 @pytest.mark.parametrize(
     "change",
-    ["match", "alias", "partial", "reset", "account", "overlap", "zero", "late", "exhausted"],
+    [
+        "match",
+        "alias",
+        "partial",
+        "reset",
+        "account",
+        "overlap",
+        "zero",
+        "late",
+        "exhausted",
+        "missing-reset",
+    ],
 )
 def test_measurement_respects_window_identity_timing_and_overlap(tmp_path, monkeypatch, change):
     now = datetime.now(UTC)
@@ -313,10 +324,21 @@ def test_measurement_respects_window_identity_timing_and_overlap(tmp_path, monke
     )
     if change == "partial":
         second = second.model_copy(update={"status": UsageStatus.PARTIAL})
+    if change == "missing-reset":
+        first = first.model_copy(
+            update={"windows": (first.windows[0].model_copy(update={"resets_at": None}),)}
+        )
+        second = second.model_copy(
+            update={"windows": (second.windows[0].model_copy(update={"resets_at": None}),)}
+        )
     reads = iter([first, second])
     monkeypatch.setattr(capacity, "read_capacity_usage", lambda scopes: {scopes[0]: next(reads)})
     [before] = preview_capacity([target], estimate_runs=False)
     [after] = preview_capacity([target], estimate_runs=False)
+    if change == "missing-reset":
+        assert before.status == "partial"
+        assert before.windows[0].remaining_percent == 20
+        assert not before.windows[0].can_measure_account_delta
     when = started - timedelta(seconds=2) if change == "late" else started
     directory = target.working_dir
     if change == "alias":

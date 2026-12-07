@@ -232,17 +232,20 @@ def _preview(
         _window(target, item, usage.account_key, observation, now, history) for item in matched
     )
     stale_windows = any(w.reading.resets_at and w.reading.resets_at <= now for w in windows)
+    missing_reset = any(w.stable_pool and w.reading.resets_at is None for w in windows)
     partial = usage.status is UsageStatus.PARTIAL
     if target.tool is AIToolID.ANTIGRAVITY_CLI:
         partial = partial or not {10080, 300}.issubset({item.window_minutes for item in matched})
     reason = None
     if stale_windows:
         reason = "A quota window has reset since the reading."
+    elif missing_reset:
+        reason = "The provider reported headroom without a reset time for usage sampling."
     elif partial:
         reason = "The provider returned only part of the expected quota reading."
     return CapacityPreview(
         target=target,
-        status="partial" if partial or stale_windows else "available",
+        status="partial" if partial or stale_windows or missing_reset else "available",
         reason=reason,
         windows=windows,
         unbound_windows=tuple(w for w in usage.windows if w not in matched),
@@ -286,6 +289,15 @@ def _window(
         window_id=window_id,
         account_verified=account_key is not None,
         stable_pool=stable_pool,
+        can_measure_account_delta=(
+            stable_pool
+            and item.resets_at is not None
+            and fresh
+            and not item.unlimited
+            and (remaining_percent is not None or remaining_requests is not None)
+            and (remaining_percent is None or remaining_percent > 0)
+            and (remaining_requests is None or remaining_requests > 0)
+        ),
         remaining_percent=remaining_percent,
         remaining_requests=remaining_requests,
         estimate=estimate,
@@ -442,9 +454,6 @@ def measure_capacity_charges(
             other is None
             or not item.stable_pool
             or not other.stable_pool
-            or item.reading.resets_at != other.reading.resets_at
-            or item.reading.resets_at is None
-            or item.reading.resets_at <= end
             or item.reading.limit != other.reading.limit
         ):
             continue
@@ -490,7 +499,15 @@ def _window_charge(
         exhausted = (right.used_percent is not None and right.used_percent >= 100) or (
             right.limit is not None and right.used is not None and right.used >= right.limit
         )
-        if quantity <= 0 or exhausted:
+        if (
+            quantity <= 0
+            or exhausted
+            or not before.can_measure_account_delta
+            or not after.can_measure_account_delta
+            or left.resets_at is None
+            or left.resets_at != right.resets_at
+            or left.resets_at <= end
+        ):
             return None
     return QuotaCharge(
         pool_key=before.pool_key,

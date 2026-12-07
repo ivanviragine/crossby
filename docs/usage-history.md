@@ -90,6 +90,8 @@ and both previews, then include its returned charges when recording the
 attempt. Pass `overlapping=True` if another invocation on that account was
 active. Crossby requires a verified, unchanged pool and reset boundary before
 using an account delta and excludes known overlapping attempts in history.
+Check `can_measure_account_delta` before sampling. A current reading can
+show headroom even when the provider omits the reset time needed for sampling.
 An exhausted window can hide consumption, so its account delta is omitted.
 A Grok plan change starts a new series because the percentage scale can change.
 Activity from other clients can still affect deltas.
