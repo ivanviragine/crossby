@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.84.1](https://github.com/ivanviragine/crossby/compare/v0.84.0...v0.84.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **usage:** read business quota for Claude and Codex ([#323](https://github.com/ivanviragine/crossby/issues/323)) ([33c419b](https://github.com/ivanviragine/crossby/commit/33c419bb15870a3dd3f3feed7c1752979e38a561))
+
 ## [0.84.0](https://github.com/ivanviragine/crossby/compare/v0.83.0...v0.84.0) (2026-12-07)
 
 
