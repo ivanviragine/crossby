@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
 
@@ -29,9 +30,9 @@ class QuotaWindow(BaseModel):
     period: str | None = None
     window_minutes: int | None = Field(default=None, gt=0)
     used_percent: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-    used: int | None = Field(default=None, ge=0)
-    limit: int | None = Field(default=None, ge=0)
-    unit: Literal["requests"] | None = None
+    used: int | Decimal | None = Field(default=None, ge=0)
+    limit: int | Decimal | None = Field(default=None, ge=0)
+    unit: Literal["requests", "credits", "usd"] | None = None
     unlimited: bool = False
     resets_at: AwareDatetime | None = None
     reset_label: str | None = None

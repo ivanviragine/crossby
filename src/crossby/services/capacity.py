@@ -275,12 +275,15 @@ def _window(
     remaining_requests = None
     estimate = None
     if fresh and not item.unlimited:
-        if item.unit == "requests" and item.limit is not None and item.used is not None:
-            remaining_requests = max(0, item.limit - item.used)
+        request_limit = (
+            item.limit if item.unit == "requests" and isinstance(item.limit, int) else None
+        )
+        if request_limit is not None and isinstance(item.used, int):
+            remaining_requests = max(0, request_limit - item.used)
         if item.used_percent is not None:
             remaining_percent = max(0.0, 100 - item.used_percent)
-        elif remaining_requests is not None and item.limit:
-            remaining_percent = 100.0 * remaining_requests / item.limit
+        elif remaining_requests is not None and request_limit:
+            remaining_percent = 100.0 * remaining_requests / request_limit
         if history is not None and stable_pool and target.workflow is not None:
             estimate = _estimate(target, pool_key, window_id, history)
     return CapacityWindow(
@@ -328,11 +331,12 @@ def _limiting_window(windows: tuple[CapacityWindow, ...]) -> CapacityWindow | No
         if remaining is None:
             continue
         estimate = window.estimate
+        limit = window.reading.limit
         if estimate is not None:
             if estimate.unit == "percentage_points":
                 remaining -= estimate.quantity
-            elif window.reading.limit and window.reading.unit == "requests":
-                remaining -= 100.0 * estimate.quantity / window.reading.limit
+            elif window.reading.unit == "requests" and isinstance(limit, int) and limit:
+                remaining -= 100.0 * estimate.quantity / limit
         comparable.append((remaining, window))
     if comparable:
         return min(comparable, key=lambda pair: pair[0])[1]
@@ -485,7 +489,7 @@ def _window_charge(
         ):
             source = "native_charge"
             quantity = usage.premium_requests
-        elif left.used is not None and right.used is not None:
+        elif isinstance(left.used, int) and isinstance(right.used, int):
             quantity = right.used - left.used
         else:
             return None

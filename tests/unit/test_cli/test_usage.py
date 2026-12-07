@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 from datetime import UTC, datetime, timedelta, tzinfo
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -146,6 +147,8 @@ def test_usage_uses_only_native_quota_commands_and_keeps_partial_results(
 
     def capture(command: list[str], *, cwd: Path, **kwargs: Any) -> CapturedProcess:
         assert cwd != Path.cwd()
+        if command[0] == "claude" and "--print" in command:
+            return CapturedProcess(1, "", "unknown option --safe-mode")
         assert "input_text" not in kwargs
         if command[0] == "claude":
             assert command[-1] == "/usage"
@@ -197,12 +200,77 @@ def test_usage_uses_only_native_quota_commands_and_keeps_partial_results(
     assert [row["tool"] for row in (grok, claude, agy)] == ["grok", "claude", "antigravity-cli"]
     assert grok["status"] == "partial"
     assert grok["windows"][0]["resets_at"] == "2026-12-07T00:00:00Z"
+    assert claude["source"] == "claude /usage"
     assert claude["observed_at"]
     assert [row["used_percent"] for row in claude["windows"]] == [0, 27.5]
     assert claude["windows"][0]["reset_label"] == "Dec 5 at 7pm (America/Sao_Paulo)"
     assert claude["windows"][0]["resets_at"] is None
     assert agy["status"] == "timed_out"
     assert "private" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("limits", "expected"),
+    [
+        (
+            {
+                "five_hour": {"utilization": 0, "resets_at": "2026-12-07T16:00:00Z"},
+                "seven_day": {"utilization": 27.5, "resets_at": "2026-12-12T16:00:00Z"},
+                "seven_day_opus": {"utilization": 8},
+                "spend": {"enabled": False, "percent": 0},
+            },
+            [("five_hour", 0), ("seven_day", 27.5), ("seven_day_opus", 8)],
+        ),
+        (
+            {
+                "limits": [],
+                "spend": {"enabled": True, "percent": 14},
+                "extra_usage": {"is_enabled": True, "utilization": 13.8},
+            },
+            [("spend", 14)],
+        ),
+    ],
+)
+def test_claude_reads_structured_usage_without_a_model_turn(
+    monkeypatch: pytest.MonkeyPatch, limits: dict[str, Any], expected: list[tuple[str, float]]
+) -> None:
+    def capture(command: list[str], *, input_text: str, **_: Any) -> CapturedProcess:
+        assert command[0] == "claude"
+        assert {"--restricted", "--safe-mode", "--no-session-persistence"} <= set(command)
+        assert "/usage" not in command
+        init, usage = [json.loads(line) for line in input_text.splitlines()]
+        assert init["type"] == usage["type"] == "control_request"
+        assert init["request"] == {"subtype": "initialize"}
+        assert usage["request"] == {"subtype": "get_usage", "skip_behaviors": True}
+        payload = {"rate_limits_available": True, "rate_limits": limits}
+        frames = [
+            {
+                "type": "control_response",
+                "response": {
+                    "request_id": request_id,
+                    "subtype": "success",
+                    "response": response,
+                },
+            }
+            for request_id, response in (
+                (init["request_id"], {"account": {"id": "private account"}}),
+                (usage["request_id"], payload),
+            )
+        ]
+        return CapturedProcess(0, "\n".join(map(json.dumps, frames)), "")
+
+    monkeypatch.setattr(account_usage.shutil, "which", lambda name: name)
+    monkeypatch.setattr(account_usage, "run_captured", capture)
+    result = CliRunner().invoke(app, ["usage", "--json", "-t", "claude"])
+
+    assert result.exit_code == 0, result.output
+    [reading] = json.loads(result.stdout)
+    assert reading["status"] == "available"
+    assert reading["source"] == "claude get_usage"
+    assert "private account" not in result.stdout
+    windows = reading["windows"]
+    assert [(window["window_id"], window["used_percent"]) for window in windows] == expected
+    assert windows[0]["resets_at"] == ("2026-12-07T16:00:00Z" if "five_hour" in limits else None)
 
 
 def test_usage_returns_failure_if_no_account_reading_is_available(
@@ -321,6 +389,60 @@ def test_quota_rpc_only_queries_account_scope(
         assert result.windows[0].resets_at is None
         assert result.windows[0].reset_label == "2026-12-07"
         assert result.windows[1].unlimited
+
+
+@pytest.mark.parametrize("use_bucket_map", [False, True])
+@pytest.mark.parametrize(("used", "limit"), [("5021.15", "25000"), (5021.15, 25000)])
+def test_codex_reports_individual_monthly_credit_limit(
+    use_bucket_map: bool, used: str | float, limit: str | int
+) -> None:
+    bucket = {
+        "limitId": "codex",
+        "planType": "self_serve_business_usage_based",
+        "primary": None,
+        "secondary": None,
+        "individualLimit": {
+            "limit": limit,
+            "used": used,
+            "remainingPercent": 80,
+            "resetsAt": 1798761601,
+        },
+    }
+    response = (
+        {"rateLimitsByLimitId": {"codex": bucket}} if use_bucket_map else {"rateLimits": bucket}
+    )
+    [window] = account_usage._codex_windows(response)
+
+    assert window.name == "Monthly credit limit"
+    assert window.used_percent == 20
+    assert window.window_id == "individualLimit"
+    assert window.resets_at == datetime(2027, 1, 1, 0, 0, 1, tzinfo=UTC)
+    assert window.model_dump(mode="json")["used"] == "5021.15"
+    assert window.model_dump(mode="json")["limit"] == "25000"
+    assert _used(window).plain == "20.0% · 5,021 / 25,000 credits"
+
+
+def test_codex_reports_uncapped_usd_spend_alongside_rolling_usage() -> None:
+    rolling, monthly = account_usage._codex_windows(
+        {
+            "rateLimits": {
+                "primary": {"usedPercent": 93},
+                "individualLimit": {
+                    "limit": "unlimited",
+                    "used": "47.432",
+                    "unit": "usd",
+                    "remainingPercent": 100,
+                },
+            }
+        }
+    )
+
+    assert rolling.used_percent == 93
+    assert monthly.name == "Monthly spend limit"
+    assert monthly.unlimited
+    assert monthly.used_percent is None
+    assert monthly.used == Decimal("47.432")
+    assert _used(monthly).plain == "Unlimited · 47.43 USD used"
 
 
 def test_antigravity_keeps_parallel_model_pools_and_converts_remaining_fraction(
