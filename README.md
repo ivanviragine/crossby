@@ -87,7 +87,20 @@ time until each reset. Usage above 80%, 90%, and 95% gets one, two, and three
 warning icons, respectively. JSON output includes the source and observation time
 for each reading. Each tool reports its own availability, so one failed query
 still leaves the other readings visible. The command exits successfully if at least
-one tool reports quota.
+one tool reports quota. When a provider reports the used and total amounts,
+Crossby shows them alongside the percentage and labels the provider's unit.
+
+To estimate how many comparable runs fit within the included quota, specify a
+native model and the workflow name used in your recorded usage history.
+
+```bash
+crossby usage --tool grok --model composer-2.5 --workflow review
+```
+
+Use `--directory` for the native launch directory and pass `--effort` or
+`--diff-lines` when the recorded workload uses them. The preview makes no model
+calls. Its estimate needs a verified quota window and comparable measurements.
+See the [capacity preview guide](https://github.com/ivanviragine/crossby/blob/main/docs/usage-history.md#previewing-quota-for-a-candidate).
 
 Claude Code can report rolling quotas or spend limits, depending on the account.
 Crossby asks Claude for structured usage without starting a model turn and falls

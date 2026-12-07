@@ -5,6 +5,7 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from typer.testing import CliRunner
 
 from crossby.ai_tools import account_usage
 from crossby.api import (
@@ -19,6 +20,7 @@ from crossby.api import (
     preview_capacity,
     record_usage_attempt,
 )
+from crossby.cli.main import app
 from crossby.models.usage import AccountUsage
 from crossby.routes import Route
 from crossby.services import capacity
@@ -396,8 +398,80 @@ def test_estimate_counts_comparable_nonoverlapping_attempts_only(tmp_path, monke
     assert estimate.quantity == 7
     assert estimate.confidence == "low"
     assert forecast.windows[0].fit == "exceeds"
+    assert forecast.estimated_runs_left == 0
     assert forecast.history_skipped_records == 1
     assert forecast.history_status == "available"
+
+    args = [
+        "usage",
+        "--tool",
+        "grok",
+        "--model",
+        "composer-2.5",
+        "--workflow",
+        "review",
+        "--directory",
+        str(tmp_path),
+        "--diff-lines",
+        "100",
+    ]
+    reading = _grok_reading(now, used=79)
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert "Plus · weekly" in result.stdout
+    assert "~3 · 3 samples" in result.stdout
+    assert "About 3 comparable runs left on included quota." in result.stdout
+    result = CliRunner().invoke(app, [*args, "--json"])
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)
+    assert report["estimated_runs_left"] == 3
+    assert report["windows"][0]["estimate"]["quantity"] == 7
+
+    args[args.index("review")] = "unmeasured"
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert "Comparable quota measurements are needed" in result.stdout
+
+
+def test_exhausted_short_window_limits_runs_without_history(tmp_path, monkeypatch):
+    now = datetime.now(UTC)
+    usage = _antigravity_reading(now)
+    weekly, short = usage.windows
+    usage = usage.model_copy(
+        update={"windows": (weekly, short.model_copy(update={"used_percent": 100}))}
+    )
+    monkeypatch.setattr(capacity, "read_capacity_usage", lambda scopes: {scopes[0]: usage})
+
+    [preview] = preview_capacity(
+        [
+            _target(tmp_path, model="Gemini 4 Neon", tool=AIToolID.ANTIGRAVITY_CLI),
+        ]
+    )
+
+    assert preview.estimated_runs_left == 0
+    assert [window.estimated_runs_left for window in preview.windows] == [None, 0]
+    assert all(window.estimate is None for window in preview.windows)
+
+
+@pytest.mark.parametrize(
+    ("runs", "complete", "expected"),
+    [((4, 2), True, 2), ((4, None), True, None), ((4,), False, None), ((4, 0), False, 0)],
+)
+def test_run_capacity_respects_all_included_windows(runs, complete, expected):
+    reading = QuotaWindow(name="test")
+    windows = tuple(
+        capacity.CapacityWindow(
+            reading=reading,
+            pool_key="pool",
+            window_id=str(index),
+            account_verified=True,
+            stable_pool=True,
+            can_measure_account_delta=True,
+            estimated_runs_left=count,
+        )
+        for index, count in enumerate(runs)
+    )
+    assert capacity._runs_left_across_windows(windows, complete=complete) == expected
 
 
 def test_history_read_failure_is_visible_without_hiding_headroom(tmp_path, monkeypatch):

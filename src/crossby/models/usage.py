@@ -32,13 +32,14 @@ class QuotaWindow(BaseModel):
     used_percent: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     used: int | Decimal | None = Field(default=None, ge=0)
     limit: int | Decimal | None = Field(default=None, ge=0)
-    unit: Literal["requests", "credits", "usd"] | None = None
+    unit: Literal["requests", "ai_credits", "credits", "usd"] | None = None
     unlimited: bool = False
     resets_at: AwareDatetime | None = None
     reset_label: str | None = None
     pool_id: str | None = None
     window_id: str | None = None
     models: tuple[str, ...] = ()
+    plan: str | None = None
 
 
 class QuotaSpend(BaseModel):

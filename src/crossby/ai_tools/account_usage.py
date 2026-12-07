@@ -37,6 +37,7 @@ _TOOL_SOURCES = {
 USAGE_TOOLS = tuple(_TOOL_SOURCES)
 AccountScope = tuple[AIToolID, Path | None]
 _TIMEOUT_SECONDS = 15.0
+_UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _CLAUDE_WINDOWS = {"five_hour": "5 hours", "seven_day": "7 days"}
 _CLAUDE_USAGE_WINDOWS = (
     ("five_hour", "Current session", "5 hours"),
@@ -232,20 +233,23 @@ def _claude_control_windows(
         return ()
     if result.returncode != 0:
         return ()
+    plan = None
+    limits: dict[str, Any] = {}
     for line in result.stdout.splitlines():
         try:
             frame = _object(json.loads(line))
         except (ValueError, RecursionError):
             continue
         response = _object(frame.get("response"))
-        if (
-            frame.get("type") == "control_response"
-            and response.get("request_id") == "usage"
-            and response.get("subtype") == "success"
-        ):
-            data = _object(response.get("response"))
-            return _claude_structured_windows(_object(data.get("rate_limits")))
-    return ()
+        if frame.get("type") != "control_response" or response.get("subtype") != "success":
+            continue
+        data = _object(response.get("response"))
+        if response.get("request_id") == "initialize":
+            account = _object(data.get("account"))
+            plan = _label(account.get("planTier")) or _label(account.get("subscriptionType"))
+        elif response.get("request_id") == "usage":
+            limits = _object(data.get("rate_limits"))
+    return _claude_structured_windows(limits, plan=plan)
 
 
 def _grok_account_key(binary: str, cwd: Path) -> str | None:
@@ -343,7 +347,7 @@ def _number(raw: object) -> float | None:
 
 
 def _count(raw: object) -> int | None:
-    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else None
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and 0 <= raw < 2**63 else None
 
 
 def _reset_at(raw: object) -> datetime | None:
@@ -377,21 +381,33 @@ def _claude_text_windows(text: str) -> tuple[QuotaWindow, ...]:
     return tuple(windows.values())
 
 
-def _claude_structured_windows(limits: dict[str, Any]) -> tuple[QuotaWindow, ...]:
+def _claude_structured_windows(
+    limits: dict[str, Any], *, plan: str | None
+) -> tuple[QuotaWindow, ...]:
     windows = []
     for key, label, period in _CLAUDE_USAGE_WINDOWS:
         entry = _object(limits.get(key))
         # get_usage returns percentages. Per-turn rate_limit_event uses fractions.
         percent = _number(entry.get("utilization"))
-        if percent is not None:
+        limit = _decimal_amount(entry.get("limit_dollars"))
+        used = _decimal_amount(entry.get("used_dollars")) if limit is not None else None
+        if used is None and limit is not None:
+            remaining = _decimal_amount(entry.get("remaining_dollars"))
+            if remaining is not None and remaining <= limit:
+                used = limit - remaining
+        if percent is not None or limit is not None:
             windows.append(
                 QuotaWindow(
                     name=label,
                     period=period,
                     used_percent=percent,
+                    used=used,
+                    limit=limit,
+                    unit="usd" if limit is not None else None,
                     resets_at=_reset_at(entry.get("resets_at")),
                     pool_id="claude-code",
                     window_id=key,
+                    plan=plan,
                 )
             )
     spend = _object(limits.get("spend"))
@@ -403,6 +419,7 @@ def _claude_structured_windows(limits: dict[str, Any]) -> tuple[QuotaWindow, ...
                 used_percent=percent,
                 pool_id="claude-code",
                 window_id="spend",
+                plan=plan,
             )
         )
     return tuple(windows)
@@ -444,14 +461,15 @@ def claude_rate_limit_usage(frame: dict[str, Any]) -> AccountUsage | None:
 
 
 def _codex_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
-    buckets = _object(result.get("rateLimitsByLimitId")) or {
-        "codex": result.get("rateLimits"),
-    }
+    default_bucket = _object(result.get("rateLimits"))
+    buckets = _object(result.get("rateLimitsByLimitId"))
     windows = []
-    for key, raw in buckets.items():
+    default_plan = _label(default_bucket.get("planType"))
+    for key, raw in (buckets or {"codex": default_bucket}).items():
         bucket = _object(raw)
         name = _label(bucket.get("limitName")) or _label(key) or "Codex"
         pool_id = _label(bucket.get("limitId")) or _label(key)
+        plan = _label(bucket.get("planType")) or default_plan
         for period in ("primary", "secondary"):
             window = _object(bucket.get(period))
             used = _number(window.get("usedPercent"))
@@ -465,15 +483,26 @@ def _codex_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
                         resets_at=_reset_at(window.get("resetsAt")),
                         pool_id=pool_id,
                         window_id=period,
+                        plan=plan,
                     )
                 )
-        individual = _codex_individual_window(_object(bucket.get("individualLimit")), pool_id)
+        individual = _codex_individual_window(_object(bucket.get("individualLimit")), pool_id, plan)
+        if individual is not None:
+            windows.append(individual)
+    if buckets and not any(window.window_id == "individualLimit" for window in windows):
+        individual = _codex_individual_window(
+            _object(default_bucket.get("individualLimit")),
+            _label(default_bucket.get("limitId")) or "codex",
+            default_plan,
+        )
         if individual is not None:
             windows.append(individual)
     return tuple(windows)
 
 
-def _codex_individual_window(entry: dict[str, Any], pool_id: str | None) -> QuotaWindow | None:
+def _codex_individual_window(
+    entry: dict[str, Any], pool_id: str | None, plan: str | None
+) -> QuotaWindow | None:
     raw_limit = entry.get("limit")
     unlimited = raw_limit == "unlimited"
     used = _decimal_amount(entry.get("used"))
@@ -495,6 +524,7 @@ def _codex_individual_window(entry: dict[str, Any], pool_id: str | None) -> Quot
         resets_at=_reset_at(entry.get("resetsAt")),
         pool_id=pool_id,
         window_id="individualLimit",
+        plan=plan,
     )
 
 
@@ -518,6 +548,20 @@ def _copilot_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
         used = _count(entry.get("usedRequests"))
         limit = _count(entitlement)
         unlimited = entry.get("isUnlimitedEntitlement") is True or entitlement == -1
+        # The account billing flag can also appear on the separate completion quota.
+        credit_billed = key in ("chat", "premium_interactions") and (
+            entry.get("tokenBasedBilling") is True
+        )
+        if credit_billed and not unlimited:
+            if entry.get("hasQuota") is False and used == limit == 0:
+                continue  # Copilot emits an empty bucket when the quota is absent.
+            if remaining == 100 and used == 0 and (_number(entry.get("overage")) or 0) > 0:
+                continue  # A placeholder quota can report a full balance alongside real overage.
+            if limit and used is not None and remaining is not None and remaining <= 100:
+                reported_used = limit * (1 - remaining / 100)
+                # The percentage and the integer credit counters can be rounded independently.
+                if abs(min(used, limit) - reported_used) > max(1, limit / 100):
+                    used = limit = None
         if not unlimited and remaining is None and used is None and limit is None:
             continue
         reset = entry.get("resetDate")
@@ -532,7 +576,7 @@ def _copilot_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
                 ),
                 used=used,
                 limit=limit,
-                unit="requests",
+                unit="ai_credits" if credit_billed else "requests",
                 unlimited=unlimited,
                 resets_at=resets_at,
                 reset_label=_label(reset) if resets_at is None else None,
@@ -559,13 +603,15 @@ def _antigravity_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
             if remaining is not None and remaining <= 1:
                 period = _label(bucket.get("window")) or _label(bucket.get("name"))
                 minutes = _ANTIGRAVITY_WINDOW_MINUTES.get((period or "").casefold())
+                reset_at = _reset_at(bucket.get("reset_time"))
+                # Antigravity reports epoch zero before a reset is scheduled.
                 windows.append(
                     QuotaWindow(
                         name=pool_id or "Antigravity",
                         period=period,
                         window_minutes=minutes,
                         used_percent=100 * (1 - remaining),
-                        resets_at=_reset_at(bucket.get("reset_time")),
+                        resets_at=None if reset_at == _UNIX_EPOCH else reset_at,
                         pool_id=pool_id,
                         window_id=_label(bucket.get("id")) or (str(minutes) if minutes else None),
                         models=models,
@@ -592,18 +638,20 @@ def _grok_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
     if used is None:
         return ()
     period = _label(result.get("period"))
+    plan = _label(result.get("plan"))
     status = result.get("status")
     included = period == "weekly" and (
         status == "ok" or (status is None and not result.get("partialFailure"))
     )
     return (
         QuotaWindow(
-            name=_label(result.get("plan")) or "Grok Build",
+            name=plan or "Grok Build",
             period=period,
             used_percent=used,
             resets_at=_reset_at(result.get("resetsAt")),
             pool_id="included" if included else None,
             window_id=period,
+            plan=plan,
         ),
     )
 
