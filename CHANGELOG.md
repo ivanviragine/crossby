@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.85.0](https://github.com/ivanviragine/crossby/compare/v0.84.1...v0.85.0) (2026-12-07)
+
+
+### Features
+
+* **usage:** estimate runs left for recorded workloads ([#325](https://github.com/ivanviragine/crossby/issues/325)) ([332460b](https://github.com/ivanviragine/crossby/commit/332460baa17cb366821304b02d3cca8d2a828be4))
+
 ## [0.84.1](https://github.com/ivanviragine/crossby/compare/v0.84.0...v0.84.1) (2026-12-07)
 
 
