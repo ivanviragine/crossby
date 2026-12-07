@@ -89,6 +89,11 @@ for each reading. Each tool reports its own availability, so one failed query
 still leaves the other readings visible. The command exits successfully if at least
 one tool reports quota.
 
+Claude Code can report rolling quotas or spend limits, depending on the account.
+Crossby asks Claude for structured usage without starting a model turn and falls
+back to `/usage` on older clients. Codex reports monthly credits or spend limits
+when the account provides them.
+
 ## Report usage across projects
 
 ```bash

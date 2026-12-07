@@ -106,26 +106,38 @@ def _quota_title(window: QuotaWindow) -> str:
 
 
 def _used(window: QuotaWindow) -> Text:
+    amounts = _spend_amounts(window)
     if window.unlimited:
-        return Text("Unlimited")
+        return Text(f"Unlimited · {amounts} used" if amounts else "Unlimited")
     percent, used, limit = window.used_percent, window.used, window.limit
     if percent is not None:
-        cell = Text(f"{percent:.1f}%")
+        label = f"{percent:.1f}%"
+        cell = Text(f"{label} · {amounts}" if amounts else label)
         warnings = sum(percent > threshold for threshold in _WARNING_THRESHOLDS)
     elif used is not None and limit is not None:
-        cell = Text(f"{used:,} / {limit:,}")
+        cell = Text(amounts or f"{used:,} / {limit:,}")
         warnings = (
             sum(used * 100 > limit * threshold for threshold in _WARNING_THRESHOLDS)
             if limit > 0
             else 0
         )
     elif used is not None:
-        return Text(f"{used:,} {window.unit or ''}".strip())
+        return Text(amounts or f"{used:,} {window.unit or ''}".strip())
     else:
         return Text("—")
     if warnings:
         cell.append(" " + "⚠" * warnings, style="warning")
     return cell
+
+
+def _spend_amounts(window: QuotaWindow) -> str | None:
+    if window.unit not in ("credits", "usd") or window.used is None:
+        return None
+    fmt, unit = (",.0f", "credits") if window.unit == "credits" else (",.2f", "USD")
+    amount = format(window.used, fmt)
+    if window.limit is not None and not window.unlimited:
+        amount += f" / {window.limit:{fmt}}"
+    return f"{amount} {unit}"
 
 
 def _reset(window: QuotaWindow, now: datetime, observed_at: datetime) -> str:

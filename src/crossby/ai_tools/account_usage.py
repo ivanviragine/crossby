@@ -11,6 +11,7 @@ import subprocess
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -37,6 +38,12 @@ USAGE_TOOLS = tuple(_TOOL_SOURCES)
 AccountScope = tuple[AIToolID, Path | None]
 _TIMEOUT_SECONDS = 15.0
 _CLAUDE_WINDOWS = {"five_hour": "5 hours", "seven_day": "7 days"}
+_CLAUDE_USAGE_WINDOWS = (
+    ("five_hour", "Current session", "5 hours"),
+    ("seven_day", "Current week (all models)", "7 days"),
+    ("seven_day_opus", "Current week (Opus)", "7 days"),
+    ("seven_day_sonnet", "Current week (Sonnet)", "7 days"),
+)
 _ANTIGRAVITY_GROUP_MODELS = {
     "Gemini Models": (
         "Gemini 4 Neon",
@@ -101,6 +108,8 @@ def _read_tool_usage(tool: AIToolID, cwd: Path, identify_account: bool) -> Accou
         binary = find_binary(tool) if tool is AIToolID.GROK else shutil.which(binary_name)
         if binary is None:
             return AccountUsage(source=source, status=UsageStatus.NOT_INSTALLED)
+        if tool is AIToolID.CLAUDE:
+            return _claude_account_usage(binary, cwd)
         verify_grok = identify_account and tool is AIToolID.GROK
         account = _grok_account_key(binary, cwd) if verify_grok else None
         windows, partial, paid_usage = _probe(tool, binary, cwd)
@@ -155,30 +164,88 @@ def _probe(
         ) as rpc:
             _rpc_result(rpc, 1, "ping", {"message": "Crossby usage"})
             return _copilot_windows(_rpc_result(rpc, 2, "account.getQuota", {})), False, ()
-    if tool is AIToolID.CLAUDE:
-        text = _command_output(
-            [
-                binary,
-                "--restricted",
-                "--strict-mcp-config",
-                "--tools",
-                "",
-                "--settings",
-                '{"remoteControlAtStartup":false,"disableAllHooks":true}',
-                "/usage",
-            ],
-            cwd,
-            env={**os.environ, "DISABLE_AUTOUPDATER": "1", "NO_COLOR": "1"},
-        )
-        windows = _claude_text_windows(text)
-        if not windows:
-            raise _UsageError(_failure_status(text))
-        return windows, False, ()
-
     data = _object(json.loads(_command_output([binary, "usage", "--json"], cwd)))
     if tool is AIToolID.ANTIGRAVITY_CLI:
         return _antigravity_windows(data), False, ()
     return _grok_windows(data), bool(data.get("partialFailure")), _grok_spend(data)
+
+
+def _claude_account_usage(binary: str, cwd: Path) -> AccountUsage:
+    command = [
+        binary,
+        "--restricted",
+        "--strict-mcp-config",
+        "--tools",
+        "",
+        "--settings",
+        '{"remoteControlAtStartup":false,"disableAllHooks":true}',
+    ]
+    env = {**os.environ, "DISABLE_AUTOUPDATER": "1", "NO_COLOR": "1"}
+    windows = _claude_control_windows(command, cwd, env)
+    source = "claude get_usage"
+    if not windows:
+        # Older CLI versions and accounts without structured readings still use /usage.
+        text = _command_output([*command, "/usage"], cwd, env=env)
+        windows = _claude_text_windows(text)
+        if not windows:
+            raise _UsageError(_failure_status(text))
+        source = "claude /usage"
+    return AccountUsage(
+        source=source,
+        status=UsageStatus.AVAILABLE,
+        observed_at=datetime.now(UTC),
+        windows=windows,
+    )
+
+
+def _claude_control_windows(
+    command: list[str], cwd: Path, env: dict[str, str]
+) -> tuple[QuotaWindow, ...]:
+    # This experimental control exchange asks only for account data. It sends no turn.
+    requests = (
+        {"subtype": "initialize"},
+        {"subtype": "get_usage", "skip_behaviors": True},
+    )
+    input_text = "".join(
+        json.dumps({"type": "control_request", "request_id": str(i), "request": request}) + "\n"
+        for i, request in enumerate(requests)
+    )
+    try:
+        result = run_captured(
+            [
+                *command,
+                "--safe-mode",
+                "--no-session-persistence",
+                "--print",
+                "--verbose",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+            ],
+            cwd=cwd,
+            timeout=_TIMEOUT_SECONDS,
+            input_text=input_text,
+            env=env,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ()
+    if result.returncode != 0:
+        return ()
+    for line in result.stdout.splitlines():
+        try:
+            frame = _object(json.loads(line))
+        except (ValueError, RecursionError):
+            continue
+        response = _object(frame.get("response"))
+        if (
+            frame.get("type") == "control_response"
+            and response.get("request_id") == "1"
+            and response.get("subtype") == "success"
+        ):
+            data = _object(response.get("response"))
+            return _claude_structured_windows(_object(data.get("rate_limits")))
+    return ()
 
 
 def _grok_account_key(binary: str, cwd: Path) -> str | None:
@@ -310,6 +377,36 @@ def _claude_text_windows(text: str) -> tuple[QuotaWindow, ...]:
     return tuple(windows.values())
 
 
+def _claude_structured_windows(limits: dict[str, Any]) -> tuple[QuotaWindow, ...]:
+    windows = []
+    for key, label, period in _CLAUDE_USAGE_WINDOWS:
+        entry = _object(limits.get(key))
+        percent = _number(entry.get("utilization"))
+        if percent is not None:
+            windows.append(
+                QuotaWindow(
+                    name=label,
+                    period=period,
+                    used_percent=percent,
+                    resets_at=_reset_at(entry.get("resets_at")),
+                    pool_id="claude-code",
+                    window_id=key,
+                )
+            )
+    spend = _object(limits.get("spend"))
+    percent = _number(spend.get("percent"))
+    if spend.get("enabled") is True and percent is not None:
+        windows.append(
+            QuotaWindow(
+                name="Spend",
+                used_percent=percent,
+                pool_id="claude-code",
+                window_id="spend",
+            )
+        )
+    return tuple(windows)
+
+
 def claude_rate_limit_usage(frame: dict[str, Any]) -> AccountUsage | None:
     """Read safe quota fields from a normal turn, without running a probe."""
     if frame.get("type") != "rate_limit_event":
@@ -353,6 +450,7 @@ def _codex_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
     for key, raw in buckets.items():
         bucket = _object(raw)
         name = _label(bucket.get("limitName")) or _label(key) or "Codex"
+        pool_id = _label(bucket.get("limitId")) or _label(key)
         for period in ("primary", "secondary"):
             window = _object(bucket.get(period))
             used = _number(window.get("usedPercent"))
@@ -364,11 +462,45 @@ def _codex_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
                         window_minutes=_count(window.get("windowDurationMins")) or None,
                         used_percent=used,
                         resets_at=_reset_at(window.get("resetsAt")),
-                        pool_id=_label(bucket.get("limitId")) or _label(key),
+                        pool_id=pool_id,
                         window_id=period,
                     )
                 )
+        individual = _codex_individual_window(_object(bucket.get("individualLimit")), pool_id)
+        if individual is not None:
+            windows.append(individual)
     return tuple(windows)
+
+
+def _codex_individual_window(entry: dict[str, Any], pool_id: str | None) -> QuotaWindow | None:
+    raw_limit = entry.get("limit")
+    unlimited = raw_limit == "unlimited"
+    used = _decimal_amount(entry.get("used"))
+    limit = _decimal_amount(raw_limit)
+    remaining = _number(entry.get("remainingPercent"))
+    percent = (
+        100 - remaining if not unlimited and remaining is not None and remaining <= 100 else None
+    )
+    if not unlimited and limit is None and percent is None:
+        return None
+    unit = entry.get("unit", "credit")
+    return QuotaWindow(
+        name="Monthly credit limit" if unit == "credit" else "Monthly spend limit",
+        used_percent=percent,
+        used=used,
+        limit=limit,
+        unit="credits" if unit == "credit" else "usd" if unit == "usd" else None,
+        unlimited=unlimited,
+        resets_at=_reset_at(entry.get("resetsAt")),
+        pool_id=pool_id,
+        window_id="individualLimit",
+    )
+
+
+def _decimal_amount(raw: object) -> Decimal | None:
+    if isinstance(raw, str) and re.fullmatch(r"[0-9]{1,40}(?:\.[0-9]{1,40})?", raw):
+        return Decimal(raw)
+    return None
 
 
 def _copilot_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
