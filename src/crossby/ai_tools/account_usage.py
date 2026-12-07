@@ -37,6 +37,23 @@ USAGE_TOOLS = tuple(_TOOL_SOURCES)
 AccountScope = tuple[AIToolID, Path | None]
 _TIMEOUT_SECONDS = 15.0
 _CLAUDE_WINDOWS = {"five_hour": "5 hours", "seven_day": "7 days"}
+_ANTIGRAVITY_GROUP_MODELS = {
+    "Gemini Models": (
+        "Gemini 4 Neon",
+        "Gemini 4 Carbon",
+        "Gemini 4 Hydrogen",
+        "Orchestrator (Neon)",
+        "Orchestrator (Carbon)",
+        "Orchestrator (Argon)",
+    ),
+    "Claude and GPT models": ("Claude Opus 5.5", "Claude Sonnet 5.5"),
+}
+_ANTIGRAVITY_WINDOW_MINUTES = {
+    "weekly": 10080,
+    "7 days": 10080,
+    "5h": 300,
+    "5 hours": 300,
+}
 _CLAUDE_USAGE_ROW = re.compile(
     r"^(Current session|Current week(?: \([^()\n]{1,60}\))?):[ \t]+"
     r"(\d{1,3}(?:\.\d{1,6})?)% used"
@@ -395,28 +412,40 @@ def _antigravity_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
     windows = []
     for raw_group in groups:
         group = _object(raw_group)
-        name = _label(group.get("name")) or "Antigravity"
-        description = group.get("description")
-        models: tuple[str, ...] = ()
-        if isinstance(description, str) and description.startswith("Models within this group: "):
-            names = description.removeprefix("Models within this group: ").split(",")
-            models = tuple(label for item in names if (label := _label(item.strip())) is not None)
+        pool_id = _label(group.get("name"))
+        models = _antigravity_models(group, pool_id)
         for raw_bucket in _array(group.get("buckets")):
             bucket = _object(raw_bucket)
             remaining = _number(bucket.get("remaining_fraction"))
             if remaining is not None and remaining <= 1:
+                period = _label(bucket.get("window")) or _label(bucket.get("name"))
+                minutes = _ANTIGRAVITY_WINDOW_MINUTES.get((period or "").casefold())
                 windows.append(
                     QuotaWindow(
-                        name=name,
-                        period=_label(bucket.get("window")) or _label(bucket.get("name")),
+                        name=pool_id or "Antigravity",
+                        period=period,
+                        window_minutes=minutes,
                         used_percent=100 * (1 - remaining),
                         resets_at=_reset_at(bucket.get("reset_time")),
-                        pool_id=_label(group.get("name")),
-                        window_id=_label(bucket.get("id")),
+                        pool_id=pool_id,
+                        window_id=_label(bucket.get("id")) or (str(minutes) if minutes else None),
                         models=models,
                     )
                 )
     return tuple(windows)
+
+
+def _antigravity_models(group: dict[str, Any], pool_id: str | None) -> tuple[str, ...]:
+    description = group.get("description")
+    prefix = "Models within this group: "
+    if isinstance(description, str) and description.startswith(prefix):
+        names = description.removeprefix(prefix).split(",")
+        return tuple(label for item in names if (label := _label(item.strip())) is not None)
+    if description is None:
+        # Older quota replies name these pools without listing members. Only
+        # reuse the exact model memberships verified in the native CLI.
+        return _ANTIGRAVITY_GROUP_MODELS.get(pool_id or "", ())
+    return ()
 
 
 def _grok_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
@@ -424,13 +453,17 @@ def _grok_windows(result: dict[str, Any]) -> tuple[QuotaWindow, ...]:
     if used is None:
         return ()
     period = _label(result.get("period"))
+    status = result.get("status")
+    included = period == "weekly" and (
+        status == "ok" or (status is None and not result.get("partialFailure"))
+    )
     return (
         QuotaWindow(
             name=_label(result.get("plan")) or "Grok Build",
             period=period,
             used_percent=used,
             resets_at=_reset_at(result.get("resetsAt")),
-            pool_id="included" if period == "weekly" and result.get("status") == "ok" else None,
+            pool_id="included" if included else None,
             window_id=period,
         ),
     )

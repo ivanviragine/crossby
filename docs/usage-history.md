@@ -74,6 +74,8 @@ Apply your own eligibility, freshness, and paid-usage policy before selection.
 
 Crossby can bind an included model on supported Grok Build weekly plans and
 an explicit model in a native Antigravity CLI group to their reported pools.
+For older Antigravity replies with group names and no model list, only
+members verified for those named groups are eligible.
 An Antigravity pool key applies within the preview and launch directory only,
 because the quota command omits a stable account identity. Unverified model-to-pool mappings
 from other tools are informational. Custom launches and resumed sessions
@@ -95,6 +97,8 @@ The estimate uses the largest comparable observed charge from the last 90
 days. It requires at least three comparable account deltas, and it labels
 delta-based estimates as low confidence. A fresh account can still show
 headroom while the cost of a run is unknown.
+The preview reports unreadable history rows so callers can account for
+missing evidence when using a partial history.
 
 [Grok Build pricing](https://docs.grok.com/build/agents-window/models-and-pricing) ·
 [Codex model-to-bucket mapping request](https://github.com/openai/codex/issues/36432)

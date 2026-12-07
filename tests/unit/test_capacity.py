@@ -1,6 +1,7 @@
 """Quota binding, freshness, and estimates from observed consumption."""
 
 import json
+import sqlite3
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -67,6 +68,7 @@ def _antigravity_reading(now):
                 pool_id="Gemini Models",
                 window_id="gemini-weekly",
                 period="weekly",
+                window_minutes=10080,
                 used_percent=90,
                 resets_at=now + timedelta(days=4),
                 models=("Gemini 4 Neon", "Gemini 4 Carbon"),
@@ -76,6 +78,7 @@ def _antigravity_reading(now):
                 pool_id="Gemini Models",
                 window_id="gemini-5h",
                 period="5h",
+                window_minutes=300,
                 used_percent=20,
                 resets_at=now + timedelta(hours=4),
                 models=("Gemini 4 Neon", "Gemini 4 Carbon"),
@@ -129,6 +132,43 @@ def test_native_grok_numeric_identity_is_bound_only_when_unchanged(tmp_path, mon
     assert changed.account_key is None
     assert stable.windows[0].pool_id == "included"
     assert "account_key" not in stable.model_dump()
+
+
+def test_legacy_grok_included_pool_requires_a_successful_reading():
+    result = {"period": "weekly", "plan": "Plus", "usedPercent": 20}
+    assert account_usage._grok_windows(result)[0].pool_id == "included"
+    assert account_usage._grok_windows(result | {"partialFailure": True})[0].pool_id is None
+    assert account_usage._grok_windows(result | {"status": "failed"})[0].pool_id is None
+
+
+def test_legacy_antigravity_model_groups_are_matched_from_native_names(tmp_path, monkeypatch):
+    monkeypatch.setattr(account_usage.shutil, "which", lambda _name: "agy")
+    payload = {
+        "command": {
+            "name": "usage",
+            "data": {
+                "groups": [
+                    {
+                        "name": "Gemini Models",
+                        "buckets": [
+                            {"remaining_fraction": 0.6, "window": "5 hours"},
+                            {"remaining_fraction": 0.2, "window": "7 days"},
+                        ],
+                    }
+                ],
+            },
+        },
+    }
+    monkeypatch.setattr(account_usage, "_command_output", lambda *_: json.dumps(payload))
+    matches, unknown = preview_capacity(
+        [
+            _target(tmp_path, "gemini-4-neon", tool=AIToolID.ANTIGRAVITY_CLI),
+            _target(tmp_path, "gemini-unknown", tool=AIToolID.ANTIGRAVITY_CLI),
+        ]
+    )
+    assert matches.status == "available"
+    assert matches.limiting_window.reading.window_minutes == 10080
+    assert unknown.status == "unknown"
 
 
 def test_batch_reuses_account_reads_and_keeps_paid_usage_out_of_headroom(tmp_path, monkeypatch):
@@ -273,6 +313,10 @@ def test_estimate_counts_comparable_nonoverlapping_attempts_only(tmp_path, monke
     record("different-size", 4, 10, size=500)
     record("overlap", 5, 30)
     record_usage_attempt(_attempt(target, now - timedelta(days=5), "peer"))
+    record_usage_attempt(_attempt(target, now - timedelta(days=6), "damaged"))
+    database = tmp_path / "state" / "crossby" / "usage" / "history.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.execute("UPDATE attempts SET record = '{}' WHERE attempt_id = 'damaged'")
 
     [forecast] = preview_capacity([target])
     estimate = forecast.windows[0].estimate
@@ -281,6 +325,7 @@ def test_estimate_counts_comparable_nonoverlapping_attempts_only(tmp_path, monke
     assert estimate.quantity == 7
     assert estimate.confidence == "low"
     assert forecast.windows[0].fit == "exceeds"
+    assert forecast.history_skipped_records == 1
 
 
 def test_native_probe_receives_each_launch_directory(tmp_path, monkeypatch):

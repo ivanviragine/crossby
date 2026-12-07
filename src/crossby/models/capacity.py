@@ -67,6 +67,7 @@ class CapacityPreview(BaseModel):
     source: str | None = None
     observed_at: AwareDatetime | None = None
     usage_status: UsageStatus | None = None
+    history_skipped_records: int | None = Field(default=None, ge=0)
     windows: tuple[CapacityWindow, ...] = ()
     unbound_windows: tuple[QuotaWindow, ...] = ()
     limiting_window: CapacityWindow | None = None

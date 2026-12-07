@@ -19,7 +19,7 @@ from crossby.models.capacity import (
     CapacityWindow,
 )
 from crossby.models.usage import AccountUsage, QuotaCharge, QuotaSpend, QuotaWindow, UsageStatus
-from crossby.models.usage_history import UsageAttempt
+from crossby.models.usage_history import UsageAttempt, UsageHistoryReport
 from crossby.routes import RouteError, route
 from crossby.services.usage_history import UsageHistoryError, query_usage_attempts
 
@@ -55,6 +55,7 @@ class _Evidence(TypedDict):
     observed_at: datetime | None
     usage_status: UsageStatus
     paid_usage: tuple[QuotaSpend, ...]
+    history_skipped_records: int | None
 
 
 def _context_can_bind(target: CapacityTarget) -> bool:
@@ -99,13 +100,11 @@ def _matching_windows(target: CapacityTarget, usage: AccountUsage) -> tuple[Quot
     return ()
 
 
-def _read_history(now: datetime) -> tuple[UsageAttempt, ...]:
+def _read_history(now: datetime) -> UsageHistoryReport | None:
     try:
-        report = query_usage_attempts(since=now - _HISTORY_RANGE, until=now)
+        return query_usage_attempts(since=now - _HISTORY_RANGE, until=now)
     except UsageHistoryError:
-        return ()
-    # Missing records could be overlapping activity. Use complete history when learning.
-    return () if report.skipped_records else report.attempts
+        return None
 
 
 def preview_capacity(
@@ -135,7 +134,7 @@ def preview_capacity(
             target.workflow and scope in readings
             for target, scope in zip(candidates, scopes, strict=True)
         )
-        else ()
+        else None
     )
     observation = uuid4().hex
     reports = []
@@ -158,13 +157,14 @@ def _preview(
     usage: AccountUsage,
     now: datetime,
     observation: str,
-    history: tuple[UsageAttempt, ...],
+    history: UsageHistoryReport | None,
 ) -> CapacityPreview:
     evidence: _Evidence = {
         "source": usage.source,
         "observed_at": usage.observed_at,
         "usage_status": usage.status,
         "paid_usage": usage.paid_usage,
+        "history_skipped_records": history.skipped_records if history is not None else None,
     }
     if (
         usage.status not in (UsageStatus.AVAILABLE, UsageStatus.PARTIAL)
@@ -200,7 +200,7 @@ def _preview(
     stale_windows = any(w.reading.resets_at and w.reading.resets_at <= now for w in windows)
     partial = usage.status is UsageStatus.PARTIAL
     if target.tool is AIToolID.ANTIGRAVITY_CLI:
-        partial = partial or not {"weekly", "5h"}.issubset({item.period for item in matched})
+        partial = partial or not {10080, 300}.issubset({item.window_minutes for item in matched})
     reason = None
     if stale_windows:
         reason = "A quota window has reset since the reading."
@@ -223,7 +223,7 @@ def _window(
     account_key: str | None,
     observation: str,
     now: datetime,
-    history: tuple[UsageAttempt, ...],
+    history: UsageHistoryReport | None,
 ) -> CapacityWindow:
     # Batch-only keys allow a panel to add demand for seats sharing the same
     # reading. Only a verified account can consume historical observations.
@@ -243,7 +243,7 @@ def _window(
             remaining_percent = max(0.0, 100 - item.used_percent)
         elif remaining_requests is not None and item.limit:
             remaining_percent = 100.0 * remaining_requests / item.limit
-        if account_key is not None and target.workflow is not None:
+        if history is not None and account_key is not None and target.workflow is not None:
             estimate = _estimate(target, pool_key, window_id, history)
     return CapacityWindow(
         reading=item,
@@ -307,10 +307,10 @@ def _estimate(
     target: CapacityTarget,
     pool_key: str,
     window_id: str,
-    history: tuple[UsageAttempt, ...],
+    history: UsageHistoryReport,
 ) -> CapacityEstimate | None:
     samples: list[QuotaCharge] = []
-    for attempt in history:
+    for attempt in history.attempts:
         if (
             attempt.tool is not target.tool
             or attempt.model != target.model
@@ -326,7 +326,9 @@ def _estimate(
             and charge.window_id == window_id
             and (
                 charge.source == "native_charge"
-                or not _overlaps(attempt, charge.observed_from, charge.observed_to, history)
+                or not _overlaps(
+                    attempt, charge.observed_from, charge.observed_to, history.attempts
+                )
             )
         )
     if not samples or len({sample.unit for sample in samples}) != 1:
@@ -345,7 +347,11 @@ def _estimate(
         unit=samples[0].unit,
         sample_count=len(samples),
         source=source,
-        confidence="medium" if source == "native_charge" and len(samples) >= 3 else "low",
+        confidence=(
+            "medium"
+            if source == "native_charge" and len(samples) >= 3 and not history.skipped_records
+            else "low"
+        ),
     )
 
 
