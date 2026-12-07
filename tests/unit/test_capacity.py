@@ -164,15 +164,30 @@ def test_legacy_antigravity_model_groups_are_matched_from_native_names(tmp_path,
         },
     }
     monkeypatch.setattr(account_usage, "_command_output", lambda *_: json.dumps(payload))
-    matches, unknown = preview_capacity(
+    matches, effort, unknown = preview_capacity(
         [
             _target(tmp_path, "gemini-4-neon", tool=AIToolID.ANTIGRAVITY_CLI),
+            _target(tmp_path, "gemini-4-neon-high", tool=AIToolID.ANTIGRAVITY_CLI),
             _target(tmp_path, "gemini-unknown", tool=AIToolID.ANTIGRAVITY_CLI),
         ]
     )
     assert matches.status == "available"
     assert matches.limiting_window.reading.window_minutes == 10080
+    assert effort.windows[0].pool_key == matches.windows[0].pool_key
     assert unknown.status == "unknown"
+
+
+def test_antigravity_keeps_fixed_suffix_ids_when_matching_quota_groups(tmp_path, monkeypatch):
+    reading = _antigravity_reading(datetime.now(UTC))
+    scoped = tuple(
+        w.model_copy(update={"models": ("GPT OSS 120B Medium",)}) for w in reading.windows
+    )
+    reading = reading.model_copy(update={"windows": scoped})
+    monkeypatch.setattr(capacity, "read_capacity_usage", lambda scopes: {scopes[0]: reading})
+    [preview] = preview_capacity(
+        [_target(tmp_path, "gpt-oss-120b-medium", tool=AIToolID.ANTIGRAVITY_CLI)]
+    )
+    assert preview.status == "available"
 
 
 def test_batch_reuses_account_reads_and_keeps_paid_usage_out_of_headroom(tmp_path, monkeypatch):

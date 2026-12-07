@@ -11,6 +11,7 @@ from typing import Literal, TypedDict
 from uuid import uuid4
 
 from crossby.ai_tools.account_usage import USAGE_TOOLS, AccountScope, read_capacity_usage
+from crossby.ai_tools.antigravity_cli import antigravity_quota_model
 from crossby.models.ai import AIToolID
 from crossby.models.capacity import (
     CapacityEstimate,
@@ -107,7 +108,7 @@ def _matching_windows(target: CapacityTarget, usage: AccountUsage) -> tuple[Quot
             )
         )
     if target.tool is AIToolID.ANTIGRAVITY_CLI:
-        model = _model_id(target.model)
+        model = _model_id(antigravity_quota_model(target.model))
         candidates = tuple(
             w
             for w in usage.windows
