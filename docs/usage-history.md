@@ -82,7 +82,8 @@ from other tools are informational. Custom launches and resumed sessions
 need their own binding evidence.
 
 For a sampled run, capture a preview immediately before and after the same
-managed launch. Call `measure_capacity_charges` with the completed attempt
+managed launch. Include its working directory in the recorded attempt.
+Call `measure_capacity_charges` with the completed attempt
 and both previews, then include its returned charges when recording the
 attempt. Pass `overlapping=True` if another invocation on that account was
 active. Crossby requires a verified, unchanged pool and reset boundary before
@@ -97,8 +98,8 @@ The estimate uses the largest comparable observed charge from the last 90
 days. It requires at least three comparable account deltas, and it labels
 delta-based estimates as low confidence. A fresh account can still show
 headroom while the cost of a run is unknown.
-The preview reports unreadable history rows so callers can account for
-missing evidence when using a partial history.
+The preview reports unavailable history and counts unreadable rows so callers
+can account for missing evidence.
 
 [Grok Build pricing](https://docs.grok.com/build/agents-window/models-and-pricing) ·
 [Codex model-to-bucket mapping request](https://github.com/openai/codex/issues/36432)

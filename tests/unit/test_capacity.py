@@ -37,7 +37,9 @@ def isolate_context(tmp_path, monkeypatch):
     )
 
 
-def _grok_reading(now, *, account_key="account-a", used=80, observed_at=None, resets_at=None):
+def _grok_reading(
+    now, *, account_key="account-a", used=80, observed_at=None, resets_at=None, plan="Plus"
+):
     return AccountUsage(
         source="grok usage",
         status=UsageStatus.AVAILABLE,
@@ -45,7 +47,7 @@ def _grok_reading(now, *, account_key="account-a", used=80, observed_at=None, re
         account_key=account_key,
         windows=(
             QuotaWindow(
-                name="Plus",
+                name=plan,
                 pool_id="included",
                 window_id="weekly",
                 period="weekly",
@@ -118,7 +120,7 @@ def _attempt(target, when, key, **kwargs):
 
 def test_native_grok_numeric_identity_is_bound_only_when_unchanged(tmp_path, monkeypatch):
     monkeypatch.setattr(account_usage, "find_binary", lambda _tool: "grok")
-    ids = iter([123, 123, 123, 456])
+    ids = iter([123, None, 123, 123, 456, 123, None, None])
 
     def native(command, cwd):
         if command[1] == "whoami":
@@ -128,8 +130,10 @@ def test_native_grok_numeric_identity_is_bound_only_when_unchanged(tmp_path, mon
     monkeypatch.setattr(account_usage, "_command_output", native)
     stable = account_usage._read_tool_usage(AIToolID.GROK, tmp_path, True)
     changed = account_usage._read_tool_usage(AIToolID.GROK, tmp_path, True)
+    unconfirmed = account_usage._read_tool_usage(AIToolID.GROK, tmp_path, True)
     assert stable.account_key and stable.account_key != "123"
     assert changed.account_key is None
+    assert unconfirmed.account_key is None
     assert stable.windows[0].pool_id == "included"
     assert "account_key" not in stable.model_dump()
 
@@ -236,6 +240,21 @@ def test_custom_launch_and_ambient_key_do_not_read_the_default_account(tmp_path,
     assert all(report.status == "unknown" and report.observed_at is None for report in previews)
 
 
+def test_grok_effort_variants_bind_without_assuming_fast_usage(tmp_path, monkeypatch):
+    usage = _grok_reading(datetime.now(UTC), plan="New subscriber plan")
+    monkeypatch.setattr(capacity, "read_capacity_usage", lambda scopes: {scopes[0]: usage})
+    base, medium, parameter, fast = preview_capacity(
+        [
+            _target(tmp_path, "grok-4.7"),
+            _target(tmp_path, "grok-4.7-medium"),
+            _target(tmp_path, "grok-4.7[reasoning_effort=high]"),
+            _target(tmp_path, "grok-4.7-medium-fast"),
+        ]
+    )
+    assert {p.windows[0].pool_key for p in (base, medium, parameter)} == {base.windows[0].pool_key}
+    assert fast.status == "unknown"
+
+
 def test_stale_and_reset_readings_do_not_look_like_known_headroom(tmp_path, monkeypatch):
     now = datetime.now(UTC)
     stale = _grok_reading(now, observed_at=now - timedelta(minutes=3))
@@ -253,7 +272,8 @@ def test_stale_and_reset_readings_do_not_look_like_known_headroom(tmp_path, monk
 
 
 @pytest.mark.parametrize(
-    "change", ["match", "partial", "reset", "account", "overlap", "zero", "late", "exhausted"]
+    "change",
+    ["match", "alias", "partial", "reset", "account", "overlap", "zero", "late", "exhausted"],
 )
 def test_measurement_respects_window_identity_timing_and_overlap(tmp_path, monkeypatch, change):
     now = datetime.now(UTC)
@@ -273,9 +293,13 @@ def test_measurement_respects_window_identity_timing_and_overlap(tmp_path, monke
     [before] = preview_capacity([target], estimate_runs=False)
     [after] = preview_capacity([target], estimate_runs=False)
     when = started - timedelta(seconds=2) if change == "late" else started
-    recorded = _attempt(target, when, "one")
+    directory = target.working_dir
+    if change == "alias":
+        directory = tmp_path / "alias"
+        directory.symlink_to(target.working_dir, target_is_directory=True)
+    recorded = _attempt(target, when, "one", working_dir=directory)
     charges = measure_capacity_charges(recorded, before, after, overlapping=change == "overlap")
-    if change in ("match", "partial"):
+    if change in ("match", "alias", "partial"):
         assert len(charges) == 1
         assert charges[0].quantity == 5
         assert charges[0].unit == "percentage_points"
@@ -326,6 +350,21 @@ def test_estimate_counts_comparable_nonoverlapping_attempts_only(tmp_path, monke
     assert estimate.confidence == "low"
     assert forecast.windows[0].fit == "exceeds"
     assert forecast.history_skipped_records == 1
+    assert forecast.history_status == "available"
+
+
+def test_history_read_failure_is_visible_without_hiding_headroom(tmp_path, monkeypatch):
+    usage = _grok_reading(datetime.now(UTC))
+    monkeypatch.setattr(capacity, "read_capacity_usage", lambda scopes: {scopes[0]: usage})
+
+    def broken(**_kwargs):
+        raise capacity.UsageHistoryError("database unavailable")
+
+    monkeypatch.setattr(capacity, "query_usage_attempts", broken)
+    [preview] = preview_capacity([_target(tmp_path)])
+    assert preview.status == "available"
+    assert preview.history_status == "unavailable"
+    assert preview.windows[0].estimate is None
 
 
 def test_native_probe_receives_each_launch_directory(tmp_path, monkeypatch):

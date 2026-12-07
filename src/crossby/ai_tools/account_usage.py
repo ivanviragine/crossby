@@ -105,8 +105,10 @@ def _read_tool_usage(tool: AIToolID, cwd: Path, identify_account: bool) -> Accou
         account = _grok_account_key(binary, cwd) if verify_grok else None
         windows, partial, paid_usage = _probe(tool, binary, cwd)
         observed_at = datetime.now(UTC)
-        if account is not None and account != _grok_account_key(binary, cwd):
-            account = None
+        if account is not None:
+            confirmed = _grok_account_key(binary, cwd) or _grok_account_key(binary, cwd)
+            if account != confirmed:
+                account = None
     except _UsageError as exc:
         return AccountUsage(source=source, status=exc.status)
     except (TimeoutError, subprocess.TimeoutExpired):

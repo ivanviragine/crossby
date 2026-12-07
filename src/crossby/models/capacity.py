@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from crossby.models.ai import AIToolID, EffortLevel
 from crossby.models.usage import QuotaSpend, QuotaWindow, UsageStatus
@@ -28,6 +28,14 @@ class CapacityTarget(BaseModel):
     launch: Literal["managed", "custom", "resume"] = "managed"
     workflow: str | None = None
     diff_lines: int | None = Field(default=None, ge=0)
+
+    @field_validator("working_dir")
+    @classmethod
+    def _resolve_directory(cls, value: Path) -> Path:
+        try:
+            return value.resolve()
+        except (OSError, RuntimeError) as exc:
+            raise ValueError("The native launch directory could not be resolved") from exc
 
 
 class CapacityEstimate(BaseModel):
@@ -67,6 +75,7 @@ class CapacityPreview(BaseModel):
     source: str | None = None
     observed_at: AwareDatetime | None = None
     usage_status: UsageStatus | None = None
+    history_status: Literal["not_requested", "available", "unavailable"] = "not_requested"
     history_skipped_records: int | None = Field(default=None, ge=0)
     windows: tuple[CapacityWindow, ...] = ()
     unbound_windows: tuple[QuotaWindow, ...] = ()

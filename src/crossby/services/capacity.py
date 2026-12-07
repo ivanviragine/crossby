@@ -24,7 +24,10 @@ from crossby.routes import RouteError, route
 from crossby.services.usage_history import UsageHistoryError, query_usage_attempts
 
 _GROK_INCLUDED_MODELS = frozenset({"grok-4.7", "grok-4.6", "grok-4.5", "composer-2.5"})
-_GROK_WEEKLY_PLANS = frozenset({"Free", "Plus", "Premium", "Super", "Ultra"})
+_GROK_EFFORT_VARIANT = re.compile(
+    r"(?P<base>grok-4\.[567])(?:-(?:low|medium|high|xhigh|max)"
+    r"|\[reasoning_effort=(?:low|medium|high|xhigh|max)\])"
+)
 _SCOPED_TOOLS = frozenset({AIToolID.GROK, AIToolID.ANTIGRAVITY_CLI})
 _AUTH_OVERRIDES = {
     AIToolID.GROK: (
@@ -55,6 +58,7 @@ class _Evidence(TypedDict):
     observed_at: datetime | None
     usage_status: UsageStatus
     paid_usage: tuple[QuotaSpend, ...]
+    history_status: Literal["not_requested", "available", "unavailable"]
     history_skipped_records: int | None
 
 
@@ -77,17 +81,21 @@ def _model_id(value: str) -> str:
 
 def _account_scope(target: CapacityTarget) -> AccountScope:
     tool = target.tool
-    directory = target.working_dir.resolve() if tool in _SCOPED_TOOLS else None
+    directory = target.working_dir if tool in _SCOPED_TOOLS else None
     return tool, directory
 
 
+def _grok_included_model(model: str) -> bool:
+    variant = _GROK_EFFORT_VARIANT.fullmatch(model)
+    base = variant["base"] if variant is not None else model
+    return base in _GROK_INCLUDED_MODELS
+
+
 def _matching_windows(target: CapacityTarget, usage: AccountUsage) -> tuple[QuotaWindow, ...]:
-    if target.tool is AIToolID.GROK and target.model in _GROK_INCLUDED_MODELS:
+    if target.tool is AIToolID.GROK and _grok_included_model(target.model):
         if usage.account_key is None:
             return ()
-        return tuple(
-            w for w in usage.windows if w.pool_id == "included" and w.name in _GROK_WEEKLY_PLANS
-        )
+        return tuple(w for w in usage.windows if w.pool_id == "included")
     if target.tool is AIToolID.ANTIGRAVITY_CLI:
         model = _model_id(target.model)
         candidates = tuple(
@@ -148,7 +156,16 @@ def preview_capacity(
             )
             reports.append(CapacityPreview(target=target, status="unknown", reason=reason))
             continue
-        reports.append(_preview(target, usage, now, f"{observation}:{scope}", history))
+        reports.append(
+            _preview(
+                target,
+                usage,
+                now,
+                f"{observation}:{scope}",
+                history,
+                history_requested=estimate_runs and target.workflow is not None,
+            )
+        )
     return reports
 
 
@@ -158,12 +175,18 @@ def _preview(
     now: datetime,
     observation: str,
     history: UsageHistoryReport | None,
+    *,
+    history_requested: bool,
 ) -> CapacityPreview:
+    history_status: Literal["not_requested", "available", "unavailable"] = "not_requested"
+    if history_requested:
+        history_status = "available" if history is not None else "unavailable"
     evidence: _Evidence = {
         "source": usage.source,
         "observed_at": usage.observed_at,
         "usage_status": usage.status,
         "paid_usage": usage.paid_usage,
+        "history_status": history_status,
         "history_skipped_records": history.skipped_records if history is not None else None,
     }
     if (
@@ -227,9 +250,11 @@ def _window(
 ) -> CapacityWindow:
     # Batch-only keys allow a panel to add demand for seats sharing the same
     # reading. Only a verified account can consume historical observations.
-    account = account_key or observation
     # Plan changes can shift the scale of a percentage even with the same account.
     plan = item.name if target.tool is AIToolID.GROK else ""
+    if plan == "Grok Build":  # The native reply omitted the plan label.
+        account_key = None
+    account = account_key or observation
     pool_key = sha256(f"{target.tool.value}:{account}:{item.pool_id}:{plan}".encode()).hexdigest()
     window_id = item.window_id or item.period or item.name
     fresh = item.resets_at is None or item.resets_at > now
@@ -370,7 +395,8 @@ def measure_capacity_charges(
 ) -> tuple[QuotaCharge, ...]:
     """Attribute a fresh, same-window change when the run can be identified.
 
-    Set `overlapping` if another invocation was active against the account.
+    Supply the attempt's native working directory. Set `overlapping` if
+    another invocation was active against the account.
     Append the returned charges to the recorded attempt. Historical estimates
     also check for overlapping attempts recorded later. Other account activity
     may be invisible to Crossby, so deltas always have low confidence.
@@ -385,12 +411,17 @@ def measure_capacity_charges(
         or target.tool is not attempt.tool
         or target.model != attempt.model
         or target.effort != attempt.effort
-        or target.working_dir != attempt.working_dir
+        or attempt.working_dir is None
         or start is None
         or end is None
         or not timedelta(0) <= attempt.started_at - start <= _MAX_CAPTURE_GAP
         or not timedelta(0) <= end - attempt.finished_at <= _MAX_CAPTURE_GAP
     ):
+        return ()
+    try:
+        if target.working_dir != attempt.working_dir.resolve():
+            return ()
+    except (OSError, RuntimeError):
         return ()
     later = {(w.pool_key, w.window_id): w for w in after.windows}
     charges = []
