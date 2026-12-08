@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.86.1](https://github.com/ivanviragine/crossby/compare/v0.86.0...v0.86.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **codex:** relay terminal mode replies during Plan startup ([#328](https://github.com/ivanviragine/crossby/issues/328)) ([cfc46d1](https://github.com/ivanviragine/crossby/commit/cfc46d176e93f36e7052ebec74d9f85759ac2ccd))
+
 ## [0.86.0](https://github.com/ivanviragine/crossby/compare/v0.85.0...v0.86.0) (2026-12-08)
 
 
