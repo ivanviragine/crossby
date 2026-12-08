@@ -53,6 +53,10 @@ if scenario == "current_trust":
 if scenario == "reply":
     display("\x1b[6n")
     assert read_until(b"R") == b"\x1b[12;3R"
+    display("\x1b[8$p")
+    assert read_until(b"y") == b"\x1b[8;0$y"
+    display("\x1b[?1007$p")
+    assert read_until(b"y") == b"\x1b[?1007;1$y"
 display(
     (screens / "initial.txt").read_text()
     if current

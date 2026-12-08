@@ -283,6 +283,7 @@ class _TerminalReplies:
 
     _reply = re.compile(
         rb"\x1b\[(?:[0-9]+;[0-9]+R|[?>][0-9;]*c|\?[0-9]+u|[IO])"
+        rb"|\x1b\[\??[0-9]+;[0-4]\$y"
         rb"|\x1b\](?:10|11);rgb:[0-9a-fA-F/]+(?:\x07|\x1b\\)"
     )
 
@@ -300,7 +301,7 @@ class _TerminalReplies:
                 continue
             # A possible split CSI/OSC response, with no final byte yet.
             partial = re.fullmatch(
-                rb"\x1b(?:\[[?>0-9;]*|\][0-9a-fA-Frgb/:;]*\x1b?)?",
+                rb"\x1b(?:\[[?>0-9;]*|\[\??[0-9]+;[0-4]\$|\][0-9a-fA-Frgb/:;]*\x1b?)?",
                 self.pending,
             )
             if partial and len(self.pending) < 256:
