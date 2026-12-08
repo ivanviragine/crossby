@@ -61,9 +61,22 @@ def usage(
     diff_lines: int | None = typer.Option(
         None, "--diff-lines", min=0, help="Diff size for matching comparable recorded runs."
     ),
+    cursor_usage_file: Path | None = typer.Option(
+        None,
+        "--cursor-usage-file",
+        exists=True,
+        dir_okay=False,
+        help="Show a saved Cursor GetCurrentPeriodUsage response alongside native quota readings.",
+    ),
 ) -> None:
     """Show current account quota or preview capacity for a specific workload."""
-    from crossby.ai_tools.account_usage import USAGE_TOOLS, read_account_usage, usage_tool_name
+    from crossby.ai_tools.account_usage import (
+        USAGE_TOOLS,
+        read_account_usage,
+        read_cursor_usage_file,
+        usage_tool_name,
+    )
+    from crossby.models.ai import AIToolID
 
     selected = USAGE_TOOLS
     if tool:
@@ -77,6 +90,10 @@ def usage(
         selected = tuple(dict.fromkeys(allowed[name] for name in tool))
 
     if model is not None:
+        if cursor_usage_file is not None:
+            raise typer.BadParameter(
+                "Saved Cursor quota is for account display.", param_hint="--cursor-usage-file"
+            )
         if len(selected) != 1:
             raise typer.BadParameter("Choose one --tool with --model.", param_hint="--tool")
         if not model.strip():
@@ -98,7 +115,24 @@ def usage(
     if any(option is not None for option in (effort, workflow, directory, diff_lines)):
         raise typer.BadParameter("Pass --model to preview capacity for a workload.")
 
-    readings = read_account_usage(selected)
+    if cursor_usage_file is None:
+        readings = read_account_usage(selected)
+    else:
+        if AIToolID.CURSOR not in selected:
+            raise typer.BadParameter(
+                "Include Cursor in the selected tools.", param_hint="--cursor-usage-file"
+            )
+        try:
+            cursor_reading = read_cursor_usage_file(cursor_usage_file)
+        except (OSError, ValueError, RecursionError) as exc:
+            raise typer.BadParameter(
+                "Could not read the Cursor usage response JSON.", param_hint="--cursor-usage-file"
+            ) from exc
+        native = dict(
+            read_account_usage([item for item in selected if item is not AIToolID.CURSOR])
+        )
+        native[AIToolID.CURSOR] = cursor_reading
+        readings = [(item, native[item]) for item in selected]
     if as_json:
         typer.echo(
             json.dumps(
@@ -120,8 +154,13 @@ def usage(
             if index:
                 table.add_section()
             name = usage_tool_name(item)
+            if cursor_usage_file is not None and item is AIToolID.CURSOR:
+                name += " (saved)"
             if not reading.windows:
-                table.add_row(name, _STATUS_TEXT[reading.status], "—", "—")
+                status = _STATUS_TEXT[reading.status]
+                if reading.plan:
+                    status = f"{reading.plan} · No quota reading available"
+                table.add_row(Text(name), Text(status), "—", "—")
                 continue
             if reading.status is UsageStatus.PARTIAL:
                 name += " (partial)"

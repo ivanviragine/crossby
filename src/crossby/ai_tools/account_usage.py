@@ -10,7 +10,7 @@ import shutil
 import subprocess
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
@@ -32,6 +32,7 @@ _TOOL_SOURCES = {
     AIToolID.CODEX: ("codex", "Codex", "codex account/rateLimits/read"),
     AIToolID.COPILOT: ("copilot", "GitHub Copilot", "copilot account.getQuota"),
     AIToolID.ANTIGRAVITY_CLI: ("agy", "Antigravity CLI", "agy usage"),
+    AIToolID.CURSOR: ("cursor-agent", "Cursor", "cursor-agent about"),
     AIToolID.GROK: ("grok", "Grok Build", "grok usage"),
 }
 USAGE_TOOLS = tuple(_TOOL_SOURCES)
@@ -82,6 +83,72 @@ def read_account_usage(tools: Sequence[AIToolID]) -> list[tuple[AIToolID, Accoun
     ]
 
 
+def read_cursor_usage_file(path: Path) -> AccountUsage:
+    """Read the Cursor billing response body saved by the account holder."""
+    with path.open("rb") as file:
+        payload = file.read(1024 * 1024 + 1)
+    if len(payload) > 1024 * 1024:
+        raise ValueError("The Cursor usage response is too large.")
+    report = _object(json.loads(payload))
+    period_start = _cursor_billing_time(report.get("billingCycleStart"))
+    period_end = _cursor_billing_time(report.get("billingCycleEnd"))
+    source = "Cursor billing (saved GetCurrentPeriodUsage response)"
+    now = datetime.now(UTC)
+    plan_usage = _object(report.get("planUsage"))
+    if (
+        not plan_usage
+        or report.get("enabled") is False
+        or period_start is None
+        or period_end is None
+        or not period_start <= now < period_end
+    ):
+        return AccountUsage(source=source, status=UsageStatus.UNAVAILABLE)
+
+    elapsed = period_end - period_start
+    if elapsed == timedelta(days=7):
+        period = "weekly"
+    elif timedelta(days=27) < elapsed < timedelta(days=32):
+        period = "monthly"
+    else:
+        period = None
+
+    used = _count(plan_usage.get("includedSpend"))
+    limit = _count(plan_usage.get("limit"))
+    percent = _number(plan_usage.get("totalPercentUsed"))
+    if percent is None and used is not None and limit:
+        percent = 100 * used / limit
+    paid = _count(_object(report.get("spendLimitUsage")).get("individualUsed"))
+    paid_usage = (
+        (QuotaSpend(source="Cursor on-demand", used_cents=paid),) if paid is not None else ()
+    )
+    windows: tuple[QuotaWindow, ...] = ()
+    if percent is not None or used is not None or limit is not None:
+        windows = (
+            QuotaWindow(
+                name="Included",
+                period=period,
+                used_percent=percent,
+                used=Decimal(used).scaleb(-2) if used is not None else None,
+                limit=Decimal(limit).scaleb(-2) if limit is not None else None,
+                unit="usd" if used is not None or limit is not None else None,
+                resets_at=period_end,
+            ),
+        )
+    return AccountUsage(
+        source=source,
+        status=UsageStatus.AVAILABLE if windows else UsageStatus.UNAVAILABLE,
+        windows=windows,
+        paid_usage=paid_usage,
+    )
+
+
+def _cursor_billing_time(raw: object) -> datetime | None:
+    if isinstance(raw, str) and re.fullmatch(r"[0-9]{1,13}", raw):
+        raw = int(raw)
+    millis = _count(raw)
+    return _reset_at(millis / 1000) if millis is not None else None
+
+
 def read_capacity_usage(scopes: Sequence[AccountScope]) -> dict[AccountScope, AccountUsage]:
     """Probe native capacity scopes with identity when the tool reports it."""
     return dict(_read_scopes(scopes, True))
@@ -106,11 +173,23 @@ def _read_scopes(
 def _read_tool_usage(tool: AIToolID, cwd: Path, identify_account: bool) -> AccountUsage:
     binary_name, _, source = _TOOL_SOURCES[tool]
     try:
-        binary = find_binary(tool) if tool is AIToolID.GROK else shutil.which(binary_name)
+        if tool in (AIToolID.CURSOR, AIToolID.GROK):
+            binary = find_binary(tool)
+        else:
+            binary = shutil.which(binary_name)
         if binary is None:
             return AccountUsage(source=source, status=UsageStatus.NOT_INSTALLED)
         if tool is AIToolID.CLAUDE:
             return _claude_account_usage(binary, cwd)
+        if tool is AIToolID.CURSOR:
+            data = _object(json.loads(_command_output([binary, "about", "--format", "json"], cwd)))
+            plan = _label(data.get("subscriptionTier"))
+            return AccountUsage(
+                source=source,
+                status=UsageStatus.PARTIAL if plan else UsageStatus.UNAVAILABLE,
+                observed_at=datetime.now(UTC) if plan else None,
+                plan=plan,
+            )
         verify_grok = identify_account and tool is AIToolID.GROK
         account = _grok_account_key(binary, cwd) if verify_grok else None
         windows, partial, paid_usage = _probe(tool, binary, cwd)
