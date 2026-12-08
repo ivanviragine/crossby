@@ -308,6 +308,96 @@ def test_usage_returns_failure_if_no_account_reading_is_available(
     assert "CLI not found" in result.output
 
 
+def test_usage_reports_cursor_plan_alongside_grok(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(account_usage, "find_binary", lambda tool: f"/example/{tool.value}")
+
+    def capture(command: list[str], *, cwd: Path, **_: Any) -> CapturedProcess:
+        assert cwd != Path.cwd()
+        if command[0] == "/example/cursor":
+            assert command[1:] == ["about", "--format", "json"]
+            return CapturedProcess(
+                0, '{"subscriptionTier":"Pro","userEmail":"private@example.test"}', ""
+            )
+        assert command == ["/example/grok", "usage", "--json"]
+        return CapturedProcess(0, '{"plan":"Plus","period":"weekly","usedPercent":51.1}', "")
+
+    monkeypatch.setattr(account_usage, "run_captured", capture)
+    args = ["usage", "--tool", "cursor", "--tool", "grok"]
+    result = CliRunner().invoke(app, [*args, "--json"])
+    assert result.exit_code == 0, result.output
+    cursor, grok = json.loads(result.stdout)
+    assert cursor["tool"] == "cursor"
+    assert cursor["plan"] == "Pro"
+    assert cursor["status"] == "partial"
+    assert cursor["windows"] == []
+    assert "private" not in result.stdout
+    assert grok["tool"] == "grok"
+    assert grok["windows"][0]["used_percent"] == 51.1
+    table = CliRunner().invoke(app, args)
+    assert "Pro · No quota reading available" in table.stdout
+
+
+@pytest.mark.parametrize(
+    ("span", "active", "plan", "period", "limit"),
+    [
+        (
+            30,
+            True,
+            {"includedSpend": 725, "limit": 2000, "totalPercentUsed": 36.25},
+            "monthly",
+            "20.00",
+        ),
+        (7, True, {"totalPercentUsed": 25.5}, "weekly", None),
+        (30, False, {"includedSpend": 725, "limit": 2000}, None, None),
+        (30, True, {"remainingBonus": False}, None, None),
+    ],
+)
+def test_usage_accepts_current_cursor_billing_response(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    span: int,
+    active: bool,
+    plan: dict[str, Any],
+    period: str | None,
+    limit: str | None,
+) -> None:
+    now = datetime.now(UTC)
+    start = now - timedelta(days=1 if active else span + 1)
+    end = start + timedelta(days=span)
+    response = tmp_path / "response.json"
+    response.write_text(
+        json.dumps(
+            {
+                "billingCycleStart": str(int(start.timestamp() * 1000)),
+                "billingCycleEnd": str(int(end.timestamp() * 1000)),
+                "planUsage": plan,
+                "spendLimitUsage": {"individualUsed": 150, "pooledUsed": 200},
+                "userEmail": "private@example.test",
+            }
+        )
+    )
+    monkeypatch.setattr(account_usage, "find_binary", lambda _: pytest.fail("No native quota read"))
+    result = CliRunner().invoke(
+        app, ["usage", "--tool", "cursor", "--cursor-usage-file", str(response), "--json"]
+    )
+    (cursor,) = json.loads(result.stdout)
+    assert "private" not in result.stdout
+    assert cursor["observed_at"] is None
+    if period:
+        assert result.exit_code == 0, result.output
+        (window,) = cursor["windows"]
+        assert window["period"] == period
+        assert window["limit"] == limit
+        assert window["used_percent"] == plan["totalPercentUsed"]
+        assert cursor["paid_usage"][0]["used_cents"] == 150
+        assert window["used"] == ("7.25" if limit is not None else None)
+        assert window["unit"] == ("usd" if limit is not None else None)
+    else:
+        assert result.exit_code == 1
+        assert cursor["status"] == "unavailable"
+        assert cursor["windows"] == []
+
+
 def test_usage_rejects_unsupported_selection_before_querying(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -315,7 +405,7 @@ def test_usage_rejects_unsupported_selection_before_querying(
         pytest.fail("Invalid selection must not start native clients")
 
     monkeypatch.setattr(account_usage, "read_account_usage", unexpected)
-    result = CliRunner().invoke(app, ["usage", "-t", "cursor", "--json"])
+    result = CliRunner().invoke(app, ["usage", "-t", "opencode", "--json"])
 
     assert result.exit_code == 2
     assert "Unsupported usage tool" in result.output

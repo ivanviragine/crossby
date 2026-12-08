@@ -8,7 +8,7 @@
 
 Ask another coding agent a question, hand off your session to another tool, or sync your setup from the coding agent you already use. Crossby also gives you a terminal and Python interface for launching agents, sharing configuration, and writing portable hooks.
 
-Claude Code · Codex CLI · Grok Build (Cursor) · GitHub Copilot CLI · OpenCode · Antigravity CLI
+Claude Code · Codex CLI · Cursor · Grok Build · GitHub Copilot CLI · OpenCode · Antigravity CLI
 
 | | |
 | --- | --- |
@@ -82,7 +82,8 @@ crossby usage --tool claude --tool grok --json
 ```
 
 Read the signed-in account's quota windows for Claude Code, Codex, GitHub Copilot,
-Antigravity CLI, and Grok Build. The terminal groups windows by tool and shows the
+Antigravity CLI, and Grok Build. Cursor has its own row and shows the plan
+reported by the standalone Cursor CLI. The terminal groups windows by tool and shows the
 time until each reset. Usage above 80%, 90%, and 95% gets one, two, and three
 warning icons, respectively. JSON output includes the source and observation time
 for each reading. Each tool reports its own availability, so one failed query
@@ -106,6 +107,18 @@ Claude Code can report rolling quotas or spend limits, depending on the account.
 Crossby asks Claude for structured usage without starting a model turn and falls
 back to `/usage` on older clients. Codex reports monthly credits or spend limits
 when the account provides them.
+
+To see Cursor's used amount and included limit when its dashboard reports them,
+save the `GetCurrentPeriodUsage` JSON response body from the signed-in billing
+dashboard's Network tab. Pass the response body alone to Crossby.
+
+```bash
+crossby usage --tool cursor --tool grok --cursor-usage-file cursor-usage.json
+```
+
+The Cursor row is marked as a saved reading and requires a current billing
+period. An X Subscription can share a weekly quota across the two clients.
+[Billing dashboard](https://grok.com/dashboard/billing) · [Usage and limits](https://docs.grok.com/build/agents-window/help/models-and-usage/usage-limits)
 
 ## Report usage across projects
 

@@ -21,12 +21,25 @@ def _installed_version(path: str, mtime_ns: int, inode: int) -> BinaryVersion | 
 
 def find_binary(tool: AIToolID) -> str | None:
     """Select an executable for one product, even when its alias is shadowed on PATH."""
+    home = Path.home()
+    cursor_home = (home / ".local/share/cursor-agent").resolve()
     paths: dict[str, str] = {}
     for directory in os.get_exec_path():
         for name in _NAMES:
             path = shutil.which(name, path=directory or os.curdir)
             if path is not None:
                 paths.setdefault(os.path.abspath(path), name)
+
+    if tool is AIToolID.CURSOR:
+        # The unified installer can take over both aliases and leave Cursor installed.
+        versions = cursor_home / "versions"
+        for installed in sorted(versions.glob("20[0-9][0-9].??.??-*/cursor-agent"), reverse=True):
+            try:
+                target = installed.resolve(strict=True)
+            except (OSError, RuntimeError):
+                continue
+            if target.is_relative_to(versions) and shutil.which(str(installed)):
+                paths.setdefault(str(installed), "cursor-agent")
 
     candidates: dict[str, tuple[str, Path]] = {}
     for path, name in paths.items():
@@ -35,9 +48,7 @@ def find_binary(tool: AIToolID) -> str | None:
         except (OSError, RuntimeError):
             continue
     named_targets = {target for name, target in candidates.values() if name != "agent"}
-    home = Path.home()
     grok_home = Path(os.environ.get("GROK_HOME") or home / ".grok").expanduser().resolve()
-    cursor_home = (home / ".local/share/cursor-agent").resolve()
     for path, (name, target) in candidates.items():
         if (
             name == "agent"
