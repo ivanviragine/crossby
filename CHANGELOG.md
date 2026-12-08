@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.86.0](https://github.com/ivanviragine/crossby/compare/v0.85.0...v0.86.0) (2026-12-08)
+
+
+### Features
+
+* **usage:** show Cursor alongside Grok Build ([#327](https://github.com/ivanviragine/crossby/issues/327)) ([d83f55e](https://github.com/ivanviragine/crossby/commit/d83f55e2d6e7015d92beb7be1d09a07670b8685b))
+
 ## [0.85.0](https://github.com/ivanviragine/crossby/compare/v0.84.1...v0.85.0) (2026-12-07)
 
 
