@@ -44,6 +44,7 @@ def test_detection_does_not_run_an_unrelated_agent_executable(tmp_path, monkeypa
     binary.touch(mode=0o755)
     probe = Mock()
     monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr("crossby.ai_tools.cursor_family._installed_version", probe)
     assert find_binary(AIToolID.GROK) is None
     assert find_binary(AIToolID.CURSOR) is None
@@ -67,6 +68,7 @@ def test_registry_distinguishes_products_with_shadowed_aliases(
     if legacy_installed:
         legacy.touch(mode=0o755)
     monkeypatch.setenv("PATH", os.pathsep.join((str(first), str(second))))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr("crossby.ai_tools.cursor_family.find_binary", find_binary)
 
     def version(path, *_):
@@ -89,6 +91,32 @@ def test_registry_distinguishes_products_with_shadowed_aliases(
     installed = AbstractAITool.detect_installed()
     assert AIToolID.GROK in installed
     assert (AIToolID.CURSOR in installed) == legacy_installed
+
+
+def test_cursor_detection_finds_standalone_install_after_alias_migration(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    grok = bin_dir / "grok"
+    grok.touch(mode=0o755)
+    (bin_dir / "cursor-agent").symlink_to(grok)
+    versions = tmp_path / ".local/share/cursor-agent/versions"
+    legacy = versions / "2026.12.02-abc" / "cursor-agent"
+    legacy.parent.mkdir(parents=True)
+    legacy.touch(mode=0o755)
+    newer_alias = versions / "2026.12.03-def" / "cursor-agent"
+    newer_alias.parent.mkdir()
+    newer_alias.symlink_to(grok)
+    monkeypatch.setenv("PATH", str(bin_dir))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+    def version(path, *_):
+        if Path(path).resolve() == grok:
+            return BinaryVersion((2, 0, 13), "grok 2.0.13 [unified]")
+        return BinaryVersion((2026, 12, 2), "2026.12.02-abc")
+
+    monkeypatch.setattr("crossby.ai_tools.cursor_family._installed_version", version)
+    assert find_binary(AIToolID.CURSOR) == str(legacy)
+    assert Path(find_binary(AIToolID.GROK)).resolve() == grok
 
 
 def test_unified_read_only_uses_tool_filter_instead_of_cursor_permission_rules(tmp_path):

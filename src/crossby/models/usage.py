@@ -67,13 +67,14 @@ class QuotaCharge(BaseModel):
 
 
 class AccountUsage(BaseModel):
-    """A fresh or in-session reading from a named native source."""
+    """An account reading from a named source."""
 
     model_config = ConfigDict(frozen=True)
 
     source: str
     status: UsageStatus
     observed_at: AwareDatetime | None = None
+    plan: str | None = None
     windows: tuple[QuotaWindow, ...] = ()
     paid_usage: tuple[QuotaSpend, ...] = ()
     # This value binds repeat observations. Keep it out of the ordinary usage payload.
