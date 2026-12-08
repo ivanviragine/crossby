@@ -779,7 +779,16 @@ def test_detached_terminal_launch_is_rejected(tmp_path: Path) -> None:
         CodexAdapter().launch(tmp_path, plan_mode=True, detach=True)
 
 
-@pytest.mark.parametrize("response", [b"\x1b]10;rgb:aa/bb/cc\x1b\\", b"\x1b[12;3R", b"\x1b[?1;2c"])
+@pytest.mark.parametrize(
+    "response",
+    [
+        b"\x1b]10;rgb:aa/bb/cc\x1b\\",
+        b"\x1b[12;3R",
+        b"\x1b[?1;2c",
+        b"\x1b[8;0$y",
+        b"\x1b[?1007;1$y",
+    ],
+)
 def test_terminal_response_may_split_at_any_byte(response: bytes) -> None:
     replies = _TerminalReplies()
     result = b"".join(replies.feed(bytes([byte])) for byte in response)

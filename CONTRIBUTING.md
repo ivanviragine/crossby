@@ -57,6 +57,8 @@ working row beside the cleared composer, or directly beside the recognized
 model/effort/directory footer when the composer is hidden. Task/body mentions of
 interrupt are insufficient. Observe each completed synchronized redraw, rather than assuming
 one PTY read contains one native frame. Retain the input guard until acknowledgement.
+During startup, relay complete terminal query replies, including standard and DEC
+private mode reports. Buffer fragmented replies until they are complete.
 The empty-composer label cannot confirm a short paste, even if it matches the
 task's first-line prefix. A visible first line identical to that label remains
 ambiguous; fail closed within the existing deadline unless a native pasted-content

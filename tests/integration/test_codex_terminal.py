@@ -110,6 +110,11 @@ def test_native_ui_prompt_once_resize_input_and_exit(tmp_path: Path, scenario: s
             child.expect_exact("\x1b[6n")
             child.send("\x1b[12;")
             child.send("3R")
+            child.expect_exact("\x1b[8$p")
+            child.send("\x1b[8;0$y")
+            child.expect_exact("\x1b[?1007$p")
+            child.send("\x1b[?1007;1$")
+            child.send("y")
         child.expect_exact("NATIVE INTERACTION")
         if scenario == "current_pending":
             # A native banner can arrive before the Plan status is parsed.
