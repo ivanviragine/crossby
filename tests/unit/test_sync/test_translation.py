@@ -117,6 +117,7 @@ class TestModelTranslation:
     @pytest.mark.parametrize(
         ("codex", "claude"),
         [
+            ("gpt-6.3-astra", "claude-fable-5.2"),
             ("gpt-6.2-astra", "claude-fable-5.2"),
             ("gpt-6.2-sol", "claude-opus-5.5"),
             ("gpt-6-astra", "claude-fable-5.1"),
@@ -124,10 +125,10 @@ class TestModelTranslation:
             ("gpt-6.1-sol", "claude-opus-5.5"),
             ("gpt-6.1-terra", "claude-sonnet-5"),
             ("gpt-6-luna", "claude-sonnet-5"),
-            ("gpt-5.6-sol", "claude-opus-5.5"),
-            ("gpt-5.6-terra", "claude-sonnet-5"),
             ("gpt-5.6-luna", "claude-sonnet-5"),
             # Retired from Codex, still translated for existing configs.
+            ("gpt-5.6-sol", "claude-opus-5.5"),
+            ("gpt-5.6-terra", "claude-sonnet-5"),
             ("gpt-5.4", "claude-opus-5.5"),
             ("gpt-5.5", "claude-opus-5.5"),
             ("gpt-5.4-mini", "claude-sonnet-5"),
@@ -194,6 +195,7 @@ class TestEffortCodexToClaude:
             # Sonnet bias.
             ("gpt-6-astra", EffortLevel.HIGH, EffortLevel.HIGH),
             ("gpt-6.2-astra", EffortLevel.HIGH, EffortLevel.HIGH),
+            ("gpt-6.3-astra", EffortLevel.HIGH, EffortLevel.HIGH),
             ("gpt-6-sol", EffortLevel.HIGH, EffortLevel.HIGH),
             ("gpt-6.1-sol", EffortLevel.HIGH, EffortLevel.HIGH),
             ("gpt-6.2-sol", EffortLevel.HIGH, EffortLevel.HIGH),

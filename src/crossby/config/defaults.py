@@ -27,9 +27,9 @@ TOOL_DEFAULTS: dict[str, ComplexityModelMapping] = {
     ),
     AIToolID.CODEX: ComplexityModelMapping(
         easy="gpt-5.6-luna",
-        medium="gpt-5.6-terra",
-        complex="gpt-5.6-terra",
-        very_complex="gpt-5.6-sol",
+        medium="gpt-6.1-terra",
+        complex="gpt-6.1-terra",
+        very_complex="gpt-6.2-sol",
     ),
     AIToolID.CURSOR: ComplexityModelMapping(
         easy="composer-2.5-fast",

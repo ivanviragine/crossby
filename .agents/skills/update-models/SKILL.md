@@ -41,7 +41,7 @@ Provider docs and CLI outputs change frequently. Inspect whether probe drift cau
 
 1. **Scrape patterns (`_SCRAPE_PATTERNS`)**: Add new vendor/family prefixes (e.g. `grok|kimi`, `mai-`, `fable`) while keeping trailing guards that reject dated snapshots (`-YYYYMMDD`), `-v<n>`, and doc-slug run-ons.
 2. **Antigravity effort folding (`_ANTIGRAVITY_EFFORT_RE`)**: If `agy models` introduces a new effort-expanded family (e.g. `-low`/`-medium`/`-high` or `-xhigh`), add it so `normalize_antigravity_model_id()` collapses variants to the base ID. Keep effort sets scoped per family (e.g. `-xhigh` only on `hydrogen|neon`) so newly added effort tiers on narrower families surface as `NEW` instead of being silently swallowed. Never fold fixed-suffix model IDs (e.g. `gpt-oss-120b-medium`, `claude-opus-4-6-thinking`) or bare non-effort IDs (`gemini-pro-orchestrator-*`).
-3. **Deprecation & docs parsers**: Check HTML anchors, Markdoc table syntax (`parse_gemini_deprecations`), replacement-exclusion rules (`parse_codex_deprecations`, `parse_claude_deprecations`), Copilot display-name slugging (`_copilot_model_slug`), Copilot's per-client matrix (`parse_copilot_client_models`, which reads SVG `aria-label="Included"` as well as cell text) and `<retired>-fast` expansion in `probe_deprecations("copilot")`, and `models.dev` parsing (`parse_opencode_deprecations`).
+3. **Deprecation & docs parsers**: Check HTML anchors, Markdoc table syntax (`parse_gemini_deprecations`), replacement-exclusion rules (`parse_codex_deprecations`, which also reads each `*-retirement` notice, and `parse_claude_deprecations`), Copilot display-name slugging (`_copilot_model_slug`), Copilot's per-client matrix (`parse_copilot_client_models`, which reads SVG `aria-label="Included"` as well as cell text) and `<retired>-fast` expansion in `probe_deprecations("copilot")`, and `models.dev` parsing (`parse_opencode_deprecations`).
 4. **Catalog exclusions (`_CATALOG_EXCLUSIONS`)**: Add deliberately excluded models still advertised by a CLI (e.g. Cursor's pre-4.6 Claude models) so the probe reports `IGNORED` and exits `0`.
 5. **Key parity**: `_MODEL_PROBES` and `_MODEL_PROBE_SOURCES` must match the non-`_` keys of `models.json` exactly.
 
@@ -55,7 +55,7 @@ Apply updates using each tool's exact accepted spelling and catalog policy:
   - `copilot`: dotted Claude versions (`claude-sonnet-5.5`), bare IDs for other vendors.
   - `codex`: bare IDs (`gpt-6.1-terra`), no effort suffixes.
   - `cursor`: exact `agent --list-models` IDs (full effort/thinking/fast matrix + `auto`), sorted alphabetically.
-  - `antigravity-cli`: **base IDs only** for effort-expanded families (`gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-argon`, `claude-opus-5-5`), plus **verbatim IDs** for bare/fixed-suffix models (`gemini-pro-orchestrator-neon`, `claude-opus-4-6-thinking`, `gpt-oss-120b-medium`).
+  - `antigravity-cli`: **base IDs only** for effort-expanded families (`gemini-4-neon`, `gemini-4-hydrogen`, `claude-opus-5-5`), plus **verbatim IDs** for bare/fixed-suffix models (`gemini-pro-orchestrator-neon`, `claude-opus-4-6-thinking`, `gpt-oss-120b-medium`).
   - `opencode`: exact `provider/model` IDs, sorted alphabetically.
   - Verify no duplicate IDs in any tool list and strict alphabetical sorting for `cursor` and `opencode`.
 - **Pruning rules**:

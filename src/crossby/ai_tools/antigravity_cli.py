@@ -70,7 +70,9 @@ if TYPE_CHECKING:
 # gemini-4-argon and the flash families accept low/medium/high, and gemini-3.1-pro
 # accepts only low/high. From the Claude 5.5 generation on, agy lists Claude models
 # effort-expanded too (claude-opus-5-5-low/-medium/-high); the older claude-*-4-6
-# and orchestrator IDs stay bare.
+# and orchestrator IDs stay bare. Bases that left the catalog (gemini-4-argon,
+# gemini-3.5-flash) keep their tiers so a stored config still launches with a
+# valid encoded effort for as long as agy accepts the model.
 _ANTIGRAVITY_CLI_EFFORT_TIERS: dict[str, tuple[EffortLevel, ...]] = {
     "gemini-4-neon": (EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH, EffortLevel.XHIGH),
     "gemini-4-hydrogen": (EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH, EffortLevel.XHIGH),

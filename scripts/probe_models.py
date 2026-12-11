@@ -310,12 +310,35 @@ def parse_copilot_retirements(text: str) -> set[str]:
     return {s for s in slugs if s and s != "model-name"}
 
 
-def parse_codex_deprecations(text: str) -> set[str]:
-    """Extract model IDs named in the Codex docs' "Deprecated Codex models" section.
+def _codex_retirement_notices(text: str) -> set[str]:
+    """Extract the models retired by the Codex docs' "<model> retirement" sections.
 
-    That prose also names the replacements ("Replace gpt-5.4 with gpt-6-sol"),
-    so IDs named after "with" or offered under "Recommended models" are never
-    treated as deprecated.
+    These notices sit apart from "Deprecated Codex models" and name retired
+    models by display name, each mapped to its replacement ("GPT-5.6 Sol →
+    GPT-6.2 Sol"), or by ID after "Replace" ("Replace gpt-5.5 in ...").
+    Only the left side of an arrow is retired; the replacement never is.
+    """
+    retired: set[str] = set()
+    for anchor in dict.fromkeys(re.findall(r'id="([a-z0-9-]+-retirement)"', text)):
+        section = _html_section(text, anchor, "<h2")
+        if section is None:
+            continue
+        section_text = _html_to_text(section)
+        retired.update(
+            name.lower().replace(" ", "-")
+            for name in re.findall(r"\b(GPT-\d[\w.-]*(?: [A-Z][a-z]+)?) →", section_text)
+        )
+        retired.update(re.findall(r"\bReplace\s+(gpt-\d[a-z0-9.-]*[a-z0-9])", section_text))
+    return retired
+
+
+def parse_codex_deprecations(text: str) -> set[str]:
+    """Extract model IDs the Codex docs retire.
+
+    Reads the "Deprecated Codex models" section plus every "<model>
+    retirement" notice. That prose also names the replacements ("Replace
+    gpt-5.4 with gpt-6-sol"), so IDs named after "with" or offered under
+    "Recommended models" are never treated as deprecated.
     """
     section = _html_section(
         text, "deprecated-codex-models", 'id="configure-your-default-local-model"'
@@ -325,6 +348,7 @@ def parse_codex_deprecations(text: str) -> set[str]:
         return set()
     section_text = _html_to_text(section)
     mentioned = set(re.findall(r"\b(gpt-\d[a-z0-9.-]*[a-z0-9])", section_text))
+    mentioned |= _codex_retirement_notices(text)
     replacements = set(re.findall(r"\bwith\s+(gpt-\d[a-z0-9.-]*[a-z0-9])", section_text))
     return mentioned - replacements - set(re.findall(r"codex -m (gpt-[a-z0-9._-]+)", recommended))
 

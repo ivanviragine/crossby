@@ -151,21 +151,19 @@ class TestModelRegistry:
     @pytest.mark.parametrize(
         "model",
         [
-            "github-copilot/gemini-3.8-flash",
-            "github-copilot/gemini-4-argon",
             "github-copilot/grok-4.5",
-            "github-copilot/grok-4.6",
-            "github-copilot/kimi-k3",
             "github-copilot/mai-code-1.1-flash",
             "google/antigravity-claude-opus-4-6-thinking",
             "google/antigravity-claude-sonnet-4-6",
-            "google/gemini-3.7-flash",
             "google/gemini-3.8-flash",
-            "google/gemini-4-argon",
+            "google/gemini-4-carbon",
             "google/gemini-4-hydrogen",
             "google/gemini-4-neon",
             "google/gemini-3.1-flash-live-preview",
-            "opencode/beam-free",
+            "opencode/flint-v1.1-free",
+            "opencode/muse-ember-1.1-free",
+            "opencode/seaglass-alpha-free",
+            "opencode/subq-savant-1.4-free",
             "opencode/deepseek-v4.1-flash-free",
             "opencode/hy4-flash-free",
             "opencode/mimo-v2.6-flash-free",
@@ -188,31 +186,27 @@ class TestModelRegistry:
             "openai/gpt-6.2-astra-ultrafast",
             "openai/gpt-6.2-sol",
             "openai/gpt-6.2-sol-ultrafast",
+            "openai/gpt-6.3-astra",
+            "openai/gpt-6.3-astra-fast",
             "openai/gpt-6-astra-ultrafast",
             "openai/gpt-5.4-flex",
             "openai/gpt-5.4-mini-flex",
             "github-copilot/claude-haiku-5.5",
             "github-copilot/claude-sonnet-5.5",
-            "opencode/longcat-2.5-free",
         ],
     )
     def test_opencode_registry_includes_live_cli_models(self, model: str) -> None:
         assert model in get_models_for_tool("opencode")
 
-    @pytest.mark.parametrize("model", ["gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"])
-    def test_codex_registry_includes_gpt_5_6(self, model: str) -> None:
-        """Codex now ships the gpt-5.6 family (luna/sol/terra) — Issue #112."""
-        assert model in get_models_for_tool("codex")
-
-    def test_codex_gpt_5_6_subset_is_exactly_luna_sol_terra(self) -> None:
-        """The codex catalog exposes only the three bare gpt-5.6 IDs — no
-        gpt-5.6-codex* variant slipped in."""
+    def test_codex_gpt_5_6_subset_is_exactly_luna(self) -> None:
+        """Only GPT-5.6 Luna remains: Codex retired GPT-5.6 Sol and Terra on
+        2026-12-02, and no gpt-5.6-codex* variant slipped in."""
         codex_5_6 = {m for m in get_models_for_tool("codex") if m.startswith("gpt-5.6")}
-        assert codex_5_6 == {"gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"}
+        assert codex_5_6 == {"gpt-5.6-luna"}
 
-    def test_codex_gpt_6_catalog_includes_6_1_and_6_2(self) -> None:
+    def test_codex_gpt_6_catalog_includes_6_1_through_6_3(self) -> None:
         """GPT-6 ships as Astra, Sol, and Luna; GPT-6.1 adds Sol and Terra;
-        GPT-6.2 adds Astra and Sol."""
+        GPT-6.2 adds Astra and Sol; GPT-6.3 adds Astra."""
         codex_6 = {m for m in get_models_for_tool("codex") if m.startswith("gpt-6")}
         assert codex_6 == {
             "gpt-6-astra",
@@ -222,6 +216,7 @@ class TestModelRegistry:
             "gpt-6.1-terra",
             "gpt-6.2-astra",
             "gpt-6.2-sol",
+            "gpt-6.3-astra",
         }
 
     @pytest.mark.parametrize(
@@ -253,7 +248,6 @@ class TestModelRegistry:
         [
             "claude-opus-5-5",
             "claude-sonnet-5-5",
-            "gemini-4-argon",
             "gemini-4-hydrogen",
             "gemini-4-neon",
             "gemini-pro-orchestrator-neon",
@@ -274,6 +268,8 @@ class TestModelRegistry:
             ("codex", "gpt-5.4-mini"),
             ("codex", "gpt-5.5"),
             ("codex", "gpt-5.3-codex"),
+            ("codex", "gpt-5.6-sol"),
+            ("codex", "gpt-5.6-terra"),
             # Retired or scheduled for retirement in Copilot's retirement history.
             ("copilot", "claude-sonnet-4.6"),
             ("copilot", "claude-opus-4.7"),
@@ -302,6 +298,8 @@ class TestModelRegistry:
             # Shut down on the Gemini API.
             ("opencode", "google/gemini-2.0-flash"),
             ("opencode", "google/veo-3.1-generate-preview"),
+            ("antigravity-cli", "gemini-4-argon"),
+            ("opencode", "google/gemini-4-argon"),
             # Marked deprecated by OpenCode Zen or retired on Copilot.
             ("opencode", "opencode/hy3-free"),
             ("opencode", "opencode/exo-free"),
@@ -314,6 +312,19 @@ class TestModelRegistry:
             ("opencode", "github-copilot/claude-opus-5"),
             ("opencode", "github-copilot/gpt-5.4"),
             ("opencode", "github-copilot/gpt-5.6-terra"),
+            ("opencode", "opencode/beam-free"),
+            ("opencode", "opencode/flint-40b-free"),
+            ("opencode", "opencode/longcat-2.5-free"),
+            ("opencode", "openai/gpt-5.3-codex"),
+            ("opencode", "google/gemini-3.5-flash"),
+            ("opencode", "google/gemini-3.7-flash"),
+            ("opencode", "google/gemini-3.1-flash-image"),
+            ("opencode", "google/gemini-embedding-001"),
+            ("opencode", "github-copilot/claude-fable-5"),
+            ("opencode", "github-copilot/gemini-3.8-flash"),
+            ("opencode", "github-copilot/gemini-4-argon"),
+            ("opencode", "github-copilot/grok-4.6"),
+            ("opencode", "github-copilot/kimi-k3"),
             # No longer offered by the tool's own CLI (logged-in probe run), and
             # absent from the provider's docs as well.
             ("codex", "gpt-5.1"),
@@ -359,7 +370,8 @@ class TestRegistryGetModels:
         assert "gemini-4-neon-xhigh" not in model_ids
         assert "gemini-4-hydrogen" in model_ids
         assert "gemini-4-hydrogen-xhigh" not in model_ids
-        assert "gemini-4-argon" in model_ids
+        # Shut down on the Gemini API (2026-12-15), so neither form is listed.
+        assert "gemini-4-argon" not in model_ids
         assert "gemini-4-argon-high" not in model_ids
         assert "gemini-3.8-flash" in model_ids
         assert "gemini-3.8-flash-high" not in model_ids

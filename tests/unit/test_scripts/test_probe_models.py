@@ -521,6 +521,39 @@ class TestDeprecationParsing:
             "gpt-5.3-codex",
         }
 
+    def test_codex_retirement_notices_retire_only_the_replaced_model(self) -> None:
+        # Retirement notices live outside "Deprecated Codex models" and name
+        # models by display name, mapped to their replacement by an arrow.
+        page = """
+        <nav><a id="recommended-models"></a><a id="other-models"></a>
+        <a id="gpt-56-sol-and-terra-retirement"></a><a id="gpt-55-retirement"></a>
+        <a id="deprecated-codex-models"></a>
+        <a id="configure-your-default-local-model"></a></nav>
+        <h2 id="recommended-models">Recommended models</h2>
+        <code>codex -m gpt-6.3-astra</code> <code>codex -m gpt-6.2-sol</code>
+        <h2 id="gpt-56-sol-and-terra-retirement">GPT-5.6 Sol and Terra retirement</h2>
+        <p>On December 2, 2026, Codex removed GPT-5.6 Sol and GPT-5.6 Terra.</p>
+        <ul>
+        <li>GPT-5.6 Sol → <strong>GPT-6.2 Sol</strong></li>
+        <li>GPT-5.6 Terra → <strong>GPT-6.1 Terra</strong></li>
+        </ul>
+        <h2 id="gpt-55-retirement">GPT-5.5 retirement</h2>
+        <li>On Plus plans, choose <strong>GPT-6.2 Sol</strong> (<code>gpt-6.2-sol</code>).</li>
+        <p>Replace <code>gpt-5.5</code> in workspace defaults.</p>
+        <h2 id="other-models">Other models</h2>
+        <code>codex -m gpt-6-luna</code>
+        <h2 id="deprecated-codex-models">Deprecated Codex models</h2>
+        <p>The gpt-5.2 model is already deprecated.</p>
+        <h2 id="configure-your-default-local-model">Configure</h2>
+        """
+
+        assert PROBE_MODULE.parse_codex_deprecations(page) == {
+            "gpt-5.2",
+            "gpt-5.5",
+            "gpt-5.6-sol",
+            "gpt-5.6-terra",
+        }
+
     def test_opencode_combines_models_dev_status_and_copilot_retirements(self) -> None:
         catalog = {
             "opencode": {
