@@ -444,6 +444,7 @@ class TestNormalizedContract:
             ("gemini-3.1-pro", EffortLevel.MEDIUM),
             ("gemini-3.8-flash-low", EffortLevel.HIGH),
             ("gemini-4-argon", EffortLevel.XHIGH),
+            ("gemini-4-carbon", EffortLevel.XHIGH),
         ],
     )
     def test_antigravity_rejects_effort_its_model_cannot_encode(

@@ -55,7 +55,7 @@ Apply updates using each tool's exact accepted spelling and catalog policy:
   - `copilot`: dotted Claude versions (`claude-sonnet-5.5`), bare IDs for other vendors.
   - `codex`: bare IDs (`gpt-6.1-terra`), no effort suffixes.
   - `cursor`: exact `agent --list-models` IDs (full effort/thinking/fast matrix + `auto`), sorted alphabetically.
-  - `antigravity-cli`: **base IDs only** for effort-expanded families (`gemini-4-neon`, `gemini-4-hydrogen`, `claude-opus-5-5`), plus **verbatim IDs** for bare/fixed-suffix models (`gemini-pro-orchestrator-neon`, `claude-opus-4-6-thinking`, `gpt-oss-120b-medium`).
+  - `antigravity-cli`: **base IDs only** for effort-expanded families (`gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `claude-opus-5-5`), plus **verbatim IDs** for bare/fixed-suffix models (`gemini-pro-orchestrator-neon`, `claude-opus-4-6-thinking`, `gpt-oss-120b-medium`).
   - `opencode`: exact `provider/model` IDs, sorted alphabetically.
   - Verify no duplicate IDs in any tool list and strict alphabetical sorting for `cursor` and `opencode`.
 - **Pruning rules**:

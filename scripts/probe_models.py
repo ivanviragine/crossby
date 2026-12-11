@@ -66,6 +66,10 @@ _CATALOG_EXCLUSIONS: dict[str, set[str]] = {
         "claude-4.5-sonnet",
         "claude-4.5-sonnet-thinking",
     },
+    # agy still lists the Argon orchestrator, but Gemini 4 Argon shuts down on
+    # the Gemini API on 2026-12-15 and its requests route to Gemini 4 Carbon,
+    # whose orchestrator is the bare gemini-pro-orchestrator.
+    "antigravity-cli": {"gemini-pro-orchestrator-argon"},
 }
 
 _SCRAPE_PATTERNS: dict[str, str] = {
@@ -99,7 +103,8 @@ _ANTIGRAVITY_MODEL_ID_RE = re.compile(r"^[a-z][a-z0-9]*[./-][a-z0-9._-]+(?:/[a-z
 _ANTIGRAVITY_EFFORT_RE = re.compile(
     r"^(?:"
     r"(gemini-\d+(?:\.\d+)*-(?:hydrogen|neon))-(?:low|medium|high|xhigh)"
-    r"|(gemini-\d+(?:\.\d+)*-(?:flash|pro|argon)|claude-(?:opus|sonnet|haiku|fable)-\d+(?:-\d+)*)"
+    r"|(gemini-\d+(?:\.\d+)*-(?:flash|pro|argon|carbon)"
+    r"|claude-(?:opus|sonnet|haiku|fable)-\d+(?:-\d+)*)"
     r"-(?:low|medium|high)"
     r")$"
 )
