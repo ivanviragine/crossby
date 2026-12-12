@@ -197,6 +197,7 @@ class TestModelCompatibility:
             "gpt-6.1-terra",
             "gpt-6.2-astra",
             "gpt-6.2-sol",
+            "gpt-6.3-astra",
         ],
     )
     def test_codex_accepts_gpt_5_6(self, model: str) -> None:
@@ -421,6 +422,8 @@ class TestClassifyTierUniversal:
             ("openai/gpt-6.2-astra-ultrafast", ModelTier.POWERFUL),
             ("gpt-6.2-sol", ModelTier.POWERFUL),
             ("openai/gpt-6.2-sol-ultrafast", ModelTier.POWERFUL),
+            ("gpt-6.3-astra", ModelTier.POWERFUL),
+            ("openai/gpt-6.3-astra-fast", ModelTier.POWERFUL),
             ("gemini-4-carbon", ModelTier.POWERFUL),
             ("gemini-4-carbon-high", ModelTier.POWERFUL),
             ("google/gemini-4-carbon", ModelTier.POWERFUL),

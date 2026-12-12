@@ -58,7 +58,7 @@ class TestAntigravityCLIEffort:
             resolved = AntigravityCLIAdapter().resolve_effort_model(base, EffortLevel.MAX)
         assert resolved == f"{base}-xhigh"
 
-    @pytest.mark.parametrize("base", ["gemini-4-argon", "gemini-3.8-flash"])
+    @pytest.mark.parametrize("base", ["gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash"])
     @pytest.mark.parametrize("effort", [EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH])
     def test_gemini_current_bakes_each_supported_effort(
         self, base: str, effort: EffortLevel
@@ -68,13 +68,20 @@ class TestAntigravityCLIEffort:
         assert "--effort" not in cmd
 
     @pytest.mark.parametrize(
-        "base", ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-argon", "gemini-3.8-flash"]
+        "base",
+        [
+            "gemini-4-neon",
+            "gemini-4-carbon",
+            "gemini-4-hydrogen",
+            "gemini-4-argon",
+            "gemini-3.8-flash",
+        ],
     )
     def test_gemini_current_no_effort_defaults_to_medium(self, base: str) -> None:
         cmd = AntigravityCLIAdapter().build_launch_command(model=base, effort=None)
         assert _model_of(cmd) == f"{base}-medium"
 
-    @pytest.mark.parametrize("base", ["gemini-4-argon", "gemini-3.8-flash"])
+    @pytest.mark.parametrize("base", ["gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash"])
     @pytest.mark.parametrize("effort", [EffortLevel.XHIGH, EffortLevel.MAX])
     def test_gemini_current_xhigh_and_max_normalize_to_high(
         self, base: str, effort: EffortLevel
@@ -193,6 +200,7 @@ class TestAntigravityCLIEffort:
             "gpt-oss-120b",
             "claude-sonnet-4-6",
             "claude-opus-4-6-thinking",
+            "gemini-pro-orchestrator",
             "gemini-pro-orchestrator-neon",
             "gemini-pro-orchestrator-g1-pro",
         ],

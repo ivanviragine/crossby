@@ -295,22 +295,26 @@ def test_catalog_diff_preserves_exact_provider_spelling() -> None:
 
 
 @pytest.mark.parametrize(
-    ("discovered", "expected_status"),
+    ("tool", "discovered", "expected_status"),
     [
-        ({"claude-4.5-opus-high", "claude-4-sonnet-thinking"}, 0),
-        ({"claude-4.5-opus-high", "claude-fable-5-2-high"}, 1),
+        ("cursor", {"claude-4.5-opus-high", "claude-4-sonnet-thinking"}, 0),
+        ("cursor", {"claude-4.5-opus-high", "claude-fable-5-2-high"}, 1),
+        # agy still lists the Argon orchestrator after Gemini 4 Argon's shutdown.
+        ("antigravity-cli", {"gemini-pro-orchestrator-argon"}, 0),
+        ("antigravity-cli", {"gemini-pro-orchestrator-argon", "gemini-pro-orchestrator"}, 1),
     ],
 )
 def test_probe_ignores_deliberate_exclusions_but_reports_new_models(
+    tool: str,
     discovered: set[str],
     expected_status: int,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     registry = tmp_path / "models.json"
-    registry.write_text('{"cursor": []}')
+    registry.write_text(f'{{"{tool}": []}}')
     monkeypatch.setattr(PROBE_MODULE, "JSON_PATH", registry)
-    monkeypatch.setattr(PROBE_MODULE, "_MODEL_PROBES", {"cursor": lambda: discovered})
+    monkeypatch.setattr(PROBE_MODULE, "_MODEL_PROBES", {tool: lambda: discovered})
     monkeypatch.setattr(PROBE_MODULE, "probe_deprecations", lambda _tool: set())
     monkeypatch.setattr(PROBE_MODULE, "report_cli_args", lambda: False)
     monkeypatch.setattr(PROBE_MODULE.sys, "stdin", SimpleNamespace(isatty=lambda: False))
@@ -327,12 +331,16 @@ class TestAntigravityModelParsing:
           gemini-4-neon-medium       Gemini 4 Neon (Medium)
           gemini-4-neon-high         Gemini 4 Neon (High)
           gemini-4-neon-xhigh        Gemini 4 Neon (XHigh)
+          gemini-4-carbon-medium     Gemini 4 Carbon (Medium)
+          gemini-4-carbon-high       Gemini 4 Carbon (High)
+          gemini-4-carbon-low        Gemini 4 Carbon (Low)
           gemini-4-hydrogen-low      Gemini 4 Hydrogen (Low)
           gemini-4-hydrogen-xhigh    Gemini 4 Hydrogen (XHigh)
           gemini-4-argon-low         Gemini 4 Argon (Low)
           gemini-4-argon-medium      Gemini 4 Argon (Medium)
           gemini-4-argon-high        Gemini 4 Argon (High)
           gemini-pro-orchestrator-neon   Orchestrator (Neon)
+          gemini-pro-orchestrator        Orchestrator (Carbon)
           gemini-pro-orchestrator-g1-pro Orchestrator (Argon)
           gemini-3.8-flash-low       Gemini 3.8 Flash (Low)
           gemini-3.8-flash-medium    Gemini 3.8 Flash (Medium)
@@ -347,9 +355,11 @@ class TestAntigravityModelParsing:
 
         assert PROBE_MODULE.parse_antigravity_models(output) == {
             "gemini-4-neon",
+            "gemini-4-carbon",
             "gemini-4-hydrogen",
             "gemini-4-argon",
             "gemini-pro-orchestrator-neon",
+            "gemini-pro-orchestrator",
             "gemini-pro-orchestrator-g1-pro",
             "gemini-3.8-flash",
             "gemini-3.7-flash",
@@ -374,6 +384,11 @@ class TestAntigravityModelParsing:
             # xhigh on a low/medium/high-only family is preserved so newly added
             # effort tiers are surfaced instead of silently collapsed.
             ("gemini-4-argon-xhigh", "gemini-4-argon-xhigh"),
+            ("gemini-4-carbon-low", "gemini-4-carbon"),
+            ("gemini-4-carbon-medium", "gemini-4-carbon"),
+            ("gemini-4-carbon-high", "gemini-4-carbon"),
+            ("gemini-4-carbon-xhigh", "gemini-4-carbon-xhigh"),
+            ("gemini-pro-orchestrator", "gemini-pro-orchestrator"),
             ("gemini-pro-orchestrator-neon", "gemini-pro-orchestrator-neon"),
             ("gemini-pro-orchestrator-g1-pro", "gemini-pro-orchestrator-g1-pro"),
             ("gemini-3.8-flash-low", "gemini-3.8-flash"),
@@ -519,6 +534,39 @@ class TestDeprecationParsing:
             "gpt-5.4-mini",
             "gpt-5.2",
             "gpt-5.3-codex",
+        }
+
+    def test_codex_retirement_notices_retire_only_the_replaced_model(self) -> None:
+        # Retirement notices live outside "Deprecated Codex models" and name
+        # models by display name, mapped to their replacement by an arrow.
+        page = """
+        <nav><a id="recommended-models"></a><a id="other-models"></a>
+        <a id="gpt-56-sol-and-terra-retirement"></a><a id="gpt-55-retirement"></a>
+        <a id="deprecated-codex-models"></a>
+        <a id="configure-your-default-local-model"></a></nav>
+        <h2 id="recommended-models">Recommended models</h2>
+        <code>codex -m gpt-6.3-astra</code> <code>codex -m gpt-6.2-sol</code>
+        <h2 id="gpt-56-sol-and-terra-retirement">GPT-5.6 Sol and Terra retirement</h2>
+        <p>On December 2, 2026, Codex removed GPT-5.6 Sol and GPT-5.6 Terra.</p>
+        <ul>
+        <li>GPT-5.6 Sol → <strong>GPT-6.2 Sol</strong></li>
+        <li>GPT-5.6 Terra → <strong>GPT-6.1 Terra</strong></li>
+        </ul>
+        <h2 id="gpt-55-retirement">GPT-5.5 retirement</h2>
+        <li>On Plus plans, choose <strong>GPT-6.2 Sol</strong> (<code>gpt-6.2-sol</code>).</li>
+        <p>Replace <code>gpt-5.5</code> in workspace defaults.</p>
+        <h2 id="other-models">Other models</h2>
+        <code>codex -m gpt-6-luna</code>
+        <h2 id="deprecated-codex-models">Deprecated Codex models</h2>
+        <p>The gpt-5.2 model is already deprecated.</p>
+        <h2 id="configure-your-default-local-model">Configure</h2>
+        """
+
+        assert PROBE_MODULE.parse_codex_deprecations(page) == {
+            "gpt-5.2",
+            "gpt-5.5",
+            "gpt-5.6-sol",
+            "gpt-5.6-terra",
         }
 
     def test_opencode_combines_models_dev_status_and_copilot_retirements(self) -> None:

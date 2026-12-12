@@ -57,8 +57,8 @@ _EXPECTED_TIERS: dict[str, ModelTier] = {
     "gemini-3.8-flash-low": ModelTier.FAST,
     "gemini-3.8-flash-medium": ModelTier.FAST,
     "gpt-5.6-luna": ModelTier.FAST,
-    "gpt-5.6-sol": ModelTier.POWERFUL,
-    "gpt-5.6-terra": ModelTier.BALANCED,
+    "gpt-6.1-terra": ModelTier.BALANCED,
+    "gpt-6.2-sol": ModelTier.POWERFUL,
     "gpt-6-sol": ModelTier.POWERFUL,
 }
 
@@ -216,8 +216,10 @@ class TestClaudeTierDefaults:
             ),
         ),
         (
+            # GPT-5.6 Sol and Terra left the Codex picker on 2026-12-02; these
+            # are the replacements the Codex models docs name for them.
             AIToolID.CODEX,
-            ("gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-terra", "gpt-5.6-sol"),
+            ("gpt-5.6-luna", "gpt-6.1-terra", "gpt-6.1-terra", "gpt-6.2-sol"),
         ),
     ],
 )

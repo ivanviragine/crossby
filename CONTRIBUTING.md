@@ -28,6 +28,8 @@ and run `uv run python scripts/probe_models.py` with network access and
 signed-in CLIs. Codex discovery combines its local cache with published
 guidance, so an older cache cannot hide a new release; Copilot discovery
 combines the CLI command reference with the supported-models per-client matrix.
+Codex retirements come from both the "Deprecated Codex models" section and each
+"<model> retirement" notice on the models page.
 Google's retirement parser accepts HTML and Markdoc tables. Keep models that
 are merely not returned, apply provider-confirmed retirements, and preserve the
 existing exclusion of Claude models older than 4.6 (except Haiku 4.5).
@@ -1264,15 +1266,17 @@ unavailable to the authenticated ACP session fail before the first prompt.
 Antigravity CLI (`agy`) bakes reasoning effort into the model ID rather than
 emitting a separate `--effort` flag (which it rejects alongside a suffixed
 model). Effort-expanded families encode per-model tiers — `gemini-4-neon` and
-`gemini-4-hydrogen` accept `low`/`medium`/`high`/`xhigh`; `gemini-4-argon`,
-`gemini-3.8-flash`, `gemini-3.7-flash`, `gemini-3.6-flash`, `gemini-3.5-flash`,
-`claude-opus-5-5`, and `claude-sonnet-5-5` accept `low`/`medium`/`high`; and
-`gemini-3.1-pro` accepts only `low`/`high`. Any unsupported tier snaps to the
-model's nearest valid tier (ties → higher) with a warning, and an
-effort-expanded model launched with no effort gets a deterministic default
-(`medium`, or the nearest tier). Bare models (including `claude-*-4-6` and the
-`gemini-pro-orchestrator-*` IDs) ignore a separately requested effort and keep
-their exact provider ID. In particular, `gpt-oss-120b-medium` is a fixed model
+`gemini-4-hydrogen` accept `low`/`medium`/`high`/`xhigh`; `gemini-4-carbon`,
+`gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.7-flash`, `gemini-3.6-flash`,
+`gemini-3.5-flash`, `claude-opus-5-5`, and `claude-sonnet-5-5` accept
+`low`/`medium`/`high`; and `gemini-3.1-pro` accepts only `low`/`high`.
+`gemini-4-argon` and `gemini-3.5-flash` have left the catalog but keep their
+tiers, so a stored config still launches with a valid encoded effort. Any
+unsupported tier snaps to the model's nearest valid tier (ties → higher) with a
+warning, and an effort-expanded model launched with no effort gets a
+deterministic default (`medium`, or the nearest tier). Bare models (including
+`claude-*-4-6`, `gemini-pro-orchestrator`, and the `gemini-pro-orchestrator-*`
+IDs) ignore a separately requested effort and keep their exact provider ID. In particular, `gpt-oss-120b-medium` is a fixed model
 ID reported by `agy models`; its `-medium` suffix is part of the name, not a
 reasoning tier Crossby may rewrite.
 
