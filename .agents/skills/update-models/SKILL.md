@@ -17,7 +17,7 @@ For the detailed per-provider probe URLs, ID spelling rules, and test-file map, 
 
 ## 1. Run the Live Probe First
 
-Run the probe with network access and signed-in CLIs (`agent`, `agy`, `codex`, `opencode`; pass `< /dev/null` in non-interactive sessions so the AI auto-correct prompt cannot block):
+Run the probe with network access and signed-in CLIs (Cursor, `agy`, `codex`, `opencode`; pass `< /dev/null` in non-interactive sessions so the AI auto-correct prompt cannot block):
 
 ```bash
 uv run python scripts/probe_models.py < /dev/null
@@ -54,7 +54,7 @@ Apply updates using each tool's exact accepted spelling and catalog policy:
   - `claude`: dotted versions (`claude-haiku-4.5`, `claude-fable-5.2`) — `ClaudeAdapter` dashes on launch and dots on read.
   - `copilot`: dotted Claude versions (`claude-sonnet-5.5`), bare IDs for other vendors.
   - `codex`: bare IDs (`gpt-6.1-terra`), no effort suffixes.
-  - `cursor`: exact `agent --list-models` IDs (full effort/thinking/fast matrix + `auto`), sorted alphabetically.
+  - `cursor`: exact Cursor CLI `--list-models` IDs (full effort/thinking/fast matrix + `auto`), sorted alphabetically.
   - `antigravity-cli`: **base IDs only** for effort-expanded families (`gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `claude-opus-5-5`), plus **verbatim IDs** for bare/fixed-suffix models (`gemini-pro-orchestrator-neon`, `claude-opus-4-6-thinking`, `gpt-oss-120b-medium`).
   - `opencode`: exact `provider/model` IDs, sorted alphabetically.
   - Verify no duplicate IDs in any tool list and strict alphabetical sorting for `cursor` and `opencode`.

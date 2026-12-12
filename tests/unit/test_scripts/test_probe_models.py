@@ -321,6 +321,105 @@ def test_probe_ignores_deliberate_exclusions_but_reports_new_models(
     assert PROBE_MODULE.main() == expected_status
 
 
+class TestCursorProbe:
+    def test_parses_cursor_list_models_output(self) -> None:
+        output = (
+            "Available models\n\n"
+            "composer-2.5 - Composer 2.5 (current, default)\n"
+            "grok-4.7-low - Grok 4.7 Low\n"
+            "grok-4.7-low-fast - Grok 4.7 Low Fast​​\n"
+            "cursor-grok-4.6-medium - Grok 4.6 Medium\n\n"
+            "Tip: use --model <id> (or /model <id> in interactive mode) to switch.\n"
+        )
+
+        assert PROBE_MODULE.parse_cursor_models(output) == {
+            "composer-2.5",
+            "grok-4.7-low",
+            "grok-4.7-low-fast",
+            "cursor-grok-4.6-medium",
+        }
+
+    def test_grok_build_model_list_is_not_read_as_cursor_models(self) -> None:
+        # The unified Grok Build CLI can own the `agent` alias; its list is
+        # Grok Build's own catalog, not Cursor's.
+        output = (
+            "You are logged in with cursor.com.\n\n"
+            "Default model: grok-4.7\n\n"
+            "Available models:\n"
+            "  * grok-4.7 (default)\n"
+            "  - grok-4.6\n"
+            "  - composer-2.5\n"
+        )
+
+        assert PROBE_MODULE.parse_cursor_models(output) == set()
+
+    def _adapter_binary(self, monkeypatch: pytest.MonkeyPatch, binary: str) -> None:
+        adapter = SimpleNamespace(capabilities=lambda: SimpleNamespace(binary=binary))
+        monkeypatch.setattr(PROBE_MODULE.AbstractAITool, "get", lambda _tool: adapter)
+
+    def test_probe_runs_the_binary_the_cursor_adapter_launches(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cursor = "/home/u/.local/share/cursor-agent/versions/2026.12.02-x/cursor-agent"
+        self._adapter_binary(monkeypatch, cursor)
+        monkeypatch.setattr(PROBE_MODULE.shutil, "which", lambda name: name)
+        calls: list[list[str]] = []
+
+        def run(argv: list[str], **_kwargs: object) -> SimpleNamespace:
+            calls.append(argv)
+            return SimpleNamespace(returncode=0, stdout="composer-2.5 - Composer 2.5\n")
+
+        monkeypatch.setattr(PROBE_MODULE.subprocess, "run", run)
+
+        assert PROBE_MODULE.probe_cursor() == {"composer-2.5"}
+        assert calls == [[cursor, "--list-models"]]
+
+    def test_probe_finds_nothing_without_a_cursor_install(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Crossby's adapter has no binary when only Grok Build owns the aliases.
+        self._adapter_binary(monkeypatch, "")
+
+        def run(*_args: object, **_kwargs: object) -> None:
+            raise AssertionError("no Cursor binary should be run")
+
+        monkeypatch.setattr(PROBE_MODULE.subprocess, "run", run)
+
+        assert PROBE_MODULE.probe_cursor() == set()
+
+
+def test_skipped_and_deprecated_tools_are_reported_under_their_own_header(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from crossby.ui.console import console
+
+    registry = tmp_path / "models.json"
+    registry.write_text('{"claude": ["claude-old"], "cursor": ["composer-2.5"]}')
+    monkeypatch.setattr(PROBE_MODULE, "JSON_PATH", registry)
+    monkeypatch.setattr(
+        PROBE_MODULE, "_MODEL_PROBES", {"claude": lambda: {"claude-old"}, "cursor": set}
+    )
+    monkeypatch.setattr(
+        PROBE_MODULE,
+        "probe_deprecations",
+        lambda tool: {"claude-old"} if tool == "claude" else set(),
+    )
+    monkeypatch.setattr(PROBE_MODULE, "report_cli_args", lambda: False)
+    monkeypatch.setattr(PROBE_MODULE.sys, "stdin", SimpleNamespace(isatty=lambda: False))
+    events: list[str] = []
+    monkeypatch.setattr(console, "header", lambda title, **_kw: events.append(f"# {title}"))
+    monkeypatch.setattr(console, "warn", lambda message: events.append(f"! {message}"))
+    monkeypatch.setattr(console, "detail", lambda message: events.append(f"  {message}"))
+
+    assert PROBE_MODULE.main() == 1
+
+    claude = events.index("# Provider: claude")
+    cursor = events.index("# Provider: cursor")
+    assert events[claude + 1].startswith("! DEPRECATED")
+    assert "✓ Up to date." not in events[claude:cursor]
+    assert events[cursor + 1].startswith("! SKIPPED: Cursor CLI --list-models returned no models")
+
+
 class TestAntigravityModelParsing:
     def test_extracts_current_gemini_flash_models_and_deduplicates_effort_variants(
         self,
