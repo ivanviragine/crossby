@@ -23,7 +23,10 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from rich.markup import escape
+
 from crossby.ai_tools.base import AbstractAITool
+from crossby.models.ai import AIToolID
 
 # Must match src/crossby/data/models.json structure
 JSON_PATH = Path(__file__).parent.parent / "src" / "crossby" / "data" / "models.json"
@@ -526,26 +529,37 @@ def probe_copilot() -> set[str]:
     return models
 
 
+def parse_cursor_models(output: str) -> set[str]:
+    """Extract model IDs from Cursor's ``--list-models`` output.
+
+    Lines look like ``composer-2.5 - Composer 2.5 (current, default)``.
+    """
+    models: set[str] = set()
+    for line in output.splitlines():
+        stripped = line.strip()
+        if stripped and " - " in stripped:
+            model_id = stripped.split(" - ")[0].strip()
+            if model_id and not model_id.startswith(("Available", "Tip:")):
+                models.add(model_id)
+    return models
+
+
 def probe_cursor() -> set[str]:
-    """Probe Cursor CLI (agent) via ``agent --list-models``."""
-    if not shutil.which("agent"):
+    """Probe Cursor's own CLI via ``<binary> --list-models``.
+
+    The unified Grok Build installer can take over the ``agent`` and
+    ``cursor-agent`` names and leave Cursor installed in its versions folder,
+    so ask the binary Crossby's Cursor adapter launches, not whatever ``agent``
+    resolves to. Without a Cursor install there is nothing to probe.
+    """
+    binary = AbstractAITool.get(AIToolID.CURSOR).capabilities().binary
+    if not binary or not shutil.which(binary):
         return set()
     try:
-        res = subprocess.run(["agent", "--list-models"], capture_output=True, text=True, timeout=15)
-        if res.returncode == 0:
-            models = set()
-            for line in res.stdout.splitlines():
-                # Lines like: "sonnet-4.6 - Claude 4.6 Sonnet"
-                stripped = line.strip()
-                if stripped and " - " in stripped:
-                    model_id = stripped.split(" - ")[0].strip()
-                    if model_id and not model_id.startswith(("Available", "Tip:")):
-                        models.add(model_id)
-            if models:
-                return models
-    except Exception:
-        pass
-    return set()
+        res = subprocess.run([binary, "--list-models"], capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return parse_cursor_models(res.stdout) if res.returncode == 0 else set()
 
 
 def normalize_antigravity_model_id(model: str) -> str:
@@ -640,7 +654,7 @@ _MODEL_PROBES: dict[str, Callable[[], set[str]]] = {
 
 _MODEL_PROBE_SOURCES: dict[str, str] = {
     "claude": "published Claude model documentation",
-    "cursor": "agent --list-models",
+    "cursor": "Cursor CLI --list-models",
     "copilot": "published Copilot CLI reference and supported-models client table",
     "antigravity-cli": "agy models",
     "codex": "Codex local model cache or published Codex guidance",
@@ -725,12 +739,14 @@ def report_cli_args() -> bool:
 
         caps = adapter.capabilities()
         if not shutil.which(caps.binary):
-            console.warn(f"[{tool}] CLI not installed, skipping argument probe.")
+            console.warn(f"{escape(f'[{tool}]')} CLI not installed, skipping argument probe.")
             continue
 
         found_flags = probe_cli_args(tool)
         if not found_flags:
-            console.warn(f"[{tool}] Could not probe CLI arguments (--help returned no output).")
+            console.warn(
+                f"{escape(f'[{tool}]')} Could not probe CLI arguments (--help returned no output)."
+            )
             continue
 
         console.header(f"Tool: {tool}")
@@ -788,6 +804,7 @@ def main() -> int:
     for tool, expected in registry.items():
         actual_raw = found.get(tool, set())
         deprecated = deprecations.get(tool, set())
+        console.header(f"Provider: {tool}")
 
         # Checked even when discovery is unavailable: retirement evidence comes
         # from the provider's own deprecation page, not from the model probe.
@@ -795,8 +812,7 @@ def main() -> int:
         if still_listed:
             has_diff = True
             console.warn(
-                f"[{tool}] DEPRECATED (provider marks retired/deprecated; "
-                f"remove from {JSON_PATH.name}):"
+                f"DEPRECATED (provider marks retired/deprecated; remove from {JSON_PATH.name}):"
             )
             for m in sorted(still_listed):
                 console.detail(f"  - {m}")
@@ -809,7 +825,7 @@ def main() -> int:
         if not actual_raw:
             source = _MODEL_PROBE_SOURCES.get(tool, "model source")
             console.warn(
-                f"[{tool}] SKIPPED: {source} returned no models "
+                f"SKIPPED: {source} returned no models "
                 "(missing CLI, authentication, network, cache, or command failure)."
             )
             continue
@@ -819,12 +835,11 @@ def main() -> int:
         ignored = new & excluded
         new -= excluded
 
-        console.header(f"Provider: {tool}")
         if ignored:
             console.warn("IGNORED (retired/deprecated or excluded by catalog policy):")
             for m in sorted(ignored):
                 console.detail(f"  · {m}")
-        if not not_returned and not new:
+        if not not_returned and not new and not still_listed:
             console.detail("✓ Up to date.")
         else:
             if new:
