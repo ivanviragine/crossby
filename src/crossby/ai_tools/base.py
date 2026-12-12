@@ -650,11 +650,11 @@ class AbstractAITool(ABC):
             context.cleanup(abort=True)
             return result
 
-        responses: queue.Queue[HeadlessSessionResult | None | BaseException] = queue.Queue(1)
+        responses: queue.Queue[HeadlessSessionResult | BaseException | None] = queue.Queue(1)
 
         def invoke_adapter() -> None:
             try:
-                value: HeadlessSessionResult | None | BaseException = self._run_headless_session(
+                value: HeadlessSessionResult | BaseException | None = self._run_headless_session(
                     normalized,
                     detected.text,
                     context,
@@ -671,7 +671,7 @@ class AbstractAITool(ABC):
             daemon=True,
             name=f"crossby-headless-{self.TOOL_ID.value}",
         ).start()
-        adapter_value: HeadlessSessionResult | None | BaseException
+        adapter_value: HeadlessSessionResult | BaseException | None
         try:
             while True:
                 context.checkpoint()
