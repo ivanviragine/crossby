@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.87.0](https://github.com/ivanviragine/crossby/compare/v0.86.1...v0.87.0) (2026-12-12)
+
+
+### Features
+
+* refresh model catalogs for GPT-6.3 Astra and Gemini 4 Carbon ([#331](https://github.com/ivanviragine/crossby/issues/331)) ([5e6798f](https://github.com/ivanviragine/crossby/commit/5e6798f4208e0aa471f925d49cee2700423fb0a7))
+
 ## [0.86.1](https://github.com/ivanviragine/crossby/compare/v0.86.0...v0.86.1) (2026-12-08)
 
 
