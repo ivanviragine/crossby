@@ -143,10 +143,11 @@ def run_owned(
         # our final signal. A transcript owns the actual CLI's PTY directly;
         # BSD script would move it to a separate, unowned process group.
         if master is not None:
+            watched = [master]
+            if saved_tty is not None and terminal is not None:
+                watched.append(terminal)
             while True:
-                readable, _, _ = select.select(
-                    [master, *([terminal] if saved_tty is not None else [])], [], [], 0.05
-                )
+                readable, _, _ = select.select(watched, [], [], 0.05)
                 if saved_tty is not None and terminal is not None and terminal in readable:
                     data = os.read(terminal, 65536)
                     if data:
