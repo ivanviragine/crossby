@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.87.1](https://github.com/ivanviragine/crossby/compare/v0.87.0...v0.87.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **models:** retire Argon and GPT-5.6 Sol/Terra in Copilot and Cursor ([#335](https://github.com/ivanviragine/crossby/issues/335)) ([8897d31](https://github.com/ivanviragine/crossby/commit/8897d31e9064e74482a22e173f46247109e1eb56))
+
 ## [0.87.0](https://github.com/ivanviragine/crossby/compare/v0.86.1...v0.87.0) (2026-12-12)
 
 
