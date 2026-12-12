@@ -74,7 +74,7 @@ jobs:
       - name: Install the engine bundled in the pinned Release Please action
         run: >-
           npm install --prefix "$RUNNER_TEMP/release-engine" --ignore-scripts
-          --no-audit --no-fund release-please@17.6.0
+          --no-audit --no-fund release-please@17.6.1
       - name: Exercise real version and lockfile updaters
         env:
           RELEASE_PLEASE_MODULE: ${{ runner.temp }}/release-engine/node_modules/release-please
