@@ -60,6 +60,23 @@ _GEMINI_SHUTDOWN_HORIZON = datetime.timedelta(days=180)
 
 # Deliberate catalog policy from the earlier model refresh: Claude releases
 # older than 4.6 are excluded, except Haiku 4.5, even if Cursor still lists them.
+# Removed before every provider retired them: Gemini 4 Argon shuts down on the
+# Gemini API on 2026-12-15 (requests route to Gemini 4 Carbon), and Codex
+# retired GPT-5.6 Sol and Terra on 2026-12-02 (Copilot had already retired Terra).
+_RETIRED_EARLY: dict[str, set[str]] = {
+    "copilot": {"gemini-4-argon", "gpt-5.6-sol"},
+    "cursor": {
+        *(f"gemini-4-argon-{effort}" for effort in ("low", "medium", "high", "minimal")),
+        *(
+            f"gpt-5.6-{family}-{effort}{fast}"
+            for family in ("sol", "terra")
+            for effort in ("none", "low", "medium", "high", "xhigh", "max")
+            for fast in ("", "-fast")
+        ),
+    },
+    "opencode": {"github-copilot/gpt-5.6-sol"},
+}
+
 _CATALOG_EXCLUSIONS: dict[str, set[str]] = {
     "cursor": {
         "claude-4-sonnet",
@@ -68,7 +85,10 @@ _CATALOG_EXCLUSIONS: dict[str, set[str]] = {
         "claude-4.5-opus-high-thinking",
         "claude-4.5-sonnet",
         "claude-4.5-sonnet-thinking",
+        *_RETIRED_EARLY["cursor"],
     },
+    "copilot": _RETIRED_EARLY["copilot"],
+    "opencode": _RETIRED_EARLY["opencode"],
     # agy still lists the Argon orchestrator, but Gemini 4 Argon shuts down on
     # the Gemini API on 2026-12-15 and its requests route to Gemini 4 Carbon,
     # whose orchestrator is the bare gemini-pro-orchestrator.
