@@ -99,7 +99,7 @@ class TestCatalogEffortVariants:
             ("gpt-5.5-medium", EffortLevel.XHIGH, "gpt-5.5-extra-high"),
             ("gpt-5.5-extra-high-fast", EffortLevel.LOW, "gpt-5.5-low-fast"),
             # A none-effort ID still has an effort position to fill.
-            ("gpt-5.6-sol-none", EffortLevel.HIGH, "gpt-5.6-sol-high"),
+            ("gpt-5.6-luna-none", EffortLevel.HIGH, "gpt-5.6-luna-high"),
             # A bare ID whose family ships explicit efforts is the medium tier.
             ("gpt-5.3-codex", EffortLevel.HIGH, "gpt-5.3-codex-high"),
             ("gpt-5.3-codex-fast", EffortLevel.XHIGH, "gpt-5.3-codex-xhigh-fast"),
@@ -200,8 +200,8 @@ class TestCatalogEffortVariants:
             "gpt-5.5-extra-high",
             "gpt-5.5-extra-high-fast",
             "gpt-5.5-low-fast",
-            "gpt-5.6-sol-none",
-            "gpt-5.6-sol-high",
+            "gpt-5.6-luna-none",
+            "gpt-5.6-luna-high",
             "gpt-5.3-codex",
             "gpt-5.3-codex-high",
             "gpt-5.3-codex-fast",

@@ -164,9 +164,8 @@ class TestDocumentedFamilyRoles:
             ("gpt-5.6-luna-pro", ModelTier.POWERFUL),
             # ...but "max" is an effort level far more often than a family, so
             # any family keyword outranks it: luna at max effort is still fast
-            # and terra at max effort is still balanced. Both are registered
-            # catalog IDs, and every other effort variant of them already
-            # classifies by family.
+            # and terra at max effort is still balanced. Every other effort
+            # variant of them already classifies by family.
             ("gpt-5.6-luna-max", ModelTier.FAST),
             ("gpt-5.6-luna-max-fast", ModelTier.FAST),
             ("gpt-5.6-terra-max", ModelTier.BALANCED),
