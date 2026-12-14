@@ -319,6 +319,17 @@ def test_summarize_raw_returns_rawhandoff_and_skips_json_schema() -> None:
             "Keep <analysis>fixture</analysis> intact",
         ),
         (
+            "1. Task\n<details><summary>XML fixture</summary>body</details>\n2. Done",
+            "cc-compact",
+            "1. Task\n<details><summary>XML fixture</summary>body</details>\n2. Done",
+        ),
+        (
+            "<analysis>scratchpad</analysis>\n"
+            "1. Task\n<details><summary>XML fixture</summary>body</details>\n2. Done",
+            "cc-compact",
+            "1. Task\n<details><summary>XML fixture</summary>body</details>\n2. Done",
+        ),
+        (
             "Plain summary without XML tags",
             "cc-compact",
             "Plain summary without XML tags",

@@ -455,7 +455,7 @@ def _extract_cc_compact_summary(raw: str) -> str:
         count=1,
         flags=re.DOTALL | re.IGNORECASE,
     ).strip()
-    summary_match = re.search(
+    summary_match = re.fullmatch(
         r"<summary>(.*)</summary>", without_analysis, flags=re.DOTALL | re.IGNORECASE
     )
     if summary_match:
