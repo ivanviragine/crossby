@@ -297,9 +297,7 @@ class GrokBuildAdapter(CursorAdapter):
             command.extend(("--model", model))
         return command
 
-    def _acp_command(
-        self, sandbox: bool, *, sandbox_profile: str | None = None
-    ) -> list[str]:
+    def _acp_command(self, sandbox: bool, *, sandbox_profile: str | None = None) -> list[str]:
         # The compatibility entry point forwards the CLI sandbox selection to ACP.
         selected = sandbox_profile or ("enabled" if sandbox else "disabled")
         return [

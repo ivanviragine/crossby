@@ -121,9 +121,7 @@ def _success_rpc(sid: str, text: str = "hello") -> MagicMock:
 
 
 @pytest.mark.parametrize("profile", ["off", "workspace", "custom-profile"])
-def test_read_session_uses_sidecar_sandbox_profile_on_first_attempt(
-    tmp_path, monkeypatch, profile
-):
+def test_read_session_uses_sidecar_sandbox_profile_on_first_attempt(tmp_path, monkeypatch, profile):
     ref = _make_ref(tmp_path)
     (tmp_path / "grok-sandbox-profile").write_text(f"{profile}\n", encoding="utf-8")
     seen_profiles: list[str | None] = []
