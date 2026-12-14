@@ -291,11 +291,80 @@ def test_summarize_raw_returns_rawhandoff_and_skips_json_schema() -> None:
         )
 
     assert isinstance(doc, RawHandoff)
-    assert doc.body == free_form.strip()
+    assert doc.body == "..."
     assert doc.prompt_source == "cc-compact"
     # Raw mode must never pass a json_schema — the fixed schema doesn't fit custom prompts.
     _, kwargs = tool.build_launch_command.call_args
     assert kwargs["json_schema"] is None
+
+
+@pytest.mark.parametrize(
+    ("raw_output", "prompt_source", "expected_body"),
+    [
+        (
+            "<analysis>mentioned <summary>foo</summary> in notes</analysis>\n"
+            "<summary>\n1. Work\n<details><summary>diff</summary>ok</details>\n</summary>\n",
+            "cc-compact",
+            "1. Work\n<details><summary>diff</summary>ok</details>",
+        ),
+        (
+            "<analysis>scratchpad</analysis>\n"
+            "<summary>Keep <analysis>fixture</analysis> intact</summary>",
+            "cc-compact",
+            "Keep <analysis>fixture</analysis> intact",
+        ),
+        (
+            "<summary>Keep <analysis>fixture</analysis> intact</summary>",
+            "cc-compact",
+            "Keep <analysis>fixture</analysis> intact",
+        ),
+        (
+            "1. Task\n<details><summary>XML fixture</summary>body</details>\n2. Done",
+            "cc-compact",
+            "1. Task\n<details><summary>XML fixture</summary>body</details>\n2. Done",
+        ),
+        (
+            "<analysis>scratchpad</analysis>\n"
+            "1. Task\n<details><summary>XML fixture</summary>body</details>\n2. Done",
+            "cc-compact",
+            "1. Task\n<details><summary>XML fixture</summary>body</details>\n2. Done",
+        ),
+        (
+            "Plain summary without XML tags",
+            "cc-compact",
+            "Plain summary without XML tags",
+        ),
+        (
+            "<analysis>only scratchpad output</analysis>",
+            "cc-compact",
+            "<analysis>only scratchpad output</analysis>",
+        ),
+        (
+            "<analysis>keep</analysis>\n<summary><details><summary>ok</summary></details></summary>",
+            "/tmp/custom.md",
+            "<analysis>keep</analysis>\n<summary><details><summary>ok</summary></details></summary>",
+        ),
+    ],
+)
+def test_summarize_raw_cc_compact_stripping_and_custom_preservation(
+    raw_output: str, prompt_source: str, expected_body: str
+) -> None:
+    tool = _make_summarizer_tool()
+    summarizer = HandoffSummarizer(tool, prompt_template="PROMPT")
+    fake_proc = subprocess.CompletedProcess(args=[], returncode=0, stdout=raw_output, stderr="")
+
+    with (
+        patch.object(AbstractAITool, "detect_installed", return_value=[AIToolID.CLAUDE]),
+        patch("crossby.handoff.summarizer.subprocess.run", return_value=fake_proc),
+    ):
+        doc = summarizer.summarize_raw(
+            _transcript(),
+            source_tool=AIToolID.CLAUDE,
+            target_tool=AIToolID.CODEX,
+            prompt_source=prompt_source,
+        )
+
+    assert doc.body == expected_body
 
 
 def test_codex_summarizer_in_worktree_gets_writable_roots_and_cwd(tmp_path: Path) -> None:

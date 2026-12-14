@@ -178,17 +178,22 @@ class HandoffSummarizer:
         prompt_source: str,
         on_truncate: Callable[[int, int], None] | None = None,
     ) -> RawHandoff:
-        """Summarize ``transcript`` and return the tool's raw output unchanged."""
+        """Summarize ``transcript`` and return the tool's raw output.
+
+        For ``cc-compact``, strips the ``<analysis>`` scratchpad block and unwraps
+        ``<summary>...</summary>`` so only the final handoff summary is saved.
+        """
         stdin_args = self.summarizer_tool.headless_prompt_stdin_args()
         prepared, prompt = self._prepare_prompt(
             transcript, uses_stdin=stdin_args is not None, on_truncate=on_truncate
         )
         raw = self._invoke_tool(prompt, None, stdin_args)
+        body = _extract_cc_compact_summary(raw) if prompt_source == "cc-compact" else raw.strip()
         return RawHandoff(
             source_tool=source_tool,
             target_tool=target_tool,
             session_ref=prepared.session_ref,
-            body=raw.strip(),
+            body=body,
             prompt_source=prompt_source,
             created_at=datetime.now(tz=UTC),
         )
@@ -436,6 +441,28 @@ def _short_args(args: dict[str, Any], max_len: int = 200) -> str:
     if len(rendered) > max_len:
         return rendered[: max_len - 3] + "..."
     return rendered
+
+
+def _extract_cc_compact_summary(raw: str) -> str:
+    """Strip ``<analysis>`` scratchpad and unwrap ``<summary>`` for ``cc-compact``."""
+    stripped = raw.strip()
+    if not stripped:
+        return ""
+    without_analysis = re.sub(
+        r"\A<analysis>.*?</analysis>\s*",
+        "",
+        stripped,
+        count=1,
+        flags=re.DOTALL | re.IGNORECASE,
+    ).strip()
+    summary_match = re.fullmatch(
+        r"<summary>(.*)</summary>", without_analysis, flags=re.DOTALL | re.IGNORECASE
+    )
+    if summary_match:
+        inner = summary_match.group(1).strip()
+        if inner:
+            return inner
+    return without_analysis or stripped
 
 
 def _try_parse_json(raw: str) -> dict[str, Any] | None:

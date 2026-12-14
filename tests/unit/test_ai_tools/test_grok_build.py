@@ -318,3 +318,54 @@ def test_native_grok_hook_has_fail_closed_contract(tmp_path):
         HookDecision(action="deny", reason="outside worktree"), caps.hook_output_dialect
     )
     assert denied.exit_code == 2
+
+
+def test_acp_command_supports_explicit_sandbox_profile():
+    adapter = GrokBuildAdapter("grok")
+    assert adapter._acp_command(sandbox=True) == [
+        "grok",
+        "--no-auto-update",
+        "--sandbox=enabled",
+        "acp",
+    ]
+    assert adapter._acp_command(sandbox=False) == [
+        "grok",
+        "--no-auto-update",
+        "--sandbox=disabled",
+        "acp",
+    ]
+    assert adapter._acp_command(sandbox=True, sandbox_profile="off") == [
+        "grok",
+        "--no-auto-update",
+        "--sandbox=off",
+        "acp",
+    ]
+
+
+def test_read_session_passes_sandbox_profile_command_builder(tmp_path, monkeypatch):
+    from crossby.handoff.models import ConversationTranscript, SessionRef
+
+    adapter = GrokBuildAdapter("grok")
+    ref = SessionRef(
+        tool_id=AIToolID.GROK,
+        session_id="5497110e-590f-4b29-a7ae-2b86f04dbc1d",
+        path=tmp_path / "session.sqlite",
+        cwd=tmp_path,
+        started_at="2026-12-04T00:00:00Z",
+    )
+    captured = {}
+
+    def fake_read_session(received_ref, command_builder, auth_fn):
+        captured["ref"] = received_ref
+        captured["default_cmd"] = command_builder(None)
+        captured["off_cmd"] = command_builder("off")
+        captured["auth_fn"] = auth_fn
+        return ConversationTranscript(session_ref=received_ref, turns=[])
+
+    monkeypatch.setattr("crossby.handoff.readers.grok_build.read_session", fake_read_session)
+    transcript = adapter.read_session(ref)
+    assert transcript.session_ref == ref
+    assert captured["ref"] == ref
+    assert captured["default_cmd"] == ["grok", "--no-auto-update", "--sandbox=enabled", "acp"]
+    assert captured["off_cmd"] == ["grok", "--no-auto-update", "--sandbox=off", "acp"]
+    assert captured["auth_fn"] == adapter._acp_authentication_params

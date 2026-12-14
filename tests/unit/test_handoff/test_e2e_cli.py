@@ -20,6 +20,7 @@ from typer.testing import CliRunner
 
 from crossby.ai_tools.base import AbstractAITool
 from crossby.cli.main import app
+from crossby.handoff.prompts import load_launch_template
 from crossby.models.ai import AIToolID
 
 _JSON_SUMMARY = (
@@ -218,10 +219,7 @@ def test_handoff_output_from_different_cwd(
         cmd = launched["cmd"]
         assert isinstance(cmd, list)
         assert cmd[0] == "codex"
-        assert cmd[1] == (
-            f"Read the handoff context at {expected_path.resolve()} "
-            "and continue the work described there."
-        )
+        assert cmd[1] == load_launch_template().format(path=expected_path.resolve())
         assert launched["cwd"] == project_root.resolve()
 
 
@@ -464,7 +462,10 @@ def test_handoff_with_cc_compact_preset_writes_raw_body(
     body = handoffs[0].read_text(encoding="utf-8")
     assert "(raw)" in body
     assert "**Prompt**: cc-compact" in body
-    assert raw_summary in body
+    assert "ship it" in body
+    assert "<analysis>" not in body
+    assert "trace" not in body
+    assert "<summary>" not in body
     # None of the structured headings should appear — raw mode skips schema.
     assert "## Current Task" not in body
 

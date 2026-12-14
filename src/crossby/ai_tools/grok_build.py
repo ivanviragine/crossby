@@ -297,13 +297,13 @@ class GrokBuildAdapter(CursorAdapter):
             command.extend(("--model", model))
         return command
 
-    def _acp_command(self, sandbox: bool) -> list[str]:
+    def _acp_command(self, sandbox: bool, *, sandbox_profile: str | None = None) -> list[str]:
         # The compatibility entry point forwards the CLI sandbox selection to ACP.
+        selected = sandbox_profile or ("enabled" if sandbox else "disabled")
         return [
             self.binary,
             "--no-auto-update",
-            "--sandbox",
-            "enabled" if sandbox else "disabled",
+            f"--sandbox={selected}",
             "acp",
         ]
 
@@ -545,5 +545,7 @@ class GrokBuildAdapter(CursorAdapter):
 
     def read_session(self, ref: SessionRef) -> ConversationTranscript:
         return grok_reader.read_session(
-            ref, self._acp_command(sandbox=True), self._acp_authentication_params
+            ref,
+            lambda profile: self._acp_command(sandbox=True, sandbox_profile=profile),
+            self._acp_authentication_params,
         )
