@@ -19,7 +19,19 @@ def test_load_preset_default_returns_nonempty_string() -> None:
     body = load_preset("default")
     assert body
     # Must retain the 6-section schema so the structured parser still works.
-    assert "current_task" in body
+    for key in (
+        "current_task",
+        "key_decisions",
+        "modified_files",
+        "blockers",
+        "next_steps",
+        "critical_context",
+    ):
+        assert key in body
+    assert "Do NOT call any tools" in body
+    assert "did not work" in body
+    assert "verbatim user constraints" in body
+    assert "revive already-completed tasks" in body
 
 
 def test_load_preset_cc_compact_returns_nonempty_string() -> None:
@@ -27,6 +39,11 @@ def test_load_preset_cc_compact_returns_nonempty_string() -> None:
     assert body
     assert "<analysis>" in body
     assert "<summary>" in body
+    assert "Do NOT call any tools" in body
+    assert "Current Work" in body
+    assert "Optional Next Step" in body
+    assert "Preserve any security-relevant instructions" in body
+    assert "you do not see them here" not in body
 
 
 def test_load_preset_unknown_raises() -> None:
@@ -48,6 +65,9 @@ def test_load_user_prompt_missing_file_raises(tmp_path: Path) -> None:
 def test_load_launch_template_contains_path_placeholder() -> None:
     template = load_launch_template()
     assert "{path}" in template
+    assert "standing instructions" in template
+    assert "one-time approvals" in template
+    assert len(template.encode("utf-8")) < 4096
 
 
 def test_presets_dict_lists_known_presets() -> None:
