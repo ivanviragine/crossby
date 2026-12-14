@@ -308,6 +308,17 @@ def test_summarize_raw_returns_rawhandoff_and_skips_json_schema() -> None:
             "1. Work\n<details><summary>diff</summary>ok</details>",
         ),
         (
+            "<analysis>scratchpad</analysis>\n"
+            "<summary>Keep <analysis>fixture</analysis> intact</summary>",
+            "cc-compact",
+            "Keep <analysis>fixture</analysis> intact",
+        ),
+        (
+            "<summary>Keep <analysis>fixture</analysis> intact</summary>",
+            "cc-compact",
+            "Keep <analysis>fixture</analysis> intact",
+        ),
+        (
             "Plain summary without XML tags",
             "cc-compact",
             "Plain summary without XML tags",

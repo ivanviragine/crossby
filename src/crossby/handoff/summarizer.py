@@ -449,7 +449,11 @@ def _extract_cc_compact_summary(raw: str) -> str:
     if not stripped:
         return ""
     without_analysis = re.sub(
-        r"<analysis>.*?</analysis>", "", stripped, flags=re.DOTALL | re.IGNORECASE
+        r"\A<analysis>.*?</analysis>\s*",
+        "",
+        stripped,
+        count=1,
+        flags=re.DOTALL | re.IGNORECASE,
     ).strip()
     summary_match = re.search(
         r"<summary>(.*)</summary>", without_analysis, flags=re.DOTALL | re.IGNORECASE
