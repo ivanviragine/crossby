@@ -385,7 +385,7 @@ wheels = [
 
 [[package]]
 name = "crossby"
-version = "0.87.1"
+version = "0.87.2"
 source = { editable = "." }
 dependencies = [
     { name = "jsonschema" },

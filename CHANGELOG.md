@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.87.2](https://github.com/ivanviragine/crossby/compare/v0.87.1...v0.87.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **handoff:** match Grok Build sandbox profile and harden handoff prompts ([#337](https://github.com/ivanviragine/crossby/issues/337)) ([1bafb03](https://github.com/ivanviragine/crossby/commit/1bafb03ded5172a5d7299bc85f5d688da68347c5))
+
 ## [0.87.1](https://github.com/ivanviragine/crossby/compare/v0.87.0...v0.87.1) (2026-12-12)
 
 
