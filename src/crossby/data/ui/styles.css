@@ -348,3 +348,10 @@ kbd {
     border-top: 1px solid var(--line);
   }
 }
+
+/* A single process owned by a host has no launcher, tabs or stop button. */
+.attached .app, .attached .stage {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.attached .panel, .attached .tabs { display: none; }

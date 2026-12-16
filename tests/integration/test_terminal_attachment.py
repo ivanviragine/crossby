@@ -1,0 +1,184 @@
+"""A context owns the PTY. Missing, stale and disconnected clients never start a child."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from http.client import HTTPConnection, HTTPResponse
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+
+from crossby import api
+
+pytestmark = pytest.mark.skipif(not api.pty_supported(), reason="requires POSIX terminals")
+
+ECHO = """
+import os, signal, sys
+assert os.isatty(0) and os.isatty(1)
+def status(prefix):
+    cols, rows = os.get_terminal_size()
+    print(f"{prefix} {os.getpid()} {cols}x{rows}", flush=True)
+signal.signal(signal.SIGINT, lambda *_: status("Interrupted"))
+status("Started")
+for line in sys.stdin:
+    if line.strip() == "done":
+        sys.exit(17)
+    status("Received " + line.strip())
+"""
+
+
+@contextmanager
+def request(
+    url: str, path: str, method: str = "GET", *, origin: str = "", **values: object
+) -> Iterator[HTTPResponse]:
+    parsed = urlsplit(url)
+    assert parsed.hostname == "127.0.0.1" and parsed.port
+    headers = {"X-Crossby-Token": parsed.fragment}
+    if origin:
+        headers["Origin"] = origin
+    connection = HTTPConnection(parsed.hostname, parsed.port, timeout=5)
+    try:
+        connection.request(method, path, json.dumps(values) if values else None, headers)
+        with connection.getresponse() as reply:
+            yield reply
+    finally:
+        connection.close()
+
+
+def until(stream: HTTPResponse, marker: bytes) -> bytes:
+    result = b""
+    while marker not in result:
+        frame = stream.readline()
+        assert frame, result
+        if frame.startswith(b"data: "):
+            data = json.loads(frame[6:])
+            if "chunk" in data:
+                result += base64.b64decode(data["chunk"])
+    return result
+
+
+def send(url: str, path: str, **values: object) -> None:
+    with request(url, path, "POST", **values) as result:
+        assert result.status == 200
+
+
+def session_path(url: str, pid: int) -> str:
+    with request(url, "/api/sessions") as listing:
+        [info] = json.load(listing)["sessions"]
+    assert info["pid"] == pid and not info["command"]
+    return "/api/sessions/" + info["id"]
+
+
+def test_attach_resize_reconnect_exit(tmp_path: Path) -> None:
+    with api.open_terminal([sys.executable, "-c", ECHO], cwd=tmp_path, mirror=False) as child:
+        pid, ticket = child.pid, child.ticket
+        assert child.poll() is None and child.wait(0.01) is None
+        url = api.terminal_url(ticket, pid=pid, cwd=tmp_path)
+        assert url and urlsplit(url).path == "/terminal" and not urlsplit(url).query
+        assert urlsplit(url).fragment not in repr(child)
+        assert not api.terminal_url(ticket, pid=pid + 1, cwd=tmp_path)
+        assert not api.terminal_url(ticket, pid=pid, cwd=tmp_path.parent)
+        assert not api.terminal_url("not a ticket", pid=pid, cwd=tmp_path)
+        path = session_path(url, pid)
+        with request(url, "/api/stream") as stream:
+            until(stream, f"Started {pid} 80x24".encode())
+            send(url, path + "/resize", cols=107, rows=37)
+            send(url, path + "/input", data="Olá\n")
+            until(stream, f"Received Olá {pid} 107x37".encode())
+        # A second viewer gets the backlog and a live input channel on the same PTY.
+        assert api.terminal_url(ticket, pid=pid, cwd=tmp_path) == url
+        with request(url, "/api/stream") as again:
+            until(again, f"Received Olá {pid}".encode())
+            send(url, path + "/input", data="another tab\n")
+            until(again, f"Received another tab {pid} 107x37".encode())
+            send(url, path + "/input", data="done\n")
+            assert b"event: exit" in again.read()
+        assert child.wait(2) == child.poll() == 17
+        assert not api.terminal_url(ticket, pid=pid, cwd=tmp_path)
+    assert not api.terminal_url(ticket, pid=pid, cwd=tmp_path)
+
+
+def test_attachment_is_scoped_and_owner_closes_the_child(tmp_path: Path) -> None:
+    with api.open_terminal([sys.executable, "-c", ECHO], cwd=tmp_path, mirror=False) as child:
+        url = api.terminal_url(child.ticket, pid=child.pid, cwd=tmp_path)
+        assert url
+        path = session_path(url, child.pid)
+        with request(url, "/terminal") as page:
+            assert page.status == 200
+            assert "127.0.0.1:" in page.headers["Content-Security-Policy"]
+            assert urlsplit(url).fragment.encode() not in page.read()
+        for method, target in (
+            ("GET", "/api/directories"),
+            ("GET", "/api/tools"),
+            ("POST", "/api/sessions"),
+            ("POST", "/api/sessions/other/input"),
+            ("DELETE", path),
+        ):
+            with request(url, target, method, data="done\n") as response:
+                assert response.status == 404
+        with request(url + "wrong", path + "/input", "POST", data="done\n") as response:
+            assert response.status == 401
+        with request(
+            url, path + "/input", "POST", origin="https://example.org", data="done\n"
+        ) as result:
+            assert result.status == 403
+        assert session_path(url, child.pid) == path and child.poll() is None
+    assert child.poll() is not None
+    with pytest.raises(ProcessLookupError):
+        os.kill(child.pid, 0)
+
+
+def test_real_parent_terminal_and_browser_share_the_child(tmp_path: Path) -> None:
+    import pexpect
+
+    owner = """
+import sys, termios
+from pathlib import Path
+from crossby import api
+root = Path(sys.argv[1])
+before = termios.tcgetattr(0)
+with api.open_terminal([sys.executable, "-c", sys.argv[2]], cwd=root) as child:
+    (root/"ref").write_text(child.ticket)
+    print(f"Attachment ready {child.pid}", flush=True)
+    assert child.wait(15) == 17
+print("Parent waiting", flush=True)
+assert input() == "back in the parent"
+# macOS keeps its temporary PENDIN bit until the first canonical read.
+assert termios.tcgetattr(0) == before
+print("Restored", flush=True)
+"""
+    with pexpect.spawn(
+        sys.executable,
+        ["-c", owner, str(tmp_path), ECHO],
+        encoding="utf-8",
+        dimensions=(34, 112),
+        timeout=8,
+    ) as console:
+        console.expect(r"Attachment ready (\d+)")
+        pid = int(console.match.group(1))
+        ticket = (tmp_path / "ref").read_text()
+        url = api.terminal_url(ticket, pid=pid, cwd=tmp_path)
+        assert url
+        path = session_path(url, pid)
+        send(url, path + "/input", data="browser\n")
+        console.expect(f"Received browser {pid} 112x34")
+        console.setwinsize(44, 126)
+        console.sendline("console")
+        console.expect(f"Received console {pid} 126x44")
+        console.sendcontrol("c")
+        console.expect(f"Interrupted {pid}")
+        console.sendline("done")
+        console.expect("Parent waiting")
+        assert console.getecho()
+        console.sendline("back in the parent")
+        console.expect("Restored")
+        console.expect(pexpect.EOF)
+        console.close()
+        assert console.exitstatus == 0
+    assert api.terminal_url(ticket, pid=pid, cwd=tmp_path) is None

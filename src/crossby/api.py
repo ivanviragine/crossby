@@ -99,6 +99,7 @@ from crossby.services.ask import (
     run_preflight,
 )
 from crossby.services.capacity import measure_capacity_charges, preview_capacity
+from crossby.services.terminal import TerminalSession, open_terminal, terminal_url
 from crossby.services.usage_history import (
     UsageHistoryError,
     query_usage_attempts,
@@ -123,6 +124,7 @@ from crossby.utils.agent_process import (
     under_agent,
 )
 from crossby.utils.project_files import project_files
+from crossby.utils.pty_support import pty_supported
 
 __all__ = [
     "COMPANIES",
@@ -164,6 +166,7 @@ __all__ = [
     "Route",
     "RouteError",
     "RunUsage",
+    "TerminalSession",
     "TextOutput",
     "UsageAttempt",
     "UsageHistoryError",
@@ -185,11 +188,13 @@ __all__ = [
     "has_search_tool",
     "measure_capacity_charges",
     "nearest_agent",
+    "open_terminal",
     "parent_program",
     "preflight",
     "preview_capacity",
     "project_files",
     "provision",
+    "pty_supported",
     "query_usage_attempts",
     "read_grants",
     "record_usage_attempt",
@@ -197,6 +202,7 @@ __all__ = [
     "resolve_usage_project",
     "route",
     "run_cancellable",
+    "terminal_url",
     "tool_display_name",
     "under_agent",
     "verify_workspace",

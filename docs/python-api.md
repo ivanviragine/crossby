@@ -81,3 +81,48 @@ Every result reports each channel as `enforced`, `not_enforced` or `unknown`, re
 So a persona that must not change anything or run hooks (`require_blocked={file_edits, shell_writes, hooks}`) can run on Claude Code and Codex today. An empty persona folder isolates nothing by itself: on most tools the agent can still read elsewhere, reach the web, and use the user's MCP servers and connectors.
 
 **Isolation.** An ask that requires `reads_outside_workspace` blocked runs isolated. On Claude Code 2.1.328 or later that session also gets `permissions.blockReadsOutsideWorkingDirectories`, so Read, Grep and Glob refuse any path outside its folder (and `--add-dir` folders) whatever allow rules say, and `--strict-mcp-config`, so none of the user's MCP servers load (claude.ai's Drive or Gmail, say). It reports `reads_outside_workspace` and `mcp_tools` as enforced. A session given MCP servers of its own reports both not enforced, since a server reads whatever it can reach. Claude Code still loads its own files outside the folder, such as the user's `~/.claude/CLAUDE.md` and skills. Other tools ignore isolation and are refused when it is required ([evidence](unattended-headless-verification.md#isolation)).
+
+## Attach to a running terminal
+
+A CLI that owns a long-running interactive command can keep its original
+terminal connected and let a local browser join the same session. Open it
+through Crossby at launch time. An already running process with inherited
+stdio has no attachment ticket.
+
+```python
+from pathlib import Path
+from crossby import api
+
+root = Path.cwd()
+if api.pty_supported():
+    with api.open_terminal(["python3", "-q"], cwd=root) as owner:
+        # A separate process may resolve the ticket using its expected PID and cwd.
+        url = api.terminal_url(owner.ticket, pid=owner.pid, cwd=root)
+        # Hand the private URL to the local developer through your application.
+        status = owner.wait()
+```
+
+- Supply a trusted argv sequence. The owner decides what to run. This API
+  does not add a sandbox or authorize the command.
+- By default stdin and stdout must be interactive terminals. Use
+  `mirror=False` for a browser-only host. POSIX PTYs are required in both
+  cases. Check `pty_supported()` before choosing this transport.
+- `TerminalSession.pid` is the child PID. `poll()` returns its exit status
+  or `None` while running. `wait(timeout)` waits up to the given seconds
+  and returns the same result. Omitting the timeout waits for exit.
+- The opaque `ticket` and the URL are secrets. Pass the ticket privately
+  across processes and discard it when the owner leaves the context. Never
+  put it in logs, command lines, reports or committed files. Resolve it using
+  the expected PID and working directory of **that launch**. A mismatch,
+  missing listener or exited child returns `None`. There is no search by
+  title or most recent process.
+- The URL opens one terminal on IPv4 loopback. It supports input, resizing
+  and replay. Closing or reloading a tab leaves the child alive. Leaving the
+  context ends the listener and any remaining child and restores the
+  original console. A browser can type into this command, including any
+  prompts it opens. Keep the owner's separate approval prompts outside it.
+- A local application served on `http://127.0.0.1` may embed the page. On
+  exit or disconnection the frame sends `crossby-terminal-closed` to its
+  parent. Check the frame source and exact origin before reacting, then
+  resolve the ticket again to distinguish an interruption from an exit.
+  This event contains no terminal data and grants no permissions.
