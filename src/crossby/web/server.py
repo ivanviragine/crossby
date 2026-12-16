@@ -172,6 +172,8 @@ class CrossbyUIServer(ThreadingHTTPServer):
         """
         error = sys.exc_info()[1]
         if isinstance(error, _CLIENT_DISCONNECT_ERRORS):
+            if self.attachment is not None:
+                return
             logger.debug(
                 "web.client_disconnected",
                 client=client_address[0] if client_address else None,
@@ -380,12 +382,13 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     heartbeat.write(_sse_frame(event))
                     if self.ui.attachment and event.kind == "exit":
                         break
-                if stream.desynced:
+                if stream.desynced and self.ui.attachment is None:
                     # Close without a terminal marker: EventSource reconnects on
                     # its own and repaints every session from fresh scrollback.
                     logger.warning("web.stream.desync")
             except (BrokenPipeError, ConnectionResetError):
-                logger.debug("web.stream.disconnected")
+                if self.ui.attachment is None:
+                    logger.debug("web.stream.disconnected")
             finally:
                 heartbeat.stop()
 

@@ -125,19 +125,32 @@ def _mirror(session: PtySession, source: int, target: int) -> Iterator[None]:
                         return
                     session.write(chunk)
 
+    def show(data: bytes) -> bool:
+        remaining = memoryview(data)
+        while remaining:
+            try:
+                count = os.write(target, remaining)
+            except BlockingIOError:
+                if stop.wait(0.04):
+                    return False
+            else:
+                if not count:
+                    return False
+                remaining = remaining[count:]
+        return True
+
     def receive() -> None:
         with suppress(OSError):
             while True:
                 try:
                     for chunk in session.subscribe():
-                        while chunk:
-                            chunk = chunk[os.write(target, chunk) :]
+                        if not show(chunk):
+                            return
                     return
                 except SubscriberDesyncError:
                     # The viewer fell behind. Redraw from fresh scrollback.
-                    if stop.is_set():
+                    if stop.is_set() or not show(b"\x1b[2J\x1b[H"):
                         return
-                    os.write(target, b"\x1b[2J\x1b[H")
 
     keyboard = threading.Thread(target=send, daemon=True)
     display = threading.Thread(target=receive, daemon=True)
@@ -151,9 +164,12 @@ def _mirror(session: PtySession, source: int, target: int) -> Iterator[None]:
         stop.set()
         try:
             session.close()
-            for worker in (keyboard, display):
-                if worker.ident is not None:
-                    worker.join(timeout=1)
+            if display.ident is not None:
+                # close() ends the subscription. Nonblocking writes cannot
+                # hold up restoration or outlive this owner's output handle.
+                display.join()
+            if keyboard.ident is not None:
+                keyboard.join(timeout=1)
         finally:
             # The owner may be an unattended PTY with output waiting to be
             # read. Draining it can block forever even after a clean exit.
@@ -182,7 +198,13 @@ def open_terminal(
     root = cwd.resolve(strict=True)
     size = _size(sys.stdout.fileno()) if mirror else WindowSize(cols=80, rows=24)
     with ExitStack() as stack:
-        session = PtySession(list(command), cwd=root, size=size)
+        if mirror:
+            # dup() would share O_NONBLOCK with the caller's stdin or stdout.
+            output = os.open(
+                os.ttyname(sys.stdout.fileno()), os.O_WRONLY | os.O_NOCTTY | os.O_NONBLOCK
+            )
+            stack.callback(os.close, output)
+        session = PtySession(list(command), cwd=root, size=size, quiet=mirror)
         stack.callback(session.close)
         key = secrets.token_hex(32)
         server = stack.enter_context(
@@ -194,5 +216,5 @@ def open_terminal(
         stack.callback(listener.join)
         stack.callback(server.shutdown)
         if mirror:
-            stack.enter_context(_mirror(session, sys.stdin.fileno(), sys.stdout.fileno()))
+            stack.enter_context(_mirror(session, sys.stdin.fileno(), output))
         yield TerminalSession(ref.model_dump_json(), session)

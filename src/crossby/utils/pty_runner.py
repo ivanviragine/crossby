@@ -177,6 +177,7 @@ class PtySession:
         size: WindowSize = WindowSize(cols=80, rows=24),
         term: str = DEFAULT_TERM,
         session_id: str | None = None,
+        quiet: bool = False,
     ) -> None:
         if not pty_supported():
             raise PtyUnsupportedError(
@@ -186,6 +187,9 @@ class PtySession:
         if not command:
             raise ValueError("command must not be empty")
 
+        # A mirrored terminal owns its console. Even logging the child's exit
+        # can block on a full, unattended PTY. Leave the host's logger alone.
+        self._logger = structlog.ReturnLogger() if quiet else logger
         self.id = session_id or uuid.uuid4().hex
         self.command = list(command)
         self.cwd = cwd
@@ -234,7 +238,7 @@ class PtySession:
             # the master ever reporting EOF when the child exits.
             os.close(slave_fd)
 
-        logger.info(
+        self._logger.info(
             "pty.session.start",
             session=self.id,
             command=self.command[0],
@@ -336,7 +340,7 @@ class PtySession:
             # Bounded by roughly what the teardown below can cost, so a wedged
             # close slows shutdown rather than hanging it.
             if not self._close_done.wait(timeout=CLOSE_SETTLE_SECONDS):
-                logger.warning("pty.close.settle_timeout", session=self.id)
+                self._logger.warning("pty.close.settle_timeout", session=self.id)
             return
 
         try:
@@ -388,7 +392,7 @@ class PtySession:
             with suppress(OSError):
                 os.close(fd)
         self._finish(self._proc.returncode)
-        logger.info("pty.session.close", session=self.id, exit_code=self._exit_code)
+        self._logger.info("pty.session.close", session=self.id, exit_code=self._exit_code)
 
     # -- input ------------------------------------------------------------
     def write(self, data: bytes) -> None:
@@ -411,17 +415,17 @@ class PtySession:
         # write then succeeded, against someone else's terminal.
         with self._fd_lock:
             if self._master_fd < 0:
-                logger.debug("pty.write.after_close", session=self.id)
+                self._logger.debug("pty.write.after_close", session=self.id)
                 return
             if _TERMINAL_REPORT.match(data) and self._echo_enabled() is True:
-                logger.debug("pty.write.dropped_report", session=self.id, data=data[:32])
+                self._logger.debug("pty.write.dropped_report", session=self.id, data=data[:32])
                 return
             try:
                 os.write(self._master_fd, data)
             except OSError as exc:
                 if exc.errno not in (errno.EIO, errno.EBADF, errno.EPIPE):
                     raise
-                logger.debug("pty.write.after_exit", session=self.id, errno=exc.errno)
+                self._logger.debug("pty.write.after_exit", session=self.id, errno=exc.errno)
 
     def _reap_leader(self) -> None:
         """Collect the child, releasing its pid. The last step of teardown.
@@ -532,7 +536,7 @@ class PtySession:
                     break
                 self._broadcast(chunk)
         except Exception:  # pragma: no cover - defensive
-            logger.exception("pty.reader.failed", session=self.id)
+            self._logger.exception("pty.reader.failed", session=self.id)
         finally:
             # Deliberately does not reap: close() signals the child's process
             # group by number, and only an unreaped child keeps the kernel
@@ -566,7 +570,7 @@ class PtySession:
                 self._subscribers.remove(channel)
                 _force(channel, _Signal.DESYNC)
         for _ in behind:
-            logger.warning("pty.subscriber.desync", session=self.id)
+            self._logger.warning("pty.subscriber.desync", session=self.id)
 
     def _trim_scrollback(self) -> None:
         """Bound the scrollback, cutting at an escape-sequence boundary.

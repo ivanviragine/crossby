@@ -200,6 +200,43 @@ print("Restored", flush=True)
     assert api.terminal_url(ticket, pid=pid, cwd=tmp_path) is None
 
 
+@pytest.mark.parametrize("configured", [True, False])
+def test_unattended_console_releases_the_output_worker_before_return(
+    tmp_path: Path, configured: bool
+) -> None:
+    import pexpect
+
+    owner = """
+import os, sys, threading
+from pathlib import Path
+import structlog
+from crossby import api
+if sys.argv[2] == "True":
+    structlog.configure(logger_factory=structlog.ReturnLoggerFactory())
+root = Path(sys.argv[1])
+workers = set(threading.enumerate())
+blocking = os.get_blocking(1)
+command = [sys.executable, "-c", "import sys; sys.stdout.write('x' * 1048576)"]
+with api.open_terminal(command, cwd=root) as child:
+    assert os.get_blocking(1) == blocking
+    assert child.wait(10) == 0
+assert os.get_blocking(1) == blocking
+(root / 'workers').write_text(', '.join(t.name for t in threading.enumerate() if t not in workers))
+"""
+    with pexpect.spawn(
+        sys.executable, ["-c", owner, str(tmp_path), str(configured)], timeout=15
+    ) as console:
+        # Do not drain any output until the parent has left the context.
+        deadline = time.monotonic() + 15
+        while console.isalive() and not (tmp_path / "workers").exists():
+            assert time.monotonic() < deadline, "console output blocked shutdown"
+            time.sleep(0.05)
+        assert (tmp_path / "workers").read_text() == ""
+        console.expect(pexpect.EOF)
+        console.close()
+        assert console.exitstatus == 0
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="Darwin system waitid")
 def test_mac_without_python_waitid_keeps_the_exact_exit_code(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
