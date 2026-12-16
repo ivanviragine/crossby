@@ -486,7 +486,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         # The page is same-origin and token-gated; deny framing and sniffing so a
         # hostile tab cannot wrap or reinterpret it.
         self.send_header("X-Content-Type-Options", "nosniff")
-        if self.ui.attachment and self.path == "/terminal":
+        if self.ui.attachment and urlparse(self.path).path.rstrip("/") == "/terminal":
             self.send_header("Content-Security-Policy", "frame-ancestors http://127.0.0.1:*")
         else:
             self.send_header("X-Frame-Options", "DENY")

@@ -6,6 +6,7 @@ import base64
 import json
 import os
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http.client import HTTPConnection, HTTPResponse
@@ -109,10 +110,11 @@ def test_attachment_is_scoped_and_owner_closes_the_child(tmp_path: Path) -> None
         url = api.terminal_url(child.ticket, pid=child.pid, cwd=tmp_path)
         assert url
         path = session_path(url, child.pid)
-        with request(url, "/terminal") as page:
-            assert page.status == 200
-            assert "127.0.0.1:" in page.headers["Content-Security-Policy"]
-            assert urlsplit(url).fragment.encode() not in page.read()
+        for target in ("/terminal", "/terminal/", "/terminal?view=wide"):
+            with request(url, target) as page:
+                assert page.status == 200
+                assert "127.0.0.1:" in page.headers["Content-Security-Policy"]
+                assert urlsplit(url).fragment.encode() not in page.read()
         for method, target in (
             ("GET", "/api/directories"),
             ("GET", "/api/tools"),
@@ -134,7 +136,8 @@ def test_attachment_is_scoped_and_owner_closes_the_child(tmp_path: Path) -> None
         os.kill(child.pid, 0)
 
 
-def test_real_parent_terminal_and_browser_share_the_child(tmp_path: Path) -> None:
+@pytest.mark.parametrize("overflow", [False, True])
+def test_real_parent_terminal_and_browser_share_the_child(tmp_path: Path, overflow: bool) -> None:
     import pexpect
 
     owner = """
@@ -142,11 +145,19 @@ import sys, termios
 from pathlib import Path
 from crossby import api
 root = Path(sys.argv[1])
+if sys.argv[3] == "True":
+    from crossby.utils.pty_runner import PtySession, SubscriberDesyncError
+    original = PtySession.subscribe
+    def slow_once(self):
+        PtySession.subscribe = original
+        raise SubscriberDesyncError()
+    PtySession.subscribe = slow_once
 before = termios.tcgetattr(0)
 with api.open_terminal([sys.executable, "-c", sys.argv[2]], cwd=root) as child:
     (root/"ref").write_text(child.ticket)
     print(f"Attachment ready {child.pid}", flush=True)
     assert child.wait(15) == 17
+(root/"restored").touch()
 print("Parent waiting", flush=True)
 assert input() == "back in the parent"
 # macOS keeps its temporary PENDIN bit until the first canonical read.
@@ -155,7 +166,7 @@ print("Restored", flush=True)
 """
     with pexpect.spawn(
         sys.executable,
-        ["-c", owner, str(tmp_path), ECHO],
+        ["-c", owner, str(tmp_path), ECHO, str(overflow)],
         encoding="utf-8",
         dimensions=(34, 112),
         timeout=8,
@@ -174,6 +185,11 @@ print("Restored", flush=True)
         console.sendcontrol("c")
         console.expect(f"Interrupted {pid}")
         console.sendline("done")
+        # An unattended owner may not be reading its terminal during browser use.
+        deadline = time.monotonic() + 4
+        while not (tmp_path / "restored").exists():
+            assert time.monotonic() < deadline, "terminal restoration blocked on console output"
+            time.sleep(0.05)
         console.expect("Parent waiting")
         assert console.getecho()
         console.sendline("back in the parent")
@@ -182,3 +198,18 @@ print("Restored", flush=True)
         console.close()
         assert console.exitstatus == 0
     assert api.terminal_url(ticket, pid=pid, cwd=tmp_path) is None
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Darwin system waitid")
+def test_mac_without_python_waitid_keeps_the_exact_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delattr(os, "waitid", raising=False)
+    with api.open_terminal(
+        [sys.executable, "-c", "raise SystemExit(17)"], cwd=tmp_path, mirror=False
+    ) as child:
+        assert child.wait(5) == 17
+        # Still reserved for the owner's final process group cleanup.
+        os.kill(child.pid, 0)
+    with pytest.raises(ProcessLookupError):
+        os.kill(child.pid, 0)

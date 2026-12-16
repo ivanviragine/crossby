@@ -13,7 +13,7 @@
  */
 "use strict";
 
-const ATTACHED = location.pathname === "/terminal";
+const ATTACHED = location.pathname.replace(/\/+$/, "") === "/terminal";
 function attachmentToken() {
   document.body.classList.add("attached");
   document.title = "Crossby terminal";
@@ -639,7 +639,15 @@ function openStream() {
       if (window.parent !== window) window.parent.postMessage("crossby-terminal-closed", "*");
     };
     stream.addEventListener("exit", finished);
+    // A slow viewer's connection is cut without an exit. Let EventSource
+    // replay the session once before asking the owner for a fresh link.
+    let retrying = false;
+    stream.addEventListener("ready", () => { retrying = false; });
     stream.addEventListener("error", () => {
+      if (!retrying && stream.readyState === EventSource.CONNECTING) {
+        retrying = true;
+        return;
+      }
       finished();
       showError("Terminal disconnected. Reopen it from the application.");
     });

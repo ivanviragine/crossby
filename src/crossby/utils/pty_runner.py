@@ -43,6 +43,7 @@ import re
 import signal
 import struct
 import subprocess
+import sys
 import termios
 import threading
 import time
@@ -644,6 +645,31 @@ def _set_window_size(fd: int, size: WindowSize) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, packed)
 
 
+def _exit_info(pid: int) -> tuple[int, int] | None:
+    """Observe a child's (code, status) without releasing its process group ID."""
+    flags = os.WEXITED | os.WNOWAIT | os.WNOHANG
+    if hasattr(os, "waitid"):
+        info = os.waitid(os.P_PID, pid, flags)
+        return (info.si_code, info.si_status) if info is not None else None
+    if sys.platform != "darwin":
+        raise ChildProcessError
+
+    # Some macOS Python builds (including 3.11) expose the wait flags but
+    # omit os.waitid. Use the same Darwin primitive so close() still owns reaping.
+    import ctypes
+
+    waitid = ctypes.CDLL(None, use_errno=True).waitid
+    waitid.argtypes = [ctypes.c_int, ctypes.c_uint, ctypes.c_void_p, ctypes.c_int]
+    waitid.restype = ctypes.c_int
+    # Darwin sys/signal.h: siginfo_t starts with signo, errno, code, pid,
+    # uid, status. Reserve space for the entire structure (104 bytes on LP64).
+    buf = ctypes.create_string_buffer(256)
+    if waitid(os.P_PID, pid, buf, flags) != 0:
+        raise OSError(ctypes.get_errno(), "waitid")
+    _, _, code, observed, _, status = struct.unpack_from("@iiiiIi", buf)
+    return (code, status) if observed == pid else None
+
+
 def _await_exit(pid: int, deadline: float) -> int | None:
     """Wait until *pid* exits, **without reaping it**, and return its status.
 
@@ -657,17 +683,14 @@ def _await_exit(pid: int, deadline: float) -> int | None:
     already collected elsewhere. The status uses ``Popen.returncode``'s
     convention: negative for a signal.
     """
-    if not hasattr(os, "waitid"):  # pragma: no cover - POSIX without waitid
-        return None
     while True:
         try:
-            info = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT | os.WNOHANG)
-        except (ChildProcessError, OSError):
+            info = _exit_info(pid)
+        except (AttributeError, OSError):
             return None
         if info is not None:
-            killed = info.si_code in (os.CLD_KILLED, os.CLD_DUMPED)
-            status = int(info.si_status)
-            return -status if killed else status
+            code, status = info
+            return -status if code in (os.CLD_KILLED, os.CLD_DUMPED) else status
         if time.monotonic() >= deadline:
             return None
         time.sleep(EXIT_POLL_SECONDS)

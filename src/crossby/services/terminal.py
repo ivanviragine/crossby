@@ -126,10 +126,18 @@ def _mirror(session: PtySession, source: int, target: int) -> Iterator[None]:
                     session.write(chunk)
 
     def receive() -> None:
-        with suppress(OSError, SubscriberDesyncError):
-            for chunk in session.subscribe():
-                while chunk:
-                    chunk = chunk[os.write(target, chunk) :]
+        with suppress(OSError):
+            while True:
+                try:
+                    for chunk in session.subscribe():
+                        while chunk:
+                            chunk = chunk[os.write(target, chunk) :]
+                    return
+                except SubscriberDesyncError:
+                    # The viewer fell behind. Redraw from fresh scrollback.
+                    if stop.is_set():
+                        return
+                    os.write(target, b"\x1b[2J\x1b[H")
 
     keyboard = threading.Thread(target=send, daemon=True)
     display = threading.Thread(target=receive, daemon=True)
@@ -147,7 +155,9 @@ def _mirror(session: PtySession, source: int, target: int) -> Iterator[None]:
                 if worker.ident is not None:
                     worker.join(timeout=1)
         finally:
-            termios.tcsetattr(source, termios.TCSADRAIN, saved)
+            # The owner may be an unattended PTY with output waiting to be
+            # read. Draining it can block forever even after a clean exit.
+            termios.tcsetattr(source, termios.TCSANOW, saved)
 
 
 @contextmanager
