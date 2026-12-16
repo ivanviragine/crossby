@@ -13,7 +13,22 @@
  */
 "use strict";
 
-const TOKEN = new URLSearchParams(location.search).get("token") || "";
+const ATTACHED = location.pathname.replace(/\/+$/, "") === "/terminal";
+function attachmentToken() {
+  document.body.classList.add("attached");
+  document.title = "Crossby terminal";
+  ui.placeholder.textContent = "Connecting to the terminal…";
+  const key = location.hash.slice(1);
+  try {
+    if (key) {
+      sessionStorage.setItem("crossby-terminal", key);
+      history.replaceState(null, "", location.pathname);
+    }
+    return key || sessionStorage.getItem("crossby-terminal");
+  } catch {
+    return key; // Embedded storage may be disabled.
+  }
+}
 
 /** How long outgoing bytes wait for the tool's first output before being sent anyway. */
 const INPUT_HOLD_MS = 1500;
@@ -36,6 +51,7 @@ const ui = {
   browserList: el("browser-list"), browserPick: el("browser-pick"),
 };
 
+const TOKEN = ATTACHED ? attachmentToken() : new URLSearchParams(location.search).get("token") || "";
 let tools = [];
 let stream = null;
 let activeId = null;
@@ -149,7 +165,7 @@ function createSession(info) {
   // to the tool, so a tab switch never leaks a stray keystroke into the session.
   term.attachCustomKeyEventHandler((event) => {
     if (event.type !== "keydown") return true;
-    return !isShortcut(event);
+    return ATTACHED || !isShortcut(event);
   });
 
   term.onData((data) => {
@@ -616,6 +632,26 @@ function openStream() {
     writeChunk(entry, chunk);
   });
 
+  if (ATTACHED) {
+    // No terminal contents or credentials go to the embedding application.
+    const finished = () => {
+      stream.close();
+      if (window.parent !== window) window.parent.postMessage("crossby-terminal-closed", "*");
+    };
+    stream.addEventListener("exit", finished);
+    // A slow viewer's connection is cut without an exit. Let EventSource
+    // replay the session once before asking the owner for a fresh link.
+    let retrying = false;
+    stream.addEventListener("ready", () => { retrying = false; });
+    stream.addEventListener("error", () => {
+      if (!retrying && stream.readyState === EventSource.CONNECTING) {
+        retrying = true;
+        return;
+      }
+      finished();
+      showError("Terminal disconnected. Reopen it from the application.");
+    });
+  }
   stream.addEventListener("exit", (event) => {
     const detail = JSON.parse(event.data);
     // Held while the tab is missing *or* while adoption still owes it output:
@@ -776,6 +812,11 @@ function syncAutonomyNote() {
 }
 
 function showError(message) {
+  if (ATTACHED) {
+    ui.placeholder.textContent = message;
+    ui.placeholder.hidden = false;
+    return;
+  }
   ui.error.textContent = message;
   ui.error.hidden = false;
 }
@@ -944,12 +985,7 @@ function setupShortcuts() {
 
 /* ---------------- boot ---------------- */
 
-async function boot() {
-  if (!TOKEN) {
-    showError("Missing access token. Open the URL printed by `crossby ui`.");
-    ui.launch.disabled = true;
-    return;
-  }
+async function setupLauncher() {
   try {
     const payload = await api("GET", "/api/tools");
     tools = payload.tools;
@@ -959,7 +995,7 @@ async function boot() {
   } catch (err) {
     showError(err.message);
     ui.launch.disabled = true;
-    return;
+    return false;
   }
 
   if (tools.length === 0) {
@@ -975,6 +1011,16 @@ async function boot() {
   }
   ui.stop.addEventListener("click", () => stopSession(activeId));
   setupShortcuts();
+  return true;
+}
+
+async function boot() {
+  if (!TOKEN) {
+    showError("Missing access token. Open the URL printed by `crossby ui`.");
+    ui.launch.disabled = true;
+    return;
+  }
+  if (!ATTACHED && !(await setupLauncher())) return;
 
   // The stream is attached *before* the snapshot is taken, not after. Launching
   // a session reaps exited ones from the server registry as it goes — from this

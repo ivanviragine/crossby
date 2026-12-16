@@ -64,7 +64,7 @@ import structlog
 
 from crossby import data as _data
 from crossby.config.json_utils import PathContainmentError, assert_within
-from crossby.utils.pty_runner import PtyUnsupportedError
+from crossby.utils.pty_runner import PtySession, PtyUnsupportedError
 from crossby.web.sessions import (
     LaunchRequest,
     LaunchValidationError,
@@ -127,13 +127,16 @@ class CrossbyUIServer(ThreadingHTTPServer):
         project_root: Path,
         token: str,
         allowed_roots: Sequence[Path] | None = None,
+        *,
+        attachment: PtySession | None = None,
     ) -> None:
         # Populate before super().__init__(), which binds the socket and calls
         # server_close() if that fails. The override below would then touch
         # attributes that did not exist yet, and the AttributeError masked the
         # real bind error — an in-use port crashed the CLI instead of printing
         # "could not bind".
-        self.sessions = SessionManager(project_root, allowed_roots)
+        self.attachment = attachment
+        self.sessions = SessionManager(project_root, allowed_roots, attachment=attachment)
         self.token = token
         self.project_root = project_root.resolve()
         super().__init__(address, _RequestHandler)
@@ -169,6 +172,8 @@ class CrossbyUIServer(ThreadingHTTPServer):
         """
         error = sys.exc_info()[1]
         if isinstance(error, _CLIENT_DISCONNECT_ERRORS):
+            if self.attachment is not None:
+                return
             logger.debug(
                 "web.client_disconnected",
                 client=client_address[0] if client_address else None,
@@ -198,7 +203,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
     # -- logging ----------------------------------------------------------
     def log_message(self, format: str, *args: Any) -> None:
         """Route access logs through structlog instead of stderr."""
-        logger.debug("web.request", client=self.client_address[0], message=format % args)
+        if self.ui.attachment is None:
+            logger.debug("web.request", client=self.client_address[0], message=format % args)
 
     # -- routing ----------------------------------------------------------
     def do_GET(self) -> None:
@@ -208,7 +214,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
         # The static shell carries no secrets and is deliberately unauthenticated;
         # see the module docstring. Host/Origin still apply.
-        if route == "/":
+        if route == ("/terminal" if self.ui.attachment else "/"):
             if self._same_origin():
                 self._serve_static("index.html")
             return
@@ -218,6 +224,15 @@ class _RequestHandler(BaseHTTPRequestHandler):
             return
 
         if not self._authorize(query):
+            return
+
+        attached = self.ui.attachment
+        if attached and route not in {
+            "/api/sessions",
+            "/api/stream",
+            f"/api/sessions/{attached.id}",
+        }:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
             return
 
         if route == "/api/tools":
@@ -252,7 +267,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
 
-        if route == "/api/sessions":
+        if route == "/api/sessions" and self.ui.attachment is None:
             self._create_session(payload)
         elif route.startswith("/api/sessions/") and route.endswith("/input"):
             self._write_input(route[len("/api/sessions/") : -len("/input")], payload)
@@ -266,7 +281,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if not self._authorize(parse_qs(parsed.query)):
             return
         route = parsed.path.rstrip("/") or "/"
-        if not route.startswith("/api/sessions/"):
+        if self.ui.attachment or not route.startswith("/api/sessions/"):
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
             return
         session_id = route[len("/api/sessions/") :]
@@ -365,12 +380,15 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 heartbeat.write(b"event: ready\ndata: {}\n\n")
                 for event in stream:
                     heartbeat.write(_sse_frame(event))
-                if stream.desynced:
+                    if self.ui.attachment and event.kind == "exit":
+                        break
+                if stream.desynced and self.ui.attachment is None:
                     # Close without a terminal marker: EventSource reconnects on
                     # its own and repaints every session from fresh scrollback.
                     logger.warning("web.stream.desync")
             except (BrokenPipeError, ConnectionResetError):
-                logger.debug("web.stream.disconnected")
+                if self.ui.attachment is None:
+                    logger.debug("web.stream.disconnected")
             finally:
                 heartbeat.stop()
 
@@ -407,6 +425,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
         """
         host = self.headers.get("Host", "")
         hostname = host.rsplit(":", 1)[0].strip("[]") if host else ""
+        if self.ui.attachment and self.headers.get_all("Host") != [f"127.0.0.1:{self.ui.port}"]:
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "invalid host"})
+            return False
         if hostname not in _LOOPBACK_HOSTS:
             self._send_json(HTTPStatus.FORBIDDEN, {"error": "invalid host"})
             return False
@@ -468,7 +489,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
         # The page is same-origin and token-gated; deny framing and sniffing so a
         # hostile tab cannot wrap or reinterpret it.
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
+        if self.ui.attachment and urlparse(self.path).path.rstrip("/") == "/terminal":
+            self.send_header("Content-Security-Policy", "frame-ancestors http://127.0.0.1:*")
+        else:
+            self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         with_body = self.command != "HEAD"

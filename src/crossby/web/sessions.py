@@ -241,12 +241,20 @@ class SessionManager:
     cannot walk the filesystem by asking for an arbitrary cwd.
     """
 
-    def __init__(self, project_root: Path, allowed_roots: Sequence[Path] | None = None) -> None:
+    def __init__(
+        self,
+        project_root: Path,
+        allowed_roots: Sequence[Path] | None = None,
+        *,
+        attachment: PtySession | None = None,
+    ) -> None:
         self.project_root = project_root.resolve()
         roots = [self.project_root, *(r.resolve() for r in allowed_roots or ())]
         # De-duplicate while keeping the operator's order; the first is the default.
         self.allowed_roots: tuple[Path, ...] = tuple(dict.fromkeys(roots))
         self._sessions: dict[str, PtySession] = {}
+        if attachment:
+            self._sessions[attachment.id] = attachment
         self._requests: dict[str, LaunchRequest] = {}
         self._listeners: list[Callable[[PtySession], None]] = []
         # Slots claimed by an in-flight create that has not registered yet.
@@ -504,7 +512,7 @@ class SessionManager:
             "tool": str(request.tool) if request else None,
             "model": request.model if request else None,
             "autonomy": request.autonomy.value if request else None,
-            "command": session.command,
+            "command": session.command if request else [],
             "cwd": str(session.cwd),
             "pid": session.pid,
             "running": session.running,

@@ -273,6 +273,14 @@ Three pieces:
   base64 inside SSE frames, input and resize come back as POSTs. No new
   dependency, and no asyncio next to an otherwise synchronous codebase.
 
+**Application-owned terminals.** `services/terminal.py` owns the PTY and
+console for `crossby.api.open_terminal`. The browser server for that scope
+holds one session and only exposes its snapshot, output, input and resize.
+It never delegates process creation or deletion to the page. Keep POSIX
+imports lazy so importing the regular library still works on Windows. Exercise
+both browser reconnection and the original console through
+`tests/integration/test_terminal_attachment.py`.
+
 **One stream carries every session** (`MultiplexedStream`). This is not
 premature generality: a browser allows roughly six HTTP/1.1 connections per
 origin, and a stream per session spends one apiece. Measured, the sixth open

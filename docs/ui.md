@@ -123,3 +123,13 @@ browser during login, it opens on the machine running the server.
 transcript: a tool with an idle animation (Codex emits ~10.8 KB/s doing nothing)
 pushes real output out of the buffer within seconds. On reattach the page nudges
 the terminal size, which makes the tool repaint from its own state.
+
+## Join a terminal started by an application
+
+An application can use [the Python API](python-api.md#attach-to-a-running-terminal)
+to open one managed terminal. Its private attachment page uses the same
+terminal emulator, resize handling and replay as `crossby ui`. The launcher,
+directory browser and session manager are unavailable. The command keeps
+running in the original CLI if you close the page. Reload to reconnect or
+reopen the terminal from the application. Anyone holding the link can type
+into the command, so keep it private.
