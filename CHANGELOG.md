@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.88.0](https://github.com/ivanviragine/crossby/compare/v0.87.2...v0.88.0) (2026-12-16)
+
+
+### Features
+
+* let local applications rejoin a running terminal ([#340](https://github.com/ivanviragine/crossby/issues/340)) ([5ccbf81](https://github.com/ivanviragine/crossby/commit/5ccbf81f92ff3856a945f2f40831918ab4dc2fd0))
+
 ## [0.87.2](https://github.com/ivanviragine/crossby/compare/v0.87.1...v0.87.2) (2026-12-14)
 
 
