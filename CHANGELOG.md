@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.89.0](https://github.com/ivanviragine/crossby/compare/v0.88.0...v0.89.0) (2026-12-18)
+
+
+### Features
+
+* refresh provider model catalogs ([#343](https://github.com/ivanviragine/crossby/issues/343)) ([1de9b74](https://github.com/ivanviragine/crossby/commit/1de9b74bc75eba2f6eceb7bd09c982c8321e53c1))
+
 ## [0.88.0](https://github.com/ivanviragine/crossby/compare/v0.87.2...v0.88.0) (2026-12-16)
 
 
