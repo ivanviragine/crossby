@@ -14,7 +14,7 @@ TOOL_DEFAULTS: dict[str, ComplexityModelMapping] = {
         very_complex="claude-opus-5.5",
     ),
     AIToolID.COPILOT: ComplexityModelMapping(
-        easy="claude-haiku-4.5",
+        easy="claude-haiku-5.5",
         medium="claude-sonnet-5",
         complex="claude-sonnet-5",
         very_complex="gpt-6-sol",

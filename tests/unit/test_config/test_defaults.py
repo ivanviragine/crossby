@@ -46,6 +46,7 @@ _EXPECTED_TIERS: dict[str, ModelTier] = {
     "anthropic/claude-opus-4.7": ModelTier.POWERFUL,
     "anthropic/claude-sonnet-4.6": ModelTier.BALANCED,
     "claude-haiku-4.5": ModelTier.FAST,
+    "claude-haiku-5.5": ModelTier.FAST,
     "claude-opus-5.5": ModelTier.POWERFUL,
     "claude-opus-5-5-high": ModelTier.POWERFUL,
     "claude-sonnet-5": ModelTier.BALANCED,
@@ -203,7 +204,7 @@ class TestClaudeTierDefaults:
     [
         (
             AIToolID.COPILOT,
-            ("claude-haiku-4.5", "claude-sonnet-5", "claude-sonnet-5", "gpt-6-sol"),
+            ("claude-haiku-5.5", "claude-sonnet-5", "claude-sonnet-5", "gpt-6-sol"),
         ),
         (
             AIToolID.ANTIGRAVITY_CLI,

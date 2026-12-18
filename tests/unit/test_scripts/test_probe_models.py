@@ -426,6 +426,10 @@ class TestAntigravityModelParsing:
     ) -> None:
         output = """
         Available models:
+          gemini-helium-low          Gemini Helium (Low)
+          gemini-helium-medium       Gemini Helium (Medium)
+          gemini-helium-high         Gemini Helium (High)
+          gemini-helium-xhigh        Gemini Helium (XHigh)
           gemini-4-neon-low          Gemini 4 Neon (Low)
           gemini-4-neon-medium       Gemini 4 Neon (Medium)
           gemini-4-neon-high         Gemini 4 Neon (High)
@@ -453,6 +457,7 @@ class TestAntigravityModelParsing:
         """
 
         assert PROBE_MODULE.parse_antigravity_models(output) == {
+            "gemini-helium",
             "gemini-4-neon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
@@ -469,6 +474,10 @@ class TestAntigravityModelParsing:
     @pytest.mark.parametrize(
         ("model", "expected"),
         [
+            ("gemini-helium-low", "gemini-helium"),
+            ("gemini-helium-medium", "gemini-helium"),
+            ("gemini-helium-high", "gemini-helium"),
+            ("gemini-helium-xhigh", "gemini-helium"),
             ("gemini-4-neon-low", "gemini-4-neon"),
             ("gemini-4-neon-medium", "gemini-4-neon"),
             ("gemini-4-neon-high", "gemini-4-neon"),

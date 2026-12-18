@@ -135,10 +135,10 @@ class TestModelRegistry:
     @pytest.mark.parametrize(
         "model",
         [
-            "gemini-3.8-flash",
             "gemini-4-carbon",
+            "gemini-helium",
             "gpt-6-sol",
-            "mai-code-1.1-flash",
+            "kimi-k3.1-pro",
         ],
     )
     def test_copilot_registry_includes_current_cli_models(self, model: str) -> None:
@@ -148,28 +148,28 @@ class TestModelRegistry:
         "model",
         [
             "github-copilot/grok-4.5",
-            "github-copilot/mai-code-1.1-flash",
             "google/antigravity-claude-opus-4-6-thinking",
             "google/antigravity-claude-sonnet-4-6",
             "google/gemini-3.8-flash",
             "google/gemini-4-carbon",
             "google/gemini-4-hydrogen",
             "google/gemini-4-neon",
+            "google/gemini-helium",
+            "google/gemini-embedding-001",
             "google/gemini-3.1-flash-live-preview",
             "opencode/flint-v1.1-free",
             "opencode/muse-ember-1.1-free",
-            "opencode/seaglass-alpha-free",
             "opencode/subq-savant-1.4-free",
             "opencode/deepseek-v4.1-flash-free",
             "opencode/hy4-flash-free",
             "opencode/mimo-v2.6-flash-free",
             "opencode/nemotron-3.5-lightning-free",
             "opencode/nemotron-3.5-super-vl-free",
-            "opencode/tidepool-alpha-free",
             "github-copilot/claude-opus-5.5",
             "github-copilot/gpt-6-astra",
             "openai/gpt-6-astra",
             "openai/gpt-6-luna",
+            "openai/gpt-6-luna-healthcare",
             "openai/gpt-6-astra-fast",
             "openai/gpt-6-luna-fast",
             "openai/gpt-6-sol-fast",
@@ -233,6 +233,7 @@ class TestModelRegistry:
             "gemini-4-carbon",
             "gemini-4-hydrogen",
             "gemini-4-neon",
+            "gemini-helium",
             "gpt-6-astra",
             "gpt-6-luna",
             "gpt-6-sol",
@@ -336,12 +337,21 @@ class TestModelRegistry:
             ("opencode", "google/gemini-3.5-flash"),
             ("opencode", "google/gemini-3.7-flash"),
             ("opencode", "google/gemini-3.1-flash-image"),
-            ("opencode", "google/gemini-embedding-001"),
             ("opencode", "github-copilot/claude-fable-5"),
             ("opencode", "github-copilot/gemini-3.8-flash"),
             ("opencode", "github-copilot/gemini-4-argon"),
             ("opencode", "github-copilot/grok-4.6"),
             ("opencode", "github-copilot/kimi-k3"),
+            ("copilot", "claude-fable-5"),
+            ("copilot", "claude-haiku-4.5"),
+            ("copilot", "gemini-3.8-flash"),
+            ("copilot", "grok-4.6"),
+            ("copilot", "kimi-k3"),
+            ("copilot", "mai-code-1.1-flash"),
+            ("opencode", "github-copilot/claude-haiku-4.5"),
+            ("opencode", "github-copilot/mai-code-1.1-flash"),
+            ("opencode", "opencode/seaglass-alpha-free"),
+            ("opencode", "opencode/tidepool-alpha-free"),
             # No longer offered by the tool's own CLI (logged-in probe run), and
             # absent from the provider's docs as well.
             ("codex", "gpt-5.1"),
@@ -387,6 +397,8 @@ class TestRegistryGetModels:
         assert "gemini-4-neon-xhigh" not in model_ids
         assert "gemini-4-hydrogen" in model_ids
         assert "gemini-4-hydrogen-xhigh" not in model_ids
+        assert "gemini-helium" in model_ids
+        assert "gemini-helium-xhigh" not in model_ids
         # Shut down on the Gemini API (2026-12-15), so neither form is listed.
         assert "gemini-4-argon" not in model_ids
         assert "gemini-4-argon-high" not in model_ids

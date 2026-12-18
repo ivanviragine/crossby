@@ -66,7 +66,7 @@ if TYPE_CHECKING:
 # an already-suffixed model, while a bare Gemini base model *requires* an effort.
 # Only these base families require/encode effort (verified via `agy models` + live
 # probing); every other catalog model launches bare and ignores effort. Per-model
-# tiers differ: gemini-4-neon and gemini-4-hydrogen accept low/medium/high/xhigh,
+# tiers differ: gemini-helium, gemini-4-neon and gemini-4-hydrogen accept low/medium/high/xhigh,
 # gemini-4-carbon, gemini-4-argon and the flash families accept low/medium/high,
 # and gemini-3.1-pro accepts only low/high. From the Claude 5.5 generation on, agy
 # lists Claude models effort-expanded too (claude-opus-5-5-low/-medium/-high); the
@@ -74,6 +74,7 @@ if TYPE_CHECKING:
 # gemini-3.5-flash) keep their tiers so a stored config still launches with a
 # valid encoded effort for as long as agy accepts the model.
 _ANTIGRAVITY_CLI_EFFORT_TIERS: dict[str, tuple[EffortLevel, ...]] = {
+    "gemini-helium": (EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH, EffortLevel.XHIGH),
     "gemini-4-neon": (EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH, EffortLevel.XHIGH),
     "gemini-4-hydrogen": (EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH, EffortLevel.XHIGH),
     "gemini-4-carbon": (EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH),
