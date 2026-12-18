@@ -41,19 +41,19 @@ class TestAntigravityCLIEffort:
             EffortLevel.XHIGH,
         )
 
-    @pytest.mark.parametrize("base", ["gemini-4-neon", "gemini-4-hydrogen"])
+    @pytest.mark.parametrize("base", ["gemini-helium", "gemini-4-neon", "gemini-4-hydrogen"])
     @pytest.mark.parametrize(
         "effort", [EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH, EffortLevel.XHIGH]
     )
-    def test_gemini_4_neon_and_hydrogen_bake_all_four_efforts(
+    def test_gemini_xhigh_families_bake_all_four_efforts(
         self, base: str, effort: EffortLevel
     ) -> None:
         cmd = AntigravityCLIAdapter().build_launch_command(model=base, effort=effort)
         assert _model_of(cmd) == f"{base}-{effort.value}"
         assert "--effort" not in cmd
 
-    @pytest.mark.parametrize("base", ["gemini-4-neon", "gemini-4-hydrogen"])
-    def test_gemini_4_neon_and_hydrogen_max_snaps_to_xhigh(self, base: str) -> None:
+    @pytest.mark.parametrize("base", ["gemini-helium", "gemini-4-neon", "gemini-4-hydrogen"])
+    def test_gemini_xhigh_families_max_snaps_to_xhigh(self, base: str) -> None:
         with pytest.warns(UserWarning, match="no 'max' effort tier"):
             resolved = AntigravityCLIAdapter().resolve_effort_model(base, EffortLevel.MAX)
         assert resolved == f"{base}-xhigh"
@@ -70,6 +70,7 @@ class TestAntigravityCLIEffort:
     @pytest.mark.parametrize(
         "base",
         [
+            "gemini-helium",
             "gemini-4-neon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
