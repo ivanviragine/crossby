@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.90.0](https://github.com/ivanviragine/crossby/compare/v0.89.0...v0.90.0) (2026-12-21)
+
+
+### Features
+
+* **models:** add Claude Sonnet and Opus 5.6 and refresh OpenCode models ([#345](https://github.com/ivanviragine/crossby/issues/345)) ([e872083](https://github.com/ivanviragine/crossby/commit/e872083fb7849f434d8f9eeca772462ca3231e09))
+
 ## [0.89.0](https://github.com/ivanviragine/crossby/compare/v0.88.0...v0.89.0) (2026-12-18)
 
 
