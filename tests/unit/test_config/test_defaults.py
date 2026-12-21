@@ -47,9 +47,10 @@ _EXPECTED_TIERS: dict[str, ModelTier] = {
     "anthropic/claude-sonnet-4.6": ModelTier.BALANCED,
     "claude-haiku-4.5": ModelTier.FAST,
     "claude-haiku-5.5": ModelTier.FAST,
-    "claude-opus-5.5": ModelTier.POWERFUL,
+    "claude-opus-5.6": ModelTier.POWERFUL,
     "claude-opus-5-5-high": ModelTier.POWERFUL,
     "claude-sonnet-5": ModelTier.BALANCED,
+    "claude-sonnet-5.6": ModelTier.BALANCED,
     "composer-2.5": ModelTier.BALANCED,  # no keyword -> BALANCED fallback
     # "fast" is not a FAST keyword (haiku/flash/spark/mini/luna are), so this
     # falls through to the BALANCED default despite how the name reads.
@@ -82,7 +83,7 @@ class TestMediumTierDefaults:
 
     def test_claude_medium_is_sonnet(self) -> None:
         mapping = get_defaults(AIToolID.CLAUDE)
-        assert mapping.medium == "claude-sonnet-5"
+        assert mapping.medium == "claude-sonnet-5.6"
 
     def test_cursor_medium_is_balanced(self) -> None:
         mapping = get_defaults(AIToolID.CURSOR)
@@ -194,9 +195,9 @@ class TestClaudeTierDefaults:
     def test_claude_tiers_resolve_current_models(self) -> None:
         mapping = get_defaults(AIToolID.CLAUDE)
         assert mapping.easy == "claude-haiku-4.5"
-        assert mapping.medium == "claude-sonnet-5"
-        assert mapping.complex == "claude-sonnet-5"
-        assert mapping.very_complex == "claude-opus-5.5"
+        assert mapping.medium == "claude-sonnet-5.6"
+        assert mapping.complex == "claude-sonnet-5.6"
+        assert mapping.very_complex == "claude-opus-5.6"
 
 
 @pytest.mark.parametrize(

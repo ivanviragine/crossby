@@ -97,6 +97,9 @@ FAMILIES = [
     ("codestral", "mistral"),
     ("devstral", "mistral"),
     ("llama-4", "meta"),
+    ("muse-ember-1.1-free", "meta"),
+    ("muse-spark-1.3-medium", "meta"),
+    ("muse-wonder-1.0-max", "meta"),
     ("qwen-3", "alibaba"),
     ("kimi-k3", "moonshot"),
     ("moonshot-v2", "moonshot"),
@@ -120,6 +123,7 @@ def test_family_of_anchors_the_patterns_that_say_so() -> None:
     assert family_of("magnum-opus") is None
     assert family_of("pro1") is None
     assert family_of("my-composer") is None
+    assert family_of("muse-emberly") is None
 
 
 @pytest.mark.parametrize("model", [None, "", "some-unknown-model"])
@@ -828,6 +832,10 @@ def test_opencode_adds_its_provider_between_itself_and_the_family(
         ("google-vertex-anthropic/claude-opus-5-5", ("opencode", "google", "anthropic")),
         ("google-vertex/gemini-4-argon", ("opencode", "google")),
         ("opencode/gpt-6-sol", ("opencode", "openai")),
+        ("opencode/muse-ember-1.1", ("opencode", "meta")),
+        ("opencode/claude-sonnet-5-6", ("opencode", "anthropic")),
+        ("anthropic/claude-opus-5-6", ("opencode", "anthropic")),
+        ("github-copilot/gemini-helium", ("opencode", "github", "google")),
         ("groq/llama-4", ("opencode", "groq", "meta")),
         ("openrouter/anthropic/claude-opus-5-5", ("opencode", "openrouter", "anthropic")),
     ],
