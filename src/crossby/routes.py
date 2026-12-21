@@ -55,7 +55,7 @@ _FAMILIES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (r"grok", "xai"),
         (r"deepseek", "deepseek"),
         (r"mistral|codestral|devstral", "mistral"),
-        (r"llama", "meta"),
+        (r"llama|^muse-(?:ember|spark|wonder)\b", "meta"),
         (r"qwen", "alibaba"),
         (r"kimi|moonshot", "moonshot"),
         (r"glm", "zhipu"),

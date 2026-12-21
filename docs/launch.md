@@ -85,15 +85,28 @@ Per-tool mappings include Grok Build 2.0.9 and the legacy Cursor CLI.
 
 ```bash
 # Pass a Claude model id to Codex — translated to gpt-6-luna under the hood
-crossby launch --tool codex --model claude-sonnet-5 --effort high
+crossby launch --tool codex --model claude-sonnet-5.6 --effort high
 # → codex --model gpt-6-luna -c model_reasoning_effort=xhigh
 ```
 
-Sonnet shifts effort up one tier (low→medium, medium→high, high→xhigh) for coding-agent behavior. The reverse direction (`gpt-6-sol` → Claude) picks the lowest source tier so users don't accidentally over-bill. A `UserWarning` fires whenever a translation happens; pass a native id to silence it.
+Sonnet shifts effort up one tier (low→medium, medium→high, high→xhigh). When translating back to Sonnet, Crossby picks the lowest effort that maps to the given Codex tier. Crossby emits a `UserWarning` for translations. Pass a native model ID to avoid the warning.
+
+Use [Claude Code 2.1.354 or later](https://code.claude.com/docs/en/model-config) for Sonnet 5.6 and Opus 5.6. Crossby stores `claude-sonnet-5.6` and `claude-opus-5.6` and passes `claude-sonnet-5-6` and `claude-opus-5-6` to Claude Code.
+
+[OpenCode](https://opencode.ai/docs/models/) uses provider-qualified IDs. For example, use `anthropic/claude-sonnet-5-6` with Anthropic or `opencode/claude-opus-5-6` with [OpenCode Console](https://opencode.ai/docs/console/models/). Check `opencode models` for the providers connected to your project.
 
 The GPT-6 targets need a current Codex CLI: with ChatGPT sign-in, Codex 0.154 rejects `gpt-6-sol` as unsupported, while 0.156.1 accepts it. Run `npm i -g @openai/codex@latest` if a translated launch fails that way.
 
-`gpt-6.1-terra` is also available in the model catalog and requires Codex CLI 0.159.0 or later ([OpenAI Docs](https://learn.chatgpt.com/docs/models)). It is classified as balanced and translates to `claude-sonnet-5` when launching Claude. `gpt-6.3-astra`, `gpt-6.2-astra`, and `gpt-6.2-sol` are also included in the catalog; both Astra models reverse-translate to `claude-fable-5.2` and Sol to `claude-opus-5.5`. `gpt-6.3-astra` is rolling out by plan, so use it only when it appears in Codex's `/model` list. Codex retired `gpt-5.6-sol` and `gpt-5.6-terra` on December 2, 2026: the Codex fallback defaults now use `gpt-6.2-sol` and `gpt-6.1-terra`, which are the replacements OpenAI names, and stored configs that still name the retired models keep translating to Claude.
+When launching Claude Code with a Codex model, Crossby uses the following defaults.
+
+| Codex model | Claude Code model |
+| --- | --- |
+| `gpt-6.1-terra`, `gpt-6-luna`, `gpt-5.6-luna` | `claude-sonnet-5.6` |
+| `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6-sol` | `claude-opus-5.6` |
+| `gpt-6.3-astra`, `gpt-6.2-astra` | `claude-fable-5.2` |
+| `gpt-6-astra` | `claude-fable-5.1` |
+
+The balanced model `gpt-6.1-terra` requires Codex CLI 0.159.0 or later. Use `gpt-6.3-astra` only when it appears in your plan's `/model` list. After [Codex retired GPT-5.6 Sol and Terra](https://learn.chatgpt.com/docs/models) on December 2, 2026, Crossby switched its Codex fallbacks to `gpt-6.2-sol` and `gpt-6.1-terra`. Stored configurations that name the retired models still translate to Claude.
 
 ## Codex sandbox: linked worktrees & `--network`
 

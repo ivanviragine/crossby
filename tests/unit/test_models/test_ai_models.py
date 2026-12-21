@@ -375,6 +375,7 @@ class TestClassifyTierUniversal:
         assert classify_tier_universal("claude-haiku-4-5") == ModelTier.FAST
         assert classify_tier_universal("gemini-2.0-flash") == ModelTier.FAST
         assert classify_tier_universal("codex-mini-latest") == ModelTier.FAST
+        assert classify_tier_universal("muse-ember-1.1") == ModelTier.FAST
 
     def test_powerful_tier_keywords(self) -> None:
         assert classify_tier_universal("claude-opus-4-6") == ModelTier.POWERFUL
@@ -393,6 +394,7 @@ class TestClassifyTierUniversal:
     def test_unrecognized_defaults_to_balanced(self) -> None:
         assert classify_tier_universal("gpt-4o") == ModelTier.BALANCED
         assert classify_tier_universal("some-unknown-model") == ModelTier.BALANCED
+        assert classify_tier_universal("november-1.1") == ModelTier.BALANCED
 
     @pytest.mark.parametrize(
         ("model", "expected"),
@@ -613,18 +615,26 @@ class TestCrossProviderModelTranslation:
         with pytest.warns(UserWarning, match="Translating model"):
             cmd = adapter.build_launch_command(model="gpt-6-sol")
         idx = cmd.index("--model")
-        # gpt-6-sol reverse-maps to claude-opus-5.5, which
+        # gpt-6-sol reverse-maps to claude-opus-5.6, which
         # normalize_model_format dashes for the Claude CLI.
-        assert cmd[idx + 1] == "claude-opus-5-5"
+        assert cmd[idx + 1] == "claude-opus-5-6"
 
-    def test_native_model_not_translated(self) -> None:
+    @pytest.mark.parametrize(
+        ("model", "cli_id"),
+        [
+            ("claude-haiku-4.5", "claude-haiku-4-5"),
+            ("claude-sonnet-5.6", "claude-sonnet-5-6"),
+            ("claude-opus-5.6", "claude-opus-5-6"),
+        ],
+    )
+    def test_native_model_not_translated(self, model: str, cli_id: str) -> None:
         # Claude → Claude with a native id should not warn.
         adapter = AbstractAITool.get("claude")
         with warnings.catch_warnings():
             warnings.simplefilter("error")  # any warning becomes an exception
-            cmd = adapter.build_launch_command(model="claude-haiku-4.5")
-        assert "--model" in cmd
-        assert "claude-haiku-4-5" in cmd
+            cmd = adapter.build_launch_command(model=model)
+        assert cmd[cmd.index("--model") + 1] == cli_id
+        assert adapter.standardize_model_id(cli_id) == model
 
     @pytest.mark.parametrize("model", ["gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"])
     def test_codex_gpt_5_6_launches_unchanged_with_effort(self, model: str) -> None:

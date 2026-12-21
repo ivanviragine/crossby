@@ -4,7 +4,7 @@ import pytest
 
 from crossby.ai_tools import AbstractAITool
 from crossby.data import MODELS, get_models_for_tool
-from crossby.models.ai import AIToolID
+from crossby.models.ai import AIToolID, ModelTier
 
 
 class TestModelRegistry:
@@ -34,6 +34,8 @@ class TestModelRegistry:
             "claude-opus-4.8",
             "claude-opus-5",
             "claude-opus-5.5",
+            "claude-opus-5.6",
+            "claude-sonnet-5.6",
             "claude-fable-5",
             "claude-fable-5.1",
         ):
@@ -201,6 +203,21 @@ class TestModelRegistry:
     )
     def test_opencode_registry_includes_live_cli_models(self, model: str) -> None:
         assert model in get_models_for_tool("opencode")
+
+    def test_opencode_provider_models_keep_native_ids_and_tiers(self) -> None:
+        # OpenCode's CLI only lists models for connected providers. These IDs
+        # also appear in the provider catalog at models.dev.
+        adapter = AbstractAITool.get(AIToolID.OPENCODE)
+        tiers = {m.id: m.tier for m in adapter.get_models()}
+        for provider in ("anthropic", "opencode"):
+            assert tiers[f"{provider}/claude-opus-5-6"] == ModelTier.POWERFUL
+            assert tiers[f"{provider}/claude-sonnet-5-6"] == ModelTier.BALANCED
+        assert tiers["github-copilot/gemini-helium"] == ModelTier.BALANCED
+        assert tiers["opencode/gemini-helium"] == ModelTier.BALANCED
+        assert tiers["opencode/glm-5.3-fast"] == ModelTier.BALANCED
+        assert tiers["opencode/kimi-k3.1-pro-fast"] == ModelTier.POWERFUL
+        assert tiers["opencode/muse-ember-1.1"] == ModelTier.FAST
+        assert tiers["opencode/muse-ember-1.1-free"] == ModelTier.FAST
 
     def test_codex_gpt_5_6_subset_is_exactly_luna(self) -> None:
         """Only GPT-5.6 Luna remains: Codex retired GPT-5.6 Sol and Terra on
