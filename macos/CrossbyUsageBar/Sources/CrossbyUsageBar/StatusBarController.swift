@@ -1,0 +1,195 @@
+import AppKit
+import Combine
+import SwiftUI
+
+private final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+}
+
+@MainActor
+final class StatusBarController: NSObject, NSPopoverDelegate {
+    private let store: UsageStore
+    private let statusItem: NSStatusItem
+    private let popover: NSPopover
+    private var hostingView: PassThroughHostingView<MenuBarStripView>?
+    private var cancellables = Set<AnyCancellable>()
+    private var eventMonitor: Any?
+
+    init(store: UsageStore) {
+        self.store = store
+        self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        self.popover = NSPopover()
+        super.init()
+
+        configureStatusButton()
+        configurePopover()
+        observeStore()
+        updateStrip()
+    }
+
+    private func configureStatusButton() {
+        guard let button = statusItem.button else { return }
+        button.title = ""
+        button.image = nil
+        button.target = self
+        button.action = #selector(handleStatusClick(_:))
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        button.setAccessibilityLabel("Crossby Usage")
+
+        let view = PassThroughHostingView(
+            rootView: MenuBarStripView(
+                items: store.menuBarItems,
+                hasError: store.lastError != nil && store.menuBarItems.isEmpty,
+                isRefreshing: store.isRefreshing
+            )
+        )
+        view.sizingOptions = []
+        button.addSubview(view)
+        self.hostingView = view
+    }
+
+    private func configurePopover() {
+        popover.behavior = .transient
+        popover.animates = true
+        popover.delegate = self
+        let contentView = PopoverView(store: store, onQuit: {
+            NSApp.terminate(nil)
+        })
+        let controller = NSHostingController(rootView: contentView)
+        popover.contentViewController = controller
+    }
+
+    private func observeStore() {
+        store.$readings
+            .combineLatest(store.$isRefreshing, store.$lastError)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _, _, _ in
+                self?.updateStrip()
+            }
+            .store(in: &cancellables)
+    }
+
+    private func updateStrip() {
+        guard let button = statusItem.button, let hostingView else { return }
+        hostingView.rootView = MenuBarStripView(
+            items: store.menuBarItems,
+            hasError: store.lastError != nil && store.menuBarItems.isEmpty,
+            isRefreshing: store.isRefreshing
+        )
+        hostingView.invalidateIntrinsicContentSize()
+        hostingView.layoutSubtreeIfNeeded()
+        let fitting = hostingView.fittingSize
+        let width = max(36, ceil(fitting.width) + 2)
+        let height = max(22, button.bounds.height > 0 ? button.bounds.height : 22)
+        statusItem.length = width
+        hostingView.frame = NSRect(x: 0, y: 0, width: width, height: height)
+    }
+
+    @objc private func handleStatusClick(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        let isRightClick = event?.type == .rightMouseUp
+            || (event?.modifierFlags.contains(.control) == true)
+
+        if isRightClick {
+            closePopover()
+            showContextMenu(anchor: sender)
+            return
+        }
+
+        if popover.isShown {
+            closePopover()
+        } else {
+            openPopover(anchor: sender)
+        }
+    }
+
+    private func openPopover(anchor: NSStatusBarButton) {
+        // Resize popover cleanly to fit SwiftUI content.
+        if let hostingController = popover.contentViewController {
+            hostingController.view.layoutSubtreeIfNeeded()
+            let size = hostingController.view.fittingSize
+            if size.width > 0 && size.height > 0 {
+                popover.contentSize = NSSize(width: 372, height: min(size.height, 720))
+            }
+        }
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+
+        eventMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.closePopover()
+            }
+        }
+    }
+
+    private func closePopover() {
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+        if let eventMonitor {
+            NSEvent.removeMonitor(eventMonitor)
+            self.eventMonitor = nil
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        if let eventMonitor {
+            NSEvent.removeMonitor(eventMonitor)
+            self.eventMonitor = nil
+        }
+    }
+
+    private func showContextMenu(anchor: NSStatusBarButton) {
+        let menu = NSMenu()
+        let refreshItem = NSMenuItem(title: "Refresh Now", action: #selector(refreshAction), keyEquivalent: "r")
+        refreshItem.target = self
+        menu.addItem(refreshItem)
+
+        let copyItem = NSMenuItem(title: "Copy JSON", action: #selector(copyAction), keyEquivalent: "c")
+        copyItem.target = self
+        menu.addItem(copyItem)
+
+        let revealItem = NSMenuItem(title: "Reveal Cache File", action: #selector(revealAction), keyEquivalent: "")
+        revealItem.target = self
+        menu.addItem(revealItem)
+
+        let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLoginAction), keyEquivalent: "")
+        loginItem.target = self
+        loginItem.state = store.launchAtLogin ? .on : .off
+        menu.addItem(loginItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(title: "Quit Crossby Usage", action: #selector(quitAction), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+        anchor.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    @objc private func refreshAction() {
+        store.refresh()
+    }
+
+    @objc private func copyAction() {
+        store.copyJSON()
+    }
+
+    @objc private func revealAction() {
+        store.revealCacheFile()
+    }
+
+    @objc private func toggleLoginAction() {
+        store.setLaunchAtLogin(!store.launchAtLogin)
+    }
+
+    @objc private func quitAction() {
+        NSApp.terminate(nil)
+    }
+}
