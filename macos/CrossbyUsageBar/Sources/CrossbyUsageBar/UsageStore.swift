@@ -136,7 +136,9 @@ final class UsageStore: ObservableObject {
 
         Task {
             let outcome = await Task.detached(priority: .utility) {
-                Self.runCrossbyUsage(timeoutSeconds: 25)
+                // Claude, Codex, and Copilot can each run two sequential 15s exchanges;
+                // allow headroom for CLI startup and subprocess cleanup.
+                Self.runCrossbyUsage(timeoutSeconds: 45)
             }.value
 
             self.isRefreshing = false
