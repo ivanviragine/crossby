@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.91.0](https://github.com/ivanviragine/crossby/compare/v0.90.0...v0.91.0) (2026-12-24)
+
+
+### Features
+
+* **macos:** add native menu bar usage app ([#348](https://github.com/ivanviragine/crossby/issues/348)) ([80b55ea](https://github.com/ivanviragine/crossby/commit/80b55ea6d444e3b60637833229e92f6d30b8a7e5))
+
 ## [0.90.0](https://github.com/ivanviragine/crossby/compare/v0.89.0...v0.90.0) (2026-12-21)
 
 
