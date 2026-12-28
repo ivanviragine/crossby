@@ -11,6 +11,7 @@ from stat import S_IMODE
 
 from pydantic import ValidationError
 
+from crossby.models.usage_detail import UsageDetails
 from crossby.models.usage_history import UsageAttempt, UsageHistoryReport
 from crossby.utils.git_worktree import git_common_directory
 
@@ -121,10 +122,21 @@ def record_usage_attempt(attempt: UsageAttempt) -> bool:
                     attempt.attempt_id,
                     str(attempt.project),
                     attempt.started_at.isoformat(timespec="microseconds"),
-                    attempt.model_dump_json(),
+                    attempt.model_dump_json(exclude={"usage": {"details"}}),
                 ),
             )
-            return cursor.rowcount == 1
+            if cursor.rowcount != 1:
+                return False
+            if attempt.usage and attempt.usage.details:
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS usage_details "
+                    "(attempt_id TEXT PRIMARY KEY, details TEXT NOT NULL)"
+                )
+                db.execute(
+                    "INSERT INTO usage_details VALUES (?,?)",
+                    (attempt.attempt_id, attempt.usage.details.model_dump_json()),
+                )
+            return True
     except (OSError, sqlite3.Error) as exc:
         raise UsageHistoryError(f"Could not record usage history: {exc}") from exc
 
@@ -140,6 +152,7 @@ def _timestamp(value: datetime | None) -> str | None:
 def query_usage_attempts(
     *,
     project: Path | None = None,
+    include_details: bool = False,
     since: datetime | None = None,
     until: datetime | None = None,
 ) -> UsageHistoryReport:
@@ -179,9 +192,35 @@ def query_usage_attempts(
                 return UsageHistoryReport()
             attempts: list[UsageAttempt] = []
             skipped_records = 0
+            enriched = (
+                include_details
+                and db.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='usage_details'"
+                ).fetchone()
+                is not None
+            )
             for (record,) in db.execute(query, parameters):
                 try:
-                    attempts.append(UsageAttempt.model_validate_json(record))
+                    attempt = UsageAttempt.model_validate_json(record)
+                    if enriched and attempt.usage:
+                        row = db.execute(
+                            "SELECT details FROM usage_details WHERE attempt_id=?",
+                            (attempt.attempt_id,),
+                        ).fetchone()
+                        if row:
+                            try:
+                                detail = UsageDetails.model_validate_json(row[0])
+                            except ValidationError:
+                                skipped_records += 1
+                            else:
+                                attempt = attempt.model_copy(
+                                    update={
+                                        "usage": attempt.usage.model_copy(
+                                            update={"details": detail}
+                                        )
+                                    }
+                                )
+                    attempts.append(attempt)
                 except ValidationError:
                     skipped_records += 1
             return UsageHistoryReport(attempts=tuple(attempts), skipped_records=skipped_records)

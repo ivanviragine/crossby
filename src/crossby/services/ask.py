@@ -48,6 +48,7 @@ from crossby.models.ai import (
     RestrictionState,
     TokenUsage,
 )
+from crossby.models.usage_detail import ModelUsage, UsageDetails
 from crossby.services.workspaces import OwnedWorkspace
 
 if TYPE_CHECKING:
@@ -142,6 +143,7 @@ class AskRequest(_Frozen):
     line of one that needs it, and refused on a tool with neither.
     """
 
+    usage_details: bool = False
     backend: CliBackend
     prompt: str
     workspace: Workspace
@@ -251,6 +253,7 @@ class UsageReport(_Frozen):
     # Antigravity CLI, tool rounds on Claude Code (calls made together count
     # once). Zero means it answered without using any.
     tool_steps: int | None = None
+    details: UsageDetails | None = Field(None, exclude_if=lambda v: v is None)
     scope: Literal["invocation"] = "invocation"
     complete: bool | None = None
     source: str
@@ -677,7 +680,9 @@ def _provenance(
     )
 
 
-def _usage(tool: AIToolID, usage: TokenUsage | None) -> UsageReport | None:
+def _usage(
+    tool: AIToolID, usage: TokenUsage | None, *, enriched: bool = False, version: str | None = None
+) -> UsageReport | None:
     if usage is None:
         return None
     fields = (
@@ -689,9 +694,22 @@ def _usage(tool: AIToolID, usage: TokenUsage | None) -> UsageReport | None:
         usage.reported_cost_usd,
         usage.tool_steps,
     )
-    if all(value is None for value in fields):
+    details = None
+    if enriched:
+        if usage.details is not None:
+            details = usage.details.model_copy(update={"installed_version": version})
+        elif usage.model_breakdown or version:
+            models = []
+            for item in usage.model_breakdown:
+                try:
+                    models.append(ModelUsage(model=item.model))
+                except ValueError:
+                    continue
+            details = UsageDetails(models=tuple(models), installed_version=version)
+    if all(value is None for value in fields) and details is None:
         return None
     return UsageReport(
+        details=details,
         input_tokens=usage.input_tokens,
         output_tokens=usage.output_tokens,
         cached_tokens=usage.cached_tokens,
@@ -806,7 +824,7 @@ def _result_from_session(
         error=error,
         duration_seconds=duration,
         workspace_unchanged=unchanged,
-        usage=_usage(tool, result.usage),
+        usage=_usage(tool, result.usage, enriched=request.usage_details, version=result.version),
         restrictions=runner.restrictions(tool, session, result.version),
         provenance=_provenance(request, result),
         denials=result.denials,

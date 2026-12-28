@@ -98,6 +98,7 @@ class AntigravityAdapter(AbstractAITool):
         sandbox: bool = True,
         on_event: InteractiveLaunchHandler | None = None,
         owned_process: bool = False,
+        usage_capture: object | None = None,
     ) -> int:
         # The Antigravity IDE is a GUI launcher: it has no sandbox, so
         # `network_access` and `sandbox` are inert (the CLI warns + ignores

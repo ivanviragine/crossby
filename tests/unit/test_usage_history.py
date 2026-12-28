@@ -238,3 +238,127 @@ def test_cli_uses_invocation_totals_including_failed_attempts(tmp_path):
 def test_cli_rejects_incompatible_history_flags(arguments):
     result = CliRunner().invoke(app, ["stats", *arguments])
     assert result.exit_code == 2, result.output
+
+
+def test_optional_native_details_and_group_coverage(tmp_path, local_history):
+    from crossby.ai_tools.claude import _reported_usage
+    from crossby.api import AIToolID
+    from crossby.services.ask import _usage
+
+    for i, (cache, out, thinking, cost) in enumerate(
+        [(15998, 8384, 5391, 0.295672), (5171, 3322, 1453, 0.107816)]
+    ):
+        raw = _reported_usage(
+            {
+                "usage": {
+                    "input_tokens": 2,
+                    "output_tokens": out,
+                    "cache_read_input_tokens": 0,
+                    "cache_creation_input_tokens": cache,
+                },
+                "modelUsage": {
+                    "claude-opus-5-6": {
+                        "costBasis": "list",
+                        "provider": "firstParty",
+                        "costUSD": cost,
+                        "thinkingTokens": thinking,
+                    }
+                },
+                "total_cost_usd": cost,
+            },
+            None,
+        )
+        assert "details" not in _usage(AIToolID.CLAUDE, raw).model_dump()
+        u = _usage(AIToolID.CLAUDE, raw, enriched=True, version="2.1")
+        row = attempt(tmp_path, str(i), tool="claude", usage=u.model_dump())
+        assert record_usage_attempt(row)
+        assert not record_usage_attempt(row.model_copy(update={"usage": None}))
+    record_usage_attempt(
+        attempt(
+            tmp_path,
+            "session",
+            usage={"scope": "session", "source": "test", "reported_cost_usd": 4},
+        )
+    )
+    with sqlite3.connect(local_history) as db:
+        assert db.execute("pragma user_version").fetchone() == (1,)
+        assert all(
+            "details" not in json.loads(r)["usage"]
+            for (r,) in db.execute("select record from attempts")
+        )
+    assert query_usage_attempts().attempts[0].usage.details is None
+    detail = query_usage_attempts(include_details=True).attempts[0].usage.details
+    assert detail.models[0].cost_basis == "list"
+    assert detail.installed_version == "2.1"
+    result = CliRunner().invoke(app, ["stats", "--all-projects", "--group-by", "day", "--json"])
+    group = json.loads(result.stdout)["groups"][0]
+    assert group["attempts"] == 3
+    assert group["price_bases"] == {"list": 2}
+    metrics = group["metrics"]
+    for k, v in {
+        "reported_cost_usd": "0.403488",
+        "input_tokens": 4,
+        "cached_tokens": 0,
+        "cache_creation_tokens": 21169,
+        "output_tokens": 11706,
+        "reasoning_tokens": 6844,
+    }.items():
+        assert metrics[k] == {"value": v, "reported": 2}
+    assert metrics["total_tokens"]["value"] is None
+
+
+def test_cost_only_and_mixed_model():
+    from crossby.ai_tools.claude import _reported_usage
+
+    assert _reported_usage({"total_cost_usd": 0}, None).reported_cost_usd == 0
+    for value in (-1, True, float("nan"), float("inf")):
+        assert _reported_usage({"total_cost_usd": value}, None) is None
+    usage = _reported_usage(
+        {
+            "total_cost_usd": 1,
+            "modelUsage": {
+                "x": {"provider": "a", "costUSD": 0.6},
+                "y": {"provider": "b", "costUSD": 0.4},
+            },
+        },
+        None,
+    )
+    assert usage.details.provider == "mixed"
+    assert usage.details.cost_basis is None
+    assert usage.reported_cost_usd == 1
+
+
+def test_launch_receipt_requires_exact_fresh_binding(monkeypatch, tmp_path):
+    from uuid import uuid4
+
+    from crossby import api
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    sid = str(uuid4())
+    data = [
+        {"type": "session_meta", "payload": {"id": sid, "cwd": str(tmp_path)}},
+        {
+            "type": "event_msg",
+            "payload": {"type": "token_count", "info": {"total_token_usage": {"input_tokens": 17}}},
+        },
+    ]
+    (sessions / f"rollout-day-{sid}.jsonl").write_text("\n".join(map(json.dumps, data)))
+    for source, other in [("startup", False), ("resume", False), ("startup", True)]:
+        capture = api.InteractiveUsage()
+        with capture.bind(api.AIToolID.CODEX, tmp_path, ["codex"], {}) as env:
+            monkeypatch.setenv("CROSSBY_CODEX_LAUNCH", env["CROSSBY_CODEX_LAUNCH"])
+            api.record_codex_start(sid, str(tmp_path), source)
+            if other:
+                api.record_codex_start(str(uuid4()), str(tmp_path), "startup")
+        if source == "startup" and not other:
+            assert capture.usage.input_tokens == 17
+        else:
+            assert capture.usage is None
+    cmd = ["claude", "prompt"]
+    capture = api.InteractiveUsage()
+    with capture.bind(api.AIToolID.CLAUDE, tmp_path, cmd, None):
+        assert cmd[1] == "--session-id"
+    assert capture.usage is None

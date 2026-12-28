@@ -185,7 +185,7 @@ def test_plan_usage_accumulates_message_snapshots_once(server: FakeServer, tmp_p
     assert result.usage is not None
     assert result.usage.input_tokens == 210
     assert result.usage.output_tokens == 5
-    assert result.usage.cached_tokens == 100
+    assert result.usage.cached_tokens is None  # The tool step did not report cache reads.
     assert result.usage.total_tokens is None
 
 

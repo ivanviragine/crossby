@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import shutil
 import stat
@@ -1403,10 +1402,13 @@ def _reported_usage(envelope: dict[str, Any], session_id: str | None) -> TokenUs
     ``total_cost_usd`` is Claude Code's own figure, passed through unchanged;
     ``modelUsage`` is keyed by the models that served the turn.
     """
-    from crossby.ai_tools.headless_cli import usage_from
+    from crossby.ai_tools.headless_cli import optional_int, usage_from
+    from crossby.ai_tools.session_usage import _cost
+    from crossby.models.usage_detail import ModelUsage, UsageDetails
 
     usage = usage_from(
         envelope.get("usage"),
+        total="total_tokens",
         input_tokens="input_tokens",
         output_tokens="output_tokens",
         cached="cache_read_input_tokens",
@@ -1425,13 +1427,62 @@ def _reported_usage(envelope: dict[str, Any], session_id: str | None) -> TokenUs
     steps = (
         turns - 1 if isinstance(turns, int) and not isinstance(turns, bool) and turns >= 1 else None
     )
-    if usage is None:
-        return TokenUsage(session_id=session_id, tool_steps=steps) if steps is not None else None
-    updates: dict[str, Any] = {}
-    if steps is not None:
-        updates["tool_steps"] = steps
-    if isinstance(cost, int | float) and not isinstance(cost, bool) and math.isfinite(cost):
-        updates["reported_cost_usd"] = float(cost)
-    if names:
-        updates["model_breakdown"] = [ModelBreakdown(model=name) for name in names]
-    return usage.model_copy(update=updates) if updates else usage
+    raw = envelope.get("usage")
+    raw = raw if isinstance(raw, dict) else {}
+    items = []
+    if isinstance(models, dict):
+        for name in names:
+            data = models[name] if isinstance(models[name], dict) else {}
+            try:
+                items.append(
+                    ModelUsage(
+                        model=name,
+                        provider=data.get("provider"),
+                        cost_basis=data.get("costBasis"),
+                        reported_cost_usd=_cost(data.get("costUSD")),
+                        input_tokens=optional_int(data.get("inputTokens")),
+                        output_tokens=optional_int(data.get("outputTokens")),
+                        cached_tokens=optional_int(data.get("cacheReadInputTokens")),
+                        cache_creation_tokens=optional_int(data.get("cacheCreationInputTokens")),
+                        reasoning_tokens=optional_int(data.get("thinkingTokens")),
+                    )
+                )
+            except ValueError:
+                continue
+
+    def uniform(field: str) -> str | None:
+        values = {getattr(m, field) for m in items}
+        if len(items) != len(names) or None in values or not values:
+            return None
+        return str(values.pop()) if len(values) == 1 else "mixed"
+
+    def counter(native: str, field: str) -> int | None:
+        value = optional_int(raw.get(native))
+        if value is not None:
+            return value
+        values = [getattr(m, field) for m in items]
+        if not values or None in values or len(items) != len(names):
+            return None
+        return int(sum(values))
+
+    details = UsageDetails(
+        models=tuple(items),
+        provider=uniform("provider"),
+        cost_basis=uniform("cost_basis"),
+        cache_creation_tokens=counter("cache_creation_input_tokens", "cache_creation_tokens"),
+        reasoning_tokens=counter("thinking_tokens", "reasoning_tokens"),
+    )
+    dollars = _cost(cost)
+    extra = (
+        items or details.cache_creation_tokens is not None or details.reasoning_tokens is not None
+    )
+    if usage is None and steps is None and dollars is None and not extra:
+        return None
+    return (usage or TokenUsage(session_id=session_id)).model_copy(
+        update={
+            "tool_steps": steps,
+            "reported_cost_usd": dollars,
+            "details": details if extra else None,
+            "model_breakdown": [ModelBreakdown(model=item.model) for item in items],
+        }
+    )

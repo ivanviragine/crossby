@@ -520,12 +520,12 @@ class OpenCodeAdapter(AbstractAITool):
                 step_reason = non_blank_text(part.get("reason"))
                 finish_reason = step_reason or finish_reason
                 step_usage = _opencode_usage(part.get("tokens"), session_id)
-                if step_usage is not None:
-                    usage = (
-                        step_usage
-                        if usage is None
-                        else _combine_opencode_usage(usage, step_usage, session_id)
-                    )
+                step_usage = step_usage or TokenUsage(session_id=session_id)
+                usage = (
+                    step_usage
+                    if usage is None
+                    else _combine_opencode_usage(usage, step_usage, session_id)
+                )
                 saw_terminal_stop = step_reason == "stop"
 
         if not saw_terminal_stop:
@@ -773,8 +773,7 @@ class OpenCodeAdapter(AbstractAITool):
             if not isinstance(message_id, str) or not message_id:
                 continue
             usage = _opencode_usage(info.get("tokens"), session_id)
-            if usage is not None:
-                usage_by_message[message_id] = usage
+            usage_by_message[message_id] = usage or TokenUsage(session_id=session_id)
         session_usage = None
         for usage in usage_by_message.values():
             session_usage = (
@@ -782,6 +781,11 @@ class OpenCodeAdapter(AbstractAITool):
                 if session_usage is None
                 else _combine_opencode_usage(session_usage, usage, session_id)
             )
+        if session_usage is not None and not any(
+            getattr(session_usage, k) is not None
+            for k in ("input_tokens", "output_tokens", "cached_tokens", "total_tokens")
+        ):
+            session_usage = None
         return PlanSessionResult(
             tool=self.TOOL_ID,
             version=version,
@@ -856,10 +860,8 @@ def _combine_opencode_usage(
 
 
 def _sum_token_counts(first: int | None, second: int | None) -> int | None:
-    """Add native counts while retaining ``None`` when neither step supplied one."""
-    if first is None and second is None:
-        return None
-    return (first or 0) + (second or 0)
+    """An invocation total requires a reading for every step."""
+    return first + second if first is not None and second is not None else None
 
 
 def _export_session_ids(payload: dict[str, Any]) -> list[str]:

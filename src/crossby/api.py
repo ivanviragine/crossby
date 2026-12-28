@@ -46,6 +46,7 @@ from __future__ import annotations
 import threading
 
 from crossby.ai_tools import AbstractAITool
+from crossby.ai_tools.launch_usage import InteractiveUsage, record_codex_start
 from crossby.models.ai import (
     AIToolID,
     EffortLevel,
@@ -64,6 +65,7 @@ from crossby.models.capacity import (
 )
 from crossby.models.config import MCPServerConfig
 from crossby.models.usage import QuotaCharge, QuotaSpend, QuotaWindow, UsageStatus
+from crossby.models.usage_detail import ModelUsage, UsageDetails
 from crossby.models.usage_history import RunUsage, UsageAttempt, UsageHistoryReport
 from crossby.routes import COMPANIES, Route, RouteError, company_name, family_of, route
 from crossby.services.ask import (
@@ -147,8 +149,10 @@ __all__ = [
     "CliProvenance",
     "EffortLevel",
     "FailureReason",
+    "InteractiveUsage",
     "JsonOutput",
     "MCPServerConfig",
+    "ModelUsage",
     "NestedAskError",
     "Output",
     "OwnedWorkspace",
@@ -169,6 +173,7 @@ __all__ = [
     "TerminalSession",
     "TextOutput",
     "UsageAttempt",
+    "UsageDetails",
     "UsageHistoryError",
     "UsageHistoryReport",
     "UsageReport",
@@ -197,6 +202,7 @@ __all__ = [
     "pty_supported",
     "query_usage_attempts",
     "read_grants",
+    "record_codex_start",
     "record_usage_attempt",
     "render_envelope",
     "resolve_usage_project",

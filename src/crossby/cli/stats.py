@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from datetime import UTC, date, datetime, time
 from pathlib import Path
@@ -17,6 +18,8 @@ from crossby.services.usage_history import (
     UsageHistoryError,
     query_usage_attempts,
 )
+from crossby.services.usage_stats import GROUPS
+from crossby.services.usage_stats import groups as history_groups
 from crossby.ui.console import console
 
 
@@ -52,6 +55,9 @@ def stats(
     until: Annotated[
         str | None, typer.Option("--until", help="First UTC start date to exclude (YYYY-MM-DD).")
     ] = None,
+    group_by: Annotated[
+        str | None, typer.Option("--group-by", help="History dimension: " + ", ".join(GROUPS))
+    ] = None,
     as_json: Annotated[
         bool, typer.Option("--json", help="Print machine-readable run history.")
     ] = False,
@@ -66,9 +72,15 @@ def stats(
             raise typer.BadParameter(
                 "--all-projects cannot be combined with a transcript or session."
             )
-        _show_history(project, since, until, as_json)
+        _show_history(project, since, until, as_json, group_by)
         return
-    if project is not None or since is not None or until is not None or as_json:
+    if (
+        group_by is not None
+        or project is not None
+        or since is not None
+        or until is not None
+        or as_json
+    ):
         raise typer.BadParameter("History filters and --json require --all-projects.")
 
     from crossby.ai_tools.base import AbstractAITool
@@ -177,10 +189,17 @@ def _date_boundary(value: str | None, option: str) -> datetime | None:
 
 
 def _show_history(
-    project: Path | None, since: str | None, until: str | None, as_json: bool
+    project: Path | None,
+    since: str | None,
+    until: str | None,
+    as_json: bool,
+    group_by: str | None = None,
 ) -> None:
     try:
+        if group_by is not None and group_by not in GROUPS:
+            raise ValueError("Choose --group-by from " + ", ".join(GROUPS))
         report = query_usage_attempts(
+            include_details=group_by is not None,
             project=project,
             since=_date_boundary(since, "--since"),
             until=_date_boundary(until, "--until"),
@@ -190,6 +209,48 @@ def _show_history(
         raise typer.Exit(1) from exc
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
+    if group_by is not None:
+        rows = history_groups(report, group_by)
+        if as_json:
+            typer.echo(
+                json.dumps(
+                    {
+                        "group_by": group_by,
+                        "groups": rows,
+                        "skipped_records": report.skipped_records,
+                    }
+                )
+            )
+            return
+        if report.skipped_records:
+            console.warn(f"Skipped {report.skipped_records} invalid records.")
+        if not rows:
+            console.info("No recorded attempts match this history query.")
+        for row in rows:
+            n = row["attempts"]
+            console.out.print(
+                Text(
+                    f"{group_by} · {row['key'] or 'unknown'} · {n} attempts · "
+                    + ", ".join(f"{count} {name}" for name, count in row["outcomes"].items()),
+                    style="bold",
+                )
+            )
+            console.out.print(
+                f"Elapsed median {row['median_seconds']:.2f}s · p90 {row['p90_seconds']:.2f}s"
+            )
+            for name, metric in row["metrics"].items():
+                amount = metric["value"] if metric["reported"] else "—"
+                console.out.print(
+                    Text(f"  {name.replace('_', ' ')}  {amount}  ({metric['reported']}/{n})")
+                )
+            if row["price_bases"]:
+                console.out.print(
+                    Text(
+                        "  USD basis · "
+                        + ", ".join(f"{k} ({v})" for k, v in row["price_bases"].items())
+                    )
+                )
+        return
     if as_json:
         typer.echo(report.model_dump_json())
         return

@@ -123,3 +123,27 @@ can account for missing evidence.
 [Grok Build pricing](https://docs.grok.com/build/agents-window/models-and-pricing) ·
 [Composer 2.5 pricing](https://docs.grok.com/build/agents-window/models/cursor-composer-2-5) ·
 [Codex model-to-bucket mapping request](https://github.com/openai/codex/issues/36432)
+
+## Compare usage across projects
+
+Use `crossby stats --all-projects --group-by day --json` for UTC buckets.
+Other dimensions are project, app, workflow, tool, model (requested), observed_model,
+effort, provider, basis and version. Each field counts contributing invocations over
+all attempts. Elapsed p90 uses nearest rank. Mixed-model calls stay in one group.
+USD is the amount the tool reported. The list basis indicates a list-price
+equivalent. Unknown, mixed and list bases cannot establish an invoice.
+Provider labels come from the native response. A route or tool name alone cannot
+tell you who billed a call. Reasoning and cache tokens may overlap other counters.
+
+For native details use `AskRequest(usage_details=True, ...)` and copy
+`result.usage.model_dump()` into RunUsage. Read with
+`query_usage_attempts(include_details=True)`. The optional SQLite table is
+written in the same transaction as each new v1 record. Existing rows remain
+unchanged and default history JSON keeps its original shape.
+
+Pass a fresh `api.InteractiveUsage()` as `usage_capture` to a foreground
+launch and inspect its `usage` afterwards. Claude uses a new session UUID.
+For Codex, have an existing SessionStart hook forward the native session ID,
+cwd and source to `api.record_codex_start`. Crossby installs no hooks.
+Missing or ambiguous evidence yields no reading. These snapshots are cumulative
+and must be recorded with session scope.

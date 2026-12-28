@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 
 from crossby.models.ai import AIToolID, EffortLevel
 from crossby.models.usage import QuotaCharge
+from crossby.models.usage_detail import UsageDetails
 
 _Count = Annotated[int, Field(ge=0)]
 _Amount = Annotated[float, Field(ge=0, allow_inf_nan=False)]
@@ -30,6 +31,7 @@ class RunUsage(BaseModel):
     premium_requests: _Count | None = None
     reported_cost_usd: _Amount | None = None
     tool_steps: _Count | None = None
+    details: UsageDetails | None = Field(None, exclude_if=lambda v: v is None)
 
 
 class UsageAttempt(BaseModel):
