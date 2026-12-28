@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
@@ -180,7 +181,7 @@ def _read_tool_usage(tool: AIToolID, cwd: Path, identify_account: bool) -> Accou
         if binary is None:
             return AccountUsage(source=source, status=UsageStatus.NOT_INSTALLED)
         if tool is AIToolID.CLAUDE:
-            return _claude_account_usage(binary, cwd)
+            return _claude_account_usage(binary, cwd, identify_account=identify_account)
         if tool is AIToolID.CURSOR:
             data = _object(json.loads(_command_output([binary, "about", "--format", "json"], cwd)))
             plan = _label(data.get("subscriptionTier"))
@@ -250,7 +251,50 @@ def _probe(
     return _grok_windows(data), bool(data.get("partialFailure")), _grok_spend(data)
 
 
-def _claude_account_usage(binary: str, cwd: Path) -> AccountUsage:
+@dataclass(frozen=True, repr=False)
+class _ClaudeLogin:
+    email: str
+    organization: str
+    org_id: str
+    subscription: str
+
+    def matches(self, account: dict[str, Any], usage: dict[str, Any]) -> bool:
+        return (
+            account.get("apiProvider") == "firstParty"
+            and not account.get("apiKeySource")
+            and account.get("email") == self.email
+            and account.get("organization") == self.organization
+            and usage.get("subscription_type") == self.subscription
+            and usage.get("rate_limits_available") is True
+        )
+
+
+def _claude_login(binary: str, cwd: Path, env: dict[str, str]) -> _ClaudeLogin | None:
+    """Compare the native login with the account used by the restricted control process."""
+    try:
+        text = _command_output([binary, "auth", "status", "--json"], cwd, env=env)
+        data = _object(json.loads(text))
+    except (_UsageError, OSError, subprocess.SubprocessError, ValueError, RecursionError):
+        return None
+    if (
+        data.get("loggedIn") is not True
+        or data.get("authMethod") != "claude.ai"
+        or data.get("apiProvider") != "firstParty"
+        or data.get("apiKeySource")
+    ):
+        return None
+    fields: list[str] = []
+    for name in ("email", "orgName", "orgId", "subscriptionType"):
+        value = data.get(name)
+        if not isinstance(value, str) or not value.strip():
+            return None
+        fields.append(value)
+    return _ClaudeLogin(*fields)
+
+
+def _claude_account_usage(
+    binary: str, cwd: Path, *, identify_account: bool = False
+) -> AccountUsage:
     command = [
         binary,
         "--restricted",
@@ -261,7 +305,11 @@ def _claude_account_usage(binary: str, cwd: Path) -> AccountUsage:
         '{"remoteControlAtStartup":false,"disableAllHooks":true}',
     ]
     env = {**os.environ, "DISABLE_AUTOUPDATER": "1", "NO_COLOR": "1"}
-    windows = _claude_control_windows(command, cwd, env)
+    login = _claude_login(binary, cwd, env) if identify_account else None
+    windows, matched = _claude_control_windows(command, cwd, env, login)
+    account_key = None
+    if matched and login is not None and _claude_login(binary, cwd, env) == login:
+        account_key = sha256(f"claude:{login.org_id}:{login.email}".encode()).hexdigest()
     source = "claude get_usage"
     if not windows:
         # Older CLI versions and accounts without structured readings still use /usage.
@@ -275,12 +323,13 @@ def _claude_account_usage(binary: str, cwd: Path) -> AccountUsage:
         status=UsageStatus.AVAILABLE,
         observed_at=datetime.now(UTC),
         windows=windows,
+        account_key=account_key,
     )
 
 
 def _claude_control_windows(
-    command: list[str], cwd: Path, env: dict[str, str]
-) -> tuple[QuotaWindow, ...]:
+    command: list[str], cwd: Path, env: dict[str, str], login: _ClaudeLogin | None
+) -> tuple[tuple[QuotaWindow, ...], bool]:
     # This experimental control exchange asks only for account data. It sends no turn.
     requests = (
         ("initialize", {"subtype": "initialize"}),
@@ -309,11 +358,12 @@ def _claude_control_windows(
             env=env,
         )
     except (OSError, subprocess.SubprocessError):
-        return ()
+        return (), False
     if result.returncode != 0:
-        return ()
+        return (), False
     plan = None
-    limits: dict[str, Any] = {}
+    account: dict[str, Any] = {}
+    usage: dict[str, Any] = {}
     for line in result.stdout.splitlines():
         try:
             frame = _object(json.loads(line))
@@ -327,8 +377,44 @@ def _claude_control_windows(
             account = _object(data.get("account"))
             plan = _label(account.get("planTier")) or _label(account.get("subscriptionType"))
         elif response.get("request_id") == "usage":
-            limits = _object(data.get("rate_limits"))
-    return _claude_structured_windows(limits, plan=plan)
+            usage = data
+    limits = _object(usage.get("rate_limits"))
+    windows = _claude_structured_windows(limits, plan=plan)
+    matched = login is not None and login.matches(account, usage) and _claude_limits_known(limits)
+    return windows, matched
+
+
+def _claude_limits_known(limits: dict[str, Any]) -> bool:
+    """Unrecognized or locked limits must never silently disappear from a binding."""
+    if limits.get("model_scoped") not in (None, []):
+        return False
+    summaries = limits.get("limits", [])
+    if not isinstance(summaries, list):
+        return False
+    kinds = {
+        "session": "five_hour",
+        "weekly_all": "seven_day",
+        "weekly_opus": "seven_day_opus",
+        "weekly_sonnet": "seven_day_sonnet",
+    }
+    for item in summaries:
+        summary = _object(item)
+        if summary.get("scope") is not None or summary.get("locked_reason"):
+            return False
+        kind = summary.get("kind")
+        if not isinstance(kind, str) or kind not in kinds or not limits.get(kinds[kind]):
+            return False
+    known = {key for key, _, _ in _CLAUDE_USAGE_WINDOWS}
+    for key, value in limits.items():
+        if value is None:
+            continue
+        if key in known:
+            window = _object(value)
+            if window.get("locked_reason") or _number(window.get("utilization")) is None:
+                return False
+        elif key.startswith(("five_hour", "seven_day")) and key != "seven_day_breakdown":
+            return False
+    return True
 
 
 def _grok_account_key(binary: str, cwd: Path) -> str | None:

@@ -87,6 +87,18 @@ window's remaining percentage describes headroom. The estimate, when
 available, describes the consumption of similar runs in that window's units.
 Apply your own eligibility, freshness, and paid-usage policy before selection.
 
+For Claude Code, use an explicit supported Sonnet or Opus model, such as
+`claude-sonnet-5.6`. Crossby checks that the Claude.ai login stays the same
+around the structured usage read and matches the account in that session.
+Both the five-hour and weekly limits must report usage and reset times.
+Sonnet and Opus share these limits. Each also observes its own weekly cap
+when present. A switch between models cannot bypass an exhausted shared limit.
+
+Claude pool keys apply within one preview. They do not support charge sampling
+or historical run estimates. Custom credentials, cloud routes, unknown limits,
+and text-only `/usage` readings leave capacity unverified. Enterprise spend
+and paid extra usage remain separate from included quota.
+
 Crossby can bind an included model on supported Grok Build weekly plans and
 an explicit model in a native Antigravity CLI group to their reported pools.
 Composer 2.5 Fast binds for plans that offer it. Grok delta attribution

@@ -175,12 +175,7 @@ def _claude(
     settings: dict[str, str] = {}
     # Lowest precedence first: the user's, the shared project's, the project's own, then the
     # managed settings, which no other level overrides.
-    for path in (
-        _claude_user_settings(environment, home),
-        project / ".claude" / "settings.json",
-        project / ".claude" / "settings.local.json",
-        *_claude_managed_settings(),
-    ):
+    for path in _claude_settings_paths(project, environment, home):
         settings.update(_settings_env(path))
     # A variable in a settings file's ``env`` block wins over the same one in the shell.
     merged = {**environment, **settings}
@@ -197,6 +192,51 @@ def _claude(
     if base_url and not _host_in(base_url, "anthropic.com"):
         raise RouteError(f"ANTHROPIC_BASE_URL {base_url!r} is not an Anthropic address")
     return Route("anthropic", ("anthropic",), source)
+
+
+def _claude_settings_paths(
+    project: Path, environment: Mapping[str, str], home: Path | None
+) -> tuple[Path, ...]:
+    return (
+        _claude_user_settings(environment, home),
+        project / ".claude" / "settings.json",
+        project / ".claude" / "settings.local.json",
+        *_claude_managed_settings(),
+    )
+
+
+def claude_subscription_context(project: Path) -> bool:
+    """Can a native account reading represent a managed launch in this directory?"""
+
+    # The restricted quota probe ignores project settings. A regular launch may
+    # pick up a different credential, model mapping or cloud account from them.
+    def overridden(env: Mapping[str, Any]) -> bool:
+        return any(
+            value
+            and key.upper().startswith(
+                (
+                    "ANTHROPIC_",
+                    "CLAUDE_CODE_USE_",
+                    "CLAUDE_CODE_OAUTH_TOKEN",
+                    "CLAUDE_CODE_API_KEY",
+                    "CLAUDE_CODE_CUSTOM_MODEL",
+                    "CLAUDE_CONFIG_DIR",
+                )
+            )
+            for key, value in env.items()
+        )
+
+    if overridden(os.environ):
+        return False
+    for path in _claude_settings_paths(project, os.environ, None):
+        data = _claude_settings(path)
+        if (
+            data.get("apiKeyHelper")
+            or data.get("modelOverrides")
+            or overridden(data.get("env", {}))
+        ):
+            return False
+    return True
 
 
 def _claude_user_settings(environment: Mapping[str, str], home: Path | None) -> Path:
@@ -513,12 +553,11 @@ def _home(home: Path | None) -> Path:
         raise RouteError(f"cannot find the home folder: {error}") from error
 
 
-def _settings_env(path: Path) -> dict[str, str]:
-    """The ``env`` block of a Claude Code settings file; empty when there is no file."""
-    if not path.exists():
-        return {}
+def _claude_settings(path: Path) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
     except (OSError, UnicodeDecodeError, ValueError) as error:
         raise RouteError(f"cannot read {path}: {error}") from error
     if not isinstance(data, dict):
@@ -526,6 +565,12 @@ def _settings_env(path: Path) -> dict[str, str]:
     block = data.get("env", {})
     if not isinstance(block, dict):
         raise RouteError(f"the env block of {path} is not an object")
+    return data
+
+
+def _settings_env(path: Path) -> dict[str, str]:
+    """The ``env`` block of a Claude Code settings file; empty when there is no file."""
+    block = _claude_settings(path).get("env", {})
     return {str(key): str(value) for key, value in block.items()}
 
 
