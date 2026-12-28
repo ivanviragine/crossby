@@ -27,6 +27,8 @@ GROUPS = (
     "tool",
     "model",
     "effort",
+    "requested_model",
+    "route",
     "observed_model",
     "provider",
     "basis",
@@ -38,6 +40,10 @@ def _key(a: UsageAttempt, by: str) -> str | None:
     detail = a.usage.details if a.usage else None
     if by == "day":
         return a.started_at.date().isoformat()
+    if by == "requested_model":
+        return detail.requested_model if detail else None
+    if by == "route":
+        return " → ".join(detail.route_companies) if detail and detail.route_companies else None
     if by == "observed_model":
         names = {m.model for m in detail.models} if detail else set()
         return next(iter(names)) if len(names) == 1 else "mixed" if names else None

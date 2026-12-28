@@ -420,6 +420,7 @@ def test_estimate_counts_comparable_nonoverlapping_attempts_only(tmp_path, monke
     assert result.exit_code == 0, result.output
     assert "Plus · weekly" in result.stdout
     assert "~3 · 3 samples" in result.stdout
+    assert "Limiting quota" in result.stdout and "low confidence" in " ".join(result.stdout.split())
     assert "About 3 comparable runs left on included quota." in result.stdout
     result = CliRunner().invoke(app, [*args, "--json"])
     assert result.exit_code == 0, result.output

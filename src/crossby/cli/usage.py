@@ -212,6 +212,18 @@ def _show_capacity(target: CapacityTarget, as_json: bool) -> None:
             console.out.print(table)
         if preview.reason:
             console.out.print(Text(preview.reason))
+        limiting = preview.limiting_window
+        if limiting is not None:
+            reading = limiting.reading
+            info = _quota_title(reading) + " · reset " + _reset(reading, now, observed_at)
+            if limiting.estimate:
+                info += f" · {limiting.estimate.confidence} confidence"
+                info += f" · {_quantity(limiting.estimate.sample_count, 'sample')}"
+            console.out.print(Text("Limiting quota · " + info))
+        if preview.history_skipped_records:
+            console.out.print(
+                f"Invalid history records skipped · {preview.history_skipped_records}"
+            )
         runs = preview.estimated_runs_left
         if runs == 0:
             console.out.print("Estimated included runs left · 0")

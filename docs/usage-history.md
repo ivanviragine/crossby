@@ -127,8 +127,12 @@ can account for missing evidence.
 ## Compare usage across projects
 
 Use `crossby stats --all-projects --group-by day --json` for UTC buckets.
-Other dimensions are project, app, workflow, tool, model (requested), observed_model,
-effort, provider, basis and version. Each field counts contributing invocations over
+Other dimensions include project, app, workflow, tool, effort, provider, basis
+and version. The legacy model field is the label supplied by the caller.
+Use requested_model for the configured model, observed_model for the model in
+the response and route for the companies indicated by the launch settings.
+Old attempts may lack those fields. A configured route does not prove which
+company served or billed the request. Each field counts contributing invocations over
 all attempts. Elapsed p90 uses nearest rank. Mixed-model calls stay in one group.
 USD is the amount the tool reported. The list basis indicates a list-price
 equivalent. Unknown, mixed and list bases cannot establish an invoice.
@@ -147,3 +151,23 @@ For Codex, have an existing SessionStart hook forward the native session ID,
 cwd and source to `api.record_codex_start`. Crossby installs no hooks.
 Missing or ambiguous evidence yields no reading. These snapshots are cumulative
 and must be recorded with session scope.
+
+## Check an owner subtotal against local history
+
+In the owning checkout, export a private report from a completed review using
+`magoo report 1 --json --usage-members` or
+`comitia report 1 --json --usage-members`. Save it to a private file outside
+the checkout. The report can contain sensitive review material and member IDs.
+
+```sh
+crossby stats --all-projects --project . --reconcile /private/path/owner.json --group-by tool
+```
+
+The owner subtotal is authoritative. The optional breakdown describes those
+same dollars. It appears only for complete frozen membership when the project,
+app, attempt IDs, outcomes, reported counts and per-call amounts reconcile.
+An explicitly unpriced member must also be unpriced in history. Missing
+prices stay unknown. A complete match covers the original review only.
+Magoo follow-ups stay in the owner report. Use `--json` to inspect the
+status. Incomplete, missing or conflicting evidence leaves the owner subtotal
+alone. A withheld report exposes only its status. No report data is imported.

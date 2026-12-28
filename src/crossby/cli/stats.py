@@ -58,6 +58,15 @@ def stats(
     group_by: Annotated[
         str | None, typer.Option("--group-by", help="History dimension: " + ", ".join(GROUPS))
     ] = None,
+    reconcile: Annotated[
+        Path | None,
+        typer.Option(
+            "--reconcile",
+            exists=True,
+            dir_okay=False,
+            help="Inspect a local owner report exported with --usage-members.",
+        ),
+    ] = None,
     as_json: Annotated[
         bool, typer.Option("--json", help="Print machine-readable run history.")
     ] = False,
@@ -72,10 +81,18 @@ def stats(
             raise typer.BadParameter(
                 "--all-projects cannot be combined with a transcript or session."
             )
+        if reconcile is not None:
+            if project is None or since is not None or until is not None:
+                raise typer.BadParameter(
+                    "--reconcile needs --project and the full history without date filters."
+                )
+            _inspect_report(reconcile, project, group_by or "tool", as_json)
+            return
         _show_history(project, since, until, as_json, group_by)
         return
     if (
         group_by is not None
+        or reconcile is not None
         or project is not None
         or since is not None
         or until is not None
@@ -174,6 +191,35 @@ def stats(
                 tokens += f" ({mb.premium_requests} premium)"
             breakdown_rows.append((mb.model, tokens))
         console.summary_table(breakdown_rows, title="Per-Model Breakdown")
+
+
+def _inspect_report(path: Path, project: Path, by: str, as_json: bool) -> None:
+    from crossby.services.usage_reconcile import reconcile
+
+    if by not in GROUPS:
+        raise typer.BadParameter("Choose --group-by from " + ", ".join(GROUPS))
+    try:
+        result = reconcile(path, project, by)
+    except (ValueError, UsageHistoryError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    if as_json:
+        typer.echo(json.dumps(result))
+        return
+    console.out.print(Text("Local evidence · " + result["status"].replace("_", " ")))
+    if result["status"] == "withheld":
+        return
+    amount = result["reported_cost_usd"]
+    console.out.print(
+        Text(f"Owner subtotal · {amount} USD" if amount is not None else "Owner subtotal unknown")
+    )
+    for group in result.get("groups", []):
+        metric = group["metrics"]["reported_cost_usd"]
+        console.out.print(
+            Text(
+                f"  {by} · {group['key'] or 'unknown'} · {metric['value'] or '—'} USD "
+                f"({metric['reported']}/{group['attempts']} priced)"
+            )
+        )
 
 
 def _date_boundary(value: str | None, option: str) -> datetime | None:

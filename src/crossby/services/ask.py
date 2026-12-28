@@ -16,6 +16,7 @@ from __future__ import annotations
 import queue
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from enum import StrEnum
 from pathlib import Path
 from time import monotonic
@@ -681,7 +682,13 @@ def _provenance(
 
 
 def _usage(
-    tool: AIToolID, usage: TokenUsage | None, *, enriched: bool = False, version: str | None = None
+    tool: AIToolID,
+    usage: TokenUsage | None,
+    *,
+    enriched: bool = False,
+    version: str | None = None,
+    requested_model: str | None = None,
+    companies: tuple[str, ...] = (),
 ) -> UsageReport | None:
     if usage is None:
         return None
@@ -698,14 +705,21 @@ def _usage(
     if enriched:
         if usage.details is not None:
             details = usage.details.model_copy(update={"installed_version": version})
-        elif usage.model_breakdown or version:
+        else:
+            details = UsageDetails(installed_version=version)
+        if not details.models and usage.model_breakdown:
             models = []
             for item in usage.model_breakdown:
                 try:
                     models.append(ModelUsage(model=item.model))
                 except ValueError:
                     continue
-            details = UsageDetails(models=tuple(models), installed_version=version)
+            details = details.model_copy(update={"models": tuple(models)})
+        # An unsupported model label must not erase valid routing data or counters.
+        with suppress(ValueError):
+            details = UsageDetails(**{**details.model_dump(), "route_companies": companies})
+        with suppress(ValueError):
+            details = UsageDetails(**{**details.model_dump(), "requested_model": requested_model})
     if all(value is None for value in fields) and details is None:
         return None
     return UsageReport(
@@ -805,6 +819,7 @@ def _result_from_session(
     *,
     duration: float,
     runner: SessionRunner,
+    companies: tuple[str, ...] = (),
     error: str | None = None,
 ) -> AskResult:
     tool = request.backend.tool
@@ -824,7 +839,14 @@ def _result_from_session(
         error=error,
         duration_seconds=duration,
         workspace_unchanged=unchanged,
-        usage=_usage(tool, result.usage, enriched=request.usage_details, version=result.version),
+        usage=_usage(
+            tool,
+            result.usage,
+            enriched=request.usage_details,
+            version=result.version,
+            requested_model=request.backend.model,
+            companies=companies,
+        ),
         restrictions=runner.restrictions(tool, session, result.version),
         provenance=_provenance(request, result),
         denials=result.denials,
@@ -896,6 +918,15 @@ def run_ask(
             provenance=_provenance(request, None),
             **_delivery(request),
         )
+    companies: tuple[str, ...] = ()
+    if request.usage_details:
+        from crossby.routes import RouteError, route
+
+        # Configured routing is optional context. It never proves billing.
+        with suppress(RouteError, OSError, ValueError, RuntimeError):
+            companies = route(
+                request.backend.tool, request.backend.model, project=workspace.path
+            ).companies
     try:
         result = active.run(request.backend.tool, session, cancel)
     except HeadlessAdapterContractError as exc:
@@ -924,9 +955,12 @@ def run_ask(
             partial,
             duration=clock() - started,
             runner=active,
+            companies=companies,
             error=f"{request.backend.tool.value}: {exc}",
         )
-    return _result_from_session(request, session, result, duration=clock() - started, runner=active)
+    return _result_from_session(
+        request, session, result, duration=clock() - started, runner=active, companies=companies
+    )
 
 
 def run_preflight(
