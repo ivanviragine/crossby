@@ -42,6 +42,14 @@ if scenario == "unknown":
     display("UNRECOGNIZED STARTUP")
     (root / "unexpected-input").write_bytes(os.read(0, 100))
     raise SystemExit(3)
+if scenario == "current_update":
+    display(
+        "Update available · 0.162.1 → 0.163.0\n"
+        "Release notes: https://github.com/openai/codex/releases/latest\n"
+        "\u203a 1. Update now (runs `npm install -g @openai/codex`)\n"
+        "  2. Skip\n  3. Skip until next version\nenter continue · esc skip"
+    )
+    assert os.read(0, 1) == b"2"
 if scenario == "trust":
     display("Do you trust the contents of this directory?")
     assert os.read(0, 1) == b"y"

@@ -90,6 +90,7 @@ def failure_details(root: Path, child) -> str:
         "current_body_heading",
         "trust",
         "current_trust",
+        "current_update",
         "reply",
         "exit_race",
     ],
@@ -97,6 +98,11 @@ def failure_details(root: Path, child) -> str:
 def test_native_ui_prompt_once_resize_input_and_exit(tmp_path: Path, scenario: str) -> None:
     child = spawn(tmp_path, scenario)
     try:
+        if scenario == "current_update":
+            child.expect_exact("enter continue · esc skip")
+            assert not (tmp_path / "events").exists()
+            assert not (tmp_path / "message").exists()
+            child.send("2")
         if scenario == "trust":
             child.expect_exact("Do you trust the contents of this directory?")
             child.send("y")

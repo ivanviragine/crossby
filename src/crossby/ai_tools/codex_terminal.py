@@ -68,6 +68,31 @@ class _Phase(StrEnum):
     ACTIVE = "interactive"
 
 
+def _update_picker(screen: str) -> bool:
+    """Only a complete native picker permits input. A narrow terminal wraps the URL."""
+    compact = "".join(screen.split())
+    version = r"\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?"
+    header = re.match(
+        rf"Updateavailable·{version}→{version}"
+        r"Releasenotes:https://github\.com/openai/codex/releases/latest",
+        compact,
+    )
+    footer = "entercontinue·escskip"
+    if not header or not compact.endswith(footer):
+        return False
+    options = compact[header.end() : -len(footer)]
+    if options.count("\u203a") != 1:
+        return False
+    # Short screens show arrows in place of the rows above or below the selection.
+    rows = (r"1\.Updatenow\(runs`[^`]+`\)", r"2\.Skip", r"3\.Skipuntilnextversion")
+    for first in range(3):
+        for last in range(first + 1, 4):
+            visible = "".join("\u203a?" + row for row in rows[first:last])
+            if re.fullmatch(("↑" if first else "") + visible + ("↓" if last < 3 else ""), options):
+                return True
+    return False
+
+
 class _Startup:
     """Bounded state machine driven by reconstructed terminal screen updates."""
 
@@ -141,8 +166,11 @@ class _Startup:
             and composer in {"1. Trust and continue", "2. Quit"}
             and footer.strip() == "enter continue · esc quit"
         )
-        blocked = legacy_trust or login or folder_access
-        self.user_screen = self.phase is _Phase.READY and (legacy_trust or login or modern_trust)
+        update = normalized.startswith("Update available")
+        blocked = legacy_trust or login or folder_access or update
+        self.user_screen = self.phase is _Phase.READY and (
+            _update_picker(normalized) if update else legacy_trust or login or modern_trust
+        )
         if blocked and self.phase in {_Phase.READY, _Phase.COMMAND, _Phase.PLAN}:
             return b""
         if self.phase is _Phase.READY:
