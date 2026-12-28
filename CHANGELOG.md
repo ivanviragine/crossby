@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.93.0](https://github.com/ivanviragine/crossby/compare/v0.92.0...v0.93.0) (2026-12-28)
+
+
+### Features
+
+* verify Claude Code subscription quota for Sonnet and Opus ([#356](https://github.com/ivanviragine/crossby/issues/356)) ([e9fa61b](https://github.com/ivanviragine/crossby/commit/e9fa61b83f424c6b2ad54109542e8c3bf6f0e11b))
+
+
+### Bug Fixes
+
+* improve Claude and Cursor account usage readings ([#354](https://github.com/ivanviragine/crossby/issues/354)) ([a170aab](https://github.com/ivanviragine/crossby/commit/a170aab84df064377e40be029c781bad5e453d27))
+
 ## [0.92.0](https://github.com/ivanviragine/crossby/compare/v0.91.0...v0.92.0) (2026-12-28)
 
 
