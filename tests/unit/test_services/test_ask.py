@@ -897,3 +897,28 @@ def test_request_route_and_observed_model_stay_distinct(tmp_path, monkeypatch):
     assert detail.requested_model == "opus" and detail.models[0].model == "observed-v1"
     assert detail.route_companies == ("aws", "anthropic") and detail.provider is None
     assert detail.reasoning_tokens == 10
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["grok-4.7[fast=false]", "grok-4.7[fast=false,reasoning_effort=medium]", "unsupported label"],
+)
+def test_inline_parameters_and_routing_validate_independently(model):
+    result = ask_service._usage(
+        AIToolID.GROK,
+        TokenUsage(input_tokens=42),
+        enriched=True,
+        requested_model=model,
+        companies=("xai",),
+    )
+    assert result.input_tokens == 42 and result.details.route_companies == ("xai",)
+    expected = None if model == "unsupported label" else model
+    assert result.details.requested_model == expected
+    other = ask_service._usage(
+        AIToolID.GROK,
+        TokenUsage(input_tokens=42),
+        enriched=True,
+        requested_model=model,
+        companies=("invalid route",),
+    )
+    assert other.details.requested_model == expected and not other.details.route_companies

@@ -715,15 +715,11 @@ def _usage(
                 except ValueError:
                     continue
             details = details.model_copy(update={"models": tuple(models)})
-        # A free-form route name must not erase valid counters.
+        # An unsupported model label must not erase valid routing data or counters.
         with suppress(ValueError):
-            details = UsageDetails(
-                **{
-                    **details.model_dump(),
-                    "requested_model": requested_model,
-                    "route_companies": companies,
-                }
-            )
+            details = UsageDetails(**{**details.model_dump(), "route_companies": companies})
+        with suppress(ValueError):
+            details = UsageDetails(**{**details.model_dump(), "requested_model": requested_model})
     if all(value is None for value in fields) and details is None:
         return None
     return UsageReport(
