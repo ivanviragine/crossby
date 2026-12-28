@@ -307,6 +307,12 @@
     if (typeof win.used_percent === "number" && Number.isFinite(win.used_percent)) {
       return win.used_percent;
     }
+    if (
+      win.used === null || win.used === undefined || win.used === "" ||
+      win.limit === null || win.limit === undefined || win.limit === ""
+    ) {
+      return null;
+    }
     const used = Number(win.used);
     const limit = Number(win.limit);
     if (Number.isFinite(used) && Number.isFinite(limit) && limit > 0) {
@@ -862,21 +868,30 @@
   });
   unpairBtn.addEventListener("click", async () => {
     const token = getToken();
-    unpairBtn.disabled = true;
-    try {
-      if (token) {
-        await fetch("/v1/unpair", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}` },
-          cache: "no-store",
-        });
-      }
-    } catch {
-      // Clear local state regardless.
-    } finally {
-      unpairBtn.disabled = false;
+    if (!token) {
       clearAuth();
       showPairScreen("Device disconnected.");
+      return;
+    }
+    unpairBtn.disabled = true;
+    try {
+      const res = await fetch("/v1/unpair", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      if (!res.ok && res.status !== 401) {
+        statusBanner.textContent = `Could not disconnect (HTTP ${res.status}). Local credentials were kept so you can retry.`;
+        statusBanner.hidden = false;
+        return;
+      }
+      clearAuth();
+      showPairScreen("Device disconnected.");
+    } catch {
+      statusBanner.textContent = "Could not reach relay to disconnect. Local credentials were kept so you can retry.";
+      statusBanner.hidden = false;
+    } finally {
+      unpairBtn.disabled = false;
     }
   });
 

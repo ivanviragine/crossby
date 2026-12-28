@@ -123,42 +123,17 @@ The Cursor row is marked as a saved reading and requires a current billing
 period. An X Subscription can share a weekly quota across the two clients.
 [Billing dashboard](https://grok.com/dashboard/billing) · [Usage and limits](https://docs.grok.com/build/agents-window/help/models-and-usage/usage-limits)
 
-### macOS menu bar app
+### macOS menu bar & mobile PWA
 
-A native SwiftUI/AppKit companion app lives in
-[`macos/CrossbyUsageBar/`](https://github.com/ivanviragine/crossby/blob/main/macos/CrossbyUsageBar/README.md).
-It shows every active tool's icon and inline `session/overall%` quota in the top
-menu bar (with colored warnings at 80%, 90%, and 95%), and opens a compact
-popover with per-window progress bars, reset-horizon colors, external links to
-each provider's web usage dashboard, credit/request counts, paid usage, tool
-reordering synced to paired phones, an owner-only cache
-(`~/.crossby/usage-cache.json`), configurable refresh intervals,
-wake-from-sleep refreshes, and optional Launch at Login.
+Install the native SwiftUI/AppKit menu bar app ([docs](https://github.com/ivanviragine/crossby/blob/main/macos/CrossbyUsageBar/README.md)) on macOS 14+ with Swift Command Line Tools (`xcode-select --install`):
 
 ```bash
 crossby bar install
-```
-
-Or without cloning the repo:
-
-```bash
+# or without cloning:
 curl -fsSL https://raw.githubusercontent.com/ivanviragine/crossby/main/macos/CrossbyUsageBar/install.sh | bash
 ```
 
-Requires macOS 14+, Swift Command Line Tools (`xcode-select --install`), and
-`crossby` installed on `PATH`. It builds locally with zero external
-dependencies and ad-hoc signs the app (no Xcode project or Gatekeeper prompt).
-
-### Mobile access (Cloudflare Worker relay + PWA)
-
-To view your Mac's quota on iOS or Android without opening any inbound ports on
-your machine, deploy the optional outbound-only relay in
-[`relay/`](https://github.com/ivanviragine/crossby/blob/main/relay/README.md)
-(Cloudflare Workers + D1 free tier). `Crossby Usage.app` pushes snapshots over
-HTTPS using an `ADMIN_TOKEN` stored in macOS Keychain, mints 5-minute one-time
-QR pairing codes delivered via URL fragment (`/#pair=...`), and manages
-revocable read-only per-device tokens for the installable mobile PWA (or any
-client such as Scriptable/Shortcuts/KWGT).
+It builds locally (no Xcode or Gatekeeper prompt) and displays inline `session/overall%` quotas, reset-horizon colors, provider links, and synced tool ordering. For iOS/Android access without opening inbound ports, deploy the optional free-tier Cloudflare Worker + D1 relay and installable PWA in [`relay/`](https://github.com/ivanviragine/crossby/blob/main/relay/README.md) with Keychain-stored `ADMIN_TOKEN` and one-time QR pairing (`/#pair=...`).
 
 ## Report usage across projects
 
