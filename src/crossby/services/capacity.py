@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from crossby.ai_tools.account_usage import USAGE_TOOLS, AccountScope, read_capacity_usage
 from crossby.ai_tools.antigravity_cli import antigravity_quota_model
+from crossby.data import get_models_for_tool
 from crossby.models.ai import AIToolID
 from crossby.models.capacity import (
     CapacityEstimate,
@@ -22,7 +23,7 @@ from crossby.models.capacity import (
 )
 from crossby.models.usage import AccountUsage, QuotaCharge, QuotaSpend, QuotaWindow, UsageStatus
 from crossby.models.usage_history import UsageAttempt, UsageHistoryReport
-from crossby.routes import RouteError, route
+from crossby.routes import RouteError, claude_subscription_context, route
 from crossby.services.usage_history import UsageHistoryError, query_usage_attempts
 
 _GROK_INCLUDED_MODELS = frozenset({"grok-4.7", "grok-4.6", "grok-4.5", "composer-2.5"})
@@ -71,6 +72,11 @@ def _context_can_bind(target: CapacityTarget) -> bool:
         return False
     if any(os.environ.get(name) for name in _AUTH_OVERRIDES.get(target.tool, ())):
         return False
+    if target.tool is AIToolID.CLAUDE:
+        try:
+            return claude_subscription_context(target.working_dir)
+        except (RouteError, OSError, RecursionError):
+            return False
     if target.tool is not AIToolID.GROK:
         return True
     try:
@@ -95,7 +101,37 @@ def _grok_included_model(model: str) -> bool:
     return base in _GROK_INCLUDED_MODELS
 
 
+def _claude_windows(model: str, usage: AccountUsage) -> tuple[QuotaWindow, ...]:
+    """Bind included limits only. Paid spend is never additional headroom."""
+    if not usage.account_key or usage.source != "claude get_usage":
+        return ()
+    family = next(
+        (
+            name.split("-")[1]
+            for name in get_models_for_tool("claude")
+            if name.startswith(("claude-opus-", "claude-sonnet-"))
+            and model in (name, name.replace(".", "-"))
+        ),
+        None,
+    )
+    if family is None:
+        return ()
+    required = {"five_hour", "seven_day"}
+    relevant = required | {f"seven_day_{family}"}
+    windows = tuple(w for w in usage.windows if w.window_id in relevant)
+    ids = {w.window_id for w in windows}
+    if not required.issubset(ids) or len(ids) != len(windows):
+        return ()
+    if any(
+        w.pool_id != "claude-code" or w.resets_at is None or w.used_percent is None for w in windows
+    ):
+        return ()
+    return windows
+
+
 def _matching_windows(target: CapacityTarget, usage: AccountUsage) -> tuple[QuotaWindow, ...]:
+    if target.tool is AIToolID.CLAUDE:
+        return _claude_windows(target.model, usage)
     if target.tool is AIToolID.GROK:
         if usage.account_key is None:
             return ()
