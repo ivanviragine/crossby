@@ -1,4 +1,4 @@
-const CACHE_NAME = "crossby-usage-shell-v9";
+const CACHE_NAME = "crossby-usage-shell-v10";
 const SHELL_ASSETS = [
   "/",
   "/styles.css",

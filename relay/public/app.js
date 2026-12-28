@@ -67,6 +67,8 @@
   let deviceMeta = loadStoredJSON(STORAGE_DEVICE);
   let localOrder = loadStoredOrder();
   let isRefreshing = false;
+  let activeUsageAbort = null;
+  let authEpoch = 0;
   let refreshTimer = null;
   let tickTimer = null;
   let lastError = null;
@@ -90,6 +92,14 @@
   }
 
   function clearAuth() {
+    authEpoch += 1;
+    stopTimers();
+    if (activeUsageAbort) {
+      activeUsageAbort.abort();
+      activeUsageAbort = null;
+    }
+    isRefreshing = false;
+    refreshBtn.classList.remove("is-spinning");
     try {
       localStorage.removeItem(STORAGE_TOKEN);
       localStorage.removeItem(STORAGE_DEVICE);
@@ -99,6 +109,7 @@
     }
     snapshot = null;
     deviceMeta = null;
+    lastError = null;
   }
 
   function getToken() {
@@ -745,6 +756,10 @@
   async function fetchUsage() {
     const token = getToken();
     if (!token || isRefreshing) return;
+    const epoch = authEpoch;
+    const controller = new AbortController();
+    const isCurrent = () => authEpoch === epoch && getToken() === token;
+    activeUsageAbort = controller;
     isRefreshing = true;
     refreshBtn.classList.add("is-spinning");
     try {
@@ -752,7 +767,9 @@
         method: "GET",
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
+        signal: controller.signal,
       });
+      if (!isCurrent()) return;
       if (res.status === 401) {
         clearAuth();
         showPairScreen("This device was disconnected. Pair it again from your Mac.");
@@ -770,6 +787,7 @@
         return;
       }
       const data = await res.json();
+      if (!isCurrent()) return;
       snapshot = {
         fetched_at: data.fetched_at || null,
         received_at: data.received_at || null,
@@ -784,11 +802,15 @@
       lastError = null;
       renderDashboard();
     } catch {
+      if (!isCurrent() || controller.signal.aborted) return;
       lastError = "Network error";
       renderDashboard();
     } finally {
-      isRefreshing = false;
-      refreshBtn.classList.remove("is-spinning");
+      if (activeUsageAbort === controller) {
+        activeUsageAbort = null;
+        isRefreshing = false;
+        refreshBtn.classList.remove("is-spinning");
+      }
     }
   }
 
@@ -833,6 +855,13 @@
         pairNotice.hidden = false;
         return;
       }
+      authEpoch += 1;
+      if (activeUsageAbort) {
+        activeUsageAbort.abort();
+        activeUsageAbort = null;
+      }
+      isRefreshing = false;
+      refreshBtn.classList.remove("is-spinning");
       localStorage.setItem(STORAGE_TOKEN, data.token);
       deviceMeta = { id: data.device_id, label: data.label };
       saveStoredJSON(STORAGE_DEVICE, deviceMeta);
