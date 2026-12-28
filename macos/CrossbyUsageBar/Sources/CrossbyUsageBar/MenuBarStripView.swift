@@ -8,44 +8,50 @@ struct MenuBarStripView: View {
 
     var body: some View {
         let dark = colorScheme == .dark
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
+            CrossbyLogoView(size: 15)
+
             if items.isEmpty {
-                HStack(spacing: 4) {
-                    Image(systemName: hasError ? "exclamationmark.triangle.fill" : "gauge.with.dots.needle.33percent")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(hasError ? UsagePalette.statusColor(for: 92, dark: dark) : UsagePalette.primaryInk(dark: dark))
-                    Text(hasError ? "AI !" : (isRefreshing ? "…" : "AI —"))
-                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                HStack(spacing: 3.5) {
+                    if hasError {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(UsagePalette.statusColor(for: 92, dark: dark))
+                    }
+                    Text(hasError ? "!" : (isRefreshing ? "…" : "—"))
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
                         .foregroundStyle(UsagePalette.primaryInk(dark: dark))
                 }
             } else {
+                RoundedRectangle(cornerRadius: 0.5)
+                    .fill(dark ? Color.white.opacity(0.26) : Color.black.opacity(0.18))
+                    .frame(width: 1, height: 12)
+                    .padding(.horizontal, 1)
+
                 ForEach(items) { item in
-                    let pill = UsagePalette.warningPillStyle(for: item.percent, dark: dark)
-                    HStack(spacing: 3.5) {
-                        ToolIconView(toolId: item.toolId, size: 12.5)
-                        Text(String(format: "%.0f%%", item.percent))
-                            .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(UsagePalette.statusColor(for: item.percent, dark: dark))
-                    }
-                    .padding(.horizontal, pill == nil ? 1.5 : 5.5)
-                    .padding(.vertical, pill == nil ? 0 : 2)
-                    .background {
-                        if let pill {
-                            Capsule(style: .continuous)
-                                .fill(pill.fill)
+                    HStack(spacing: 3) {
+                        ToolIconView(toolId: item.toolId, size: 12)
+                        HStack(spacing: 0) {
+                            if let secondary = item.secondaryPercent {
+                                Text(String(format: "%.0f", item.primaryPercent))
+                                    .foregroundStyle(UsagePalette.statusColor(for: item.primaryPercent, dark: dark))
+                                Text("/")
+                                    .foregroundStyle(UsagePalette.secondaryInk(dark: dark).opacity(0.7))
+                                Text(String(format: "%.0f%%", secondary))
+                                    .foregroundStyle(UsagePalette.statusColor(for: secondary, dark: dark))
+                            } else {
+                                Text(String(format: "%.0f%%", item.primaryPercent))
+                                    .foregroundStyle(UsagePalette.statusColor(for: item.primaryPercent, dark: dark))
+                            }
                         }
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                     }
-                    .overlay {
-                        if let pill {
-                            Capsule(style: .continuous)
-                                .strokeBorder(pill.stroke, lineWidth: 0.75)
-                        }
-                    }
+                    .padding(.horizontal, 1.5)
                 }
             }
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 3)
         .frame(height: 22)
         .fixedSize(horizontal: true, vertical: true)
     }

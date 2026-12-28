@@ -47,6 +47,22 @@ final class UsageStore: ObservableObject {
     @Published private(set) var didCopyJSON = false
     @Published private(set) var launchAtLogin = false
     @Published private(set) var refreshInterval: TimeInterval = 300
+    @Published private(set) var toolOrder: [String] = UsageReading.displayOrder
+    @Published var showingDevices = false
+    @Published var showingToolOrder = false
+
+    // Relay sync & paired devices state
+    @Published private(set) var relayURLString: String = ""
+    @Published private(set) var isRelayConfigured = false
+    @Published private(set) var isSyncingRelay = false
+    @Published private(set) var lastSyncedAt: Date?
+    @Published private(set) var lastSyncError: String?
+    @Published private(set) var devices: [PairedDevice] = []
+    @Published private(set) var activePairing: PairingTicket?
+    @Published private(set) var pairingError: String?
+
+    private static let relayURLDefaultsKey = "crossby.relay.baseURL"
+    private static let toolOrderDefaultsKey = "crossby.tools.order"
 
     nonisolated static let cacheURL: URL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".crossby", isDirectory: true)
@@ -55,15 +71,15 @@ final class UsageStore: ObservableObject {
     nonisolated(unsafe) private var timer: Timer?
     nonisolated(unsafe) private var wakeObserver: NSObjectProtocol?
     private var rawCacheData: Data?
+    private var cachedAdminToken: String?
+    private var isLoadingRelayToken = false
     private var copyResetTask: Task<Void, Never>?
+    private var pairingPollTask: Task<Void, Never>?
 
     var onChange: (() -> Void)?
 
     var menuBarItems: [MenuBarItem] {
-        readings.compactMap { reading in
-            guard let peak = reading.peakPercent else { return nil }
-            return MenuBarItem(toolId: reading.tool, percent: peak)
-        }
+        readings.compactMap(\.menuBarItem)
     }
 
     var activeReadings: [UsageReading] {
@@ -74,11 +90,27 @@ final class UsageStore: ObservableObject {
         readings.filter { !$0.hasActiveCard }
     }
 
-    init(autoStart: Bool = true) {
+    var orderedToolIDs: [String] {
+        Self.mergedOrder(toolOrder, readings: readings)
+    }
+
+    var hasCustomToolOrder: Bool {
+        let current = orderedToolIDs
+        let defaults = Self.mergedOrder(UsageReading.displayOrder, readings: readings)
+        return current != defaults
+    }
+
+    init(autoStart: Bool = true, loadRelay: Bool = true) {
         self.launchAtLogin = Self.readLaunchAtLoginState()
+        let savedOrder = UserDefaults.standard.stringArray(forKey: Self.toolOrderDefaultsKey) ?? UsageReading.displayOrder
+        self.toolOrder = Self.mergedOrder(savedOrder, readings: [])
         loadCache()
         if autoStart {
             start()
+        }
+        // Read Keychain off init so a pending macOS Keychain dialog can never freeze startup or local refreshes.
+        if loadRelay {
+            loadRelayConfigNonBlocking()
         }
     }
 
@@ -88,6 +120,7 @@ final class UsageStore: ObservableObject {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
         }
         copyResetTask?.cancel()
+        pairingPollTask?.cancel()
     }
 
     func start() {
@@ -122,11 +155,54 @@ final class UsageStore: ObservableObject {
     func loadCache() {
         guard let data = try? Data(contentsOf: Self.cacheURL) else { return }
         guard let payload = try? JSONDecoder().decode(UsageCachePayload.self, from: data) else { return }
-        self.readings = UsageReading.sorted(payload.readings)
+        self.toolOrder = Self.mergedOrder(self.toolOrder, readings: payload.readings)
+        self.readings = UsageReading.sorted(payload.readings, order: self.toolOrder)
         self.lastUpdated = DateParsing.parseISO8601(payload.fetchedAt)
         self.rawCacheData = data
         self.isUsingCache = true
         onChange?()
+    }
+
+    func moveTool(id: String, delta: Int) {
+        var order = orderedToolIDs
+        guard let idx = order.firstIndex(of: id) else { return }
+        let target = idx + delta
+        guard target >= 0 && target < order.count else { return }
+        order.swapAt(idx, target)
+        applyToolOrder(order)
+    }
+
+    func resetToolOrder() {
+        applyToolOrder(Self.mergedOrder(UsageReading.displayOrder, readings: readings))
+    }
+
+    private func applyToolOrder(_ order: [String]) {
+        self.toolOrder = order
+        UserDefaults.standard.set(order, forKey: Self.toolOrderDefaultsKey)
+        self.readings = UsageReading.sorted(self.readings, order: order)
+        if let lastUpdated {
+            if let updated = Self.writeCacheAtomically(
+                readings: self.readings,
+                fetchedAt: lastUpdated,
+                toolOrder: order
+            ) {
+                self.rawCacheData = updated
+            }
+        }
+        self.rawCacheData = nil // Ensure currentSnapshotData() encodes the updated tool_order.
+        onChange?()
+        syncRelayNow()
+    }
+
+    private static func mergedOrder(_ preferred: [String], readings: [UsageReading]) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for id in preferred + UsageReading.displayOrder + readings.map(\.tool) {
+            if !id.isEmpty && seen.insert(id).inserted {
+                result.append(id)
+            }
+        }
+        return result
     }
 
     func refresh() {
@@ -144,7 +220,8 @@ final class UsageStore: ObservableObject {
             self.isRefreshing = false
             switch outcome {
             case .success(let result):
-                let sorted = UsageReading.sorted(result.readings)
+                self.toolOrder = Self.mergedOrder(self.toolOrder, readings: result.readings)
+                let sorted = UsageReading.sorted(result.readings, order: self.toolOrder)
                 let hasWindows = sorted.contains { !$0.windows.isEmpty }
                 if result.exitCode == 0 || hasWindows || self.readings.isEmpty {
                     self.readings = sorted
@@ -153,11 +230,13 @@ final class UsageStore: ObservableObject {
                     self.lastError = result.exitCode == 0 ? nil : "No active quota readings returned"
                     if result.exitCode == 0 {
                         if let cached = Self.writeCacheAtomically(
-                            readings: result.readings,
-                            fetchedAt: result.fetchedAt
+                            readings: sorted,
+                            fetchedAt: result.fetchedAt,
+                            toolOrder: self.toolOrder
                         ) {
                             self.rawCacheData = cached
                         }
+                        self.syncRelayNow()
                     }
                 } else {
                     self.isUsingCache = true
@@ -178,17 +257,10 @@ final class UsageStore: ObservableObject {
         pasteboard.clearContents()
 
         let text: String
-        if let rawCacheData, let str = String(data: rawCacheData, encoding: .utf8) {
+        if let encoded = currentSnapshotData(), let str = String(data: encoded, encoding: .utf8) {
             text = str
         } else {
-            let payload = UsageCachePayload(
-                fetchedAt: lastUpdated.map(DateParsing.formatISO8601),
-                readings: readings
-            )
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let encoded = (try? encoder.encode(payload)) ?? Data("{}".utf8)
-            text = String(data: encoded, encoding: .utf8) ?? "{}"
+            text = "{}"
         }
         pasteboard.setString(text, forType: .string)
         didCopyJSON = true
@@ -224,6 +296,185 @@ final class UsageStore: ObservableObject {
 
     private static func readLaunchAtLoginState() -> Bool {
         SMAppService.mainApp.status == .enabled
+    }
+
+    // MARK: - Relay Sync & Connected Devices
+
+    private func loadRelayConfigNonBlocking() {
+        let savedURL = UserDefaults.standard.string(forKey: Self.relayURLDefaultsKey) ?? ""
+        relayURLString = savedURL
+        guard RelayClient.validateBaseURL(savedURL) != nil else {
+            isRelayConfigured = false
+            return
+        }
+        isRelayConfigured = true
+        guard !isLoadingRelayToken, cachedAdminToken == nil else { return }
+        isLoadingRelayToken = true
+        Task {
+            let token = await Task.detached(priority: .utility) {
+                KeychainStore.readToken()
+            }.value
+            self.isLoadingRelayToken = false
+            if let token, !token.isEmpty {
+                self.cachedAdminToken = token
+                self.lastSyncError = nil
+                self.syncRelayNow()
+            } else {
+                self.lastSyncError = "Approve Keychain access or re-enter your admin token."
+            }
+        }
+    }
+
+    private func makeRelayClient() -> RelayClient? {
+        guard let url = RelayClient.validateBaseURL(relayURLString),
+              let token = cachedAdminToken,
+              !token.isEmpty else {
+            return nil
+        }
+        return RelayClient(baseURL: url, adminToken: token)
+    }
+
+    private func currentSnapshotData() -> Data? {
+        guard !readings.isEmpty else { return nil }
+        let payload = UsageCachePayload(
+            fetchedAt: lastUpdated.map(DateParsing.formatISO8601),
+            readings: UsageReading.sorted(readings, order: toolOrder),
+            toolOrder: orderedToolIDs
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try? encoder.encode(payload)
+    }
+
+    func configureRelay(urlString: String, token: String) async -> String? {
+        guard let validURL = RelayClient.validateBaseURL(urlString) else {
+            return RelayClientError.invalidURL.localizedDescription
+        }
+        let cleanToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleanToken.count >= 16 else {
+            return "Admin token must be at least 16 characters."
+        }
+        let client = RelayClient(baseURL: validURL, adminToken: cleanToken)
+        do {
+            let fetchedDevices = try await client.listDevices()
+            guard KeychainStore.saveToken(cleanToken) else {
+                return "Could not save admin token in macOS Keychain."
+            }
+            UserDefaults.standard.set(validURL.absoluteString, forKey: Self.relayURLDefaultsKey)
+            relayURLString = validURL.absoluteString
+            cachedAdminToken = cleanToken
+            isRelayConfigured = true
+            devices = fetchedDevices
+            lastSyncError = nil
+            syncRelayNow()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func disconnectRelay() {
+        clearPairingTicket()
+        KeychainStore.deleteToken()
+        UserDefaults.standard.removeObject(forKey: Self.relayURLDefaultsKey)
+        relayURLString = ""
+        cachedAdminToken = nil
+        isRelayConfigured = false
+        lastSyncedAt = nil
+        lastSyncError = nil
+        devices = []
+    }
+
+    func syncRelayNow() {
+        guard isRelayConfigured else { return }
+        if cachedAdminToken == nil {
+            loadRelayConfigNonBlocking()
+            return
+        }
+        guard let client = makeRelayClient(), let payload = currentSnapshotData(), !isSyncingRelay else {
+            return
+        }
+        isSyncingRelay = true
+        Task {
+            do {
+                try await client.pushSnapshot(payload: payload)
+                self.lastSyncedAt = Date()
+                self.lastSyncError = nil
+            } catch {
+                self.lastSyncError = error.localizedDescription
+            }
+            self.isSyncingRelay = false
+        }
+    }
+
+    func refreshDevices() {
+        guard let client = makeRelayClient() else { return }
+        Task {
+            do {
+                self.devices = try await client.listDevices()
+                self.pairingError = nil
+            } catch {
+                self.pairingError = error.localizedDescription
+            }
+        }
+    }
+
+    func createPairingTicket() {
+        guard let client = makeRelayClient() else { return }
+        let knownCount = devices.count
+        pairingError = nil
+        Task {
+            do {
+                let ticket = try await client.createPairingTicket()
+                self.activePairing = ticket
+                self.startPairingPoll(previousDeviceIDs: Set(self.devices.map(\.id)), previousCount: knownCount)
+            } catch {
+                self.pairingError = error.localizedDescription
+            }
+        }
+    }
+
+    func clearPairingTicket() {
+        pairingPollTask?.cancel()
+        pairingPollTask = nil
+        activePairing = nil
+        pairingError = nil
+    }
+
+    private func startPairingPoll(previousDeviceIDs: Set<String>, previousCount: Int) {
+        pairingPollTask?.cancel()
+        pairingPollTask = Task { [weak self] in
+            for _ in 0..<100 {
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled, let self, let client = self.makeRelayClient(), let ticket = self.activePairing else {
+                    return
+                }
+                if let exp = ticket.expirationDate, exp <= Date() {
+                    return
+                }
+                if let updated = try? await client.listDevices() {
+                    self.devices = updated
+                    let hasNewDevice = updated.count > previousCount || updated.contains { !previousDeviceIDs.contains($0.id) }
+                    if hasNewDevice {
+                        self.activePairing = nil
+                        return
+                    }
+                }
+            }
+        }
+    }
+
+    func revokeDevice(id: String) {
+        guard let client = makeRelayClient() else { return }
+        Task {
+            do {
+                try await client.revokeDevice(id: id)
+                self.devices.removeAll { $0.id == id }
+                self.pairingError = nil
+            } catch {
+                self.pairingError = error.localizedDescription
+            }
+        }
     }
 
     // MARK: - Subprocess Runner
@@ -349,7 +600,8 @@ final class UsageStore: ObservableObject {
 
     nonisolated private static func writeCacheAtomically(
         readings: [UsageReading],
-        fetchedAt: Date
+        fetchedAt: Date,
+        toolOrder: [String]? = nil
     ) -> Data? {
         let fm = FileManager.default
         let dirURL = cacheURL.deletingLastPathComponent()
@@ -361,7 +613,8 @@ final class UsageStore: ObservableObject {
 
         let payload = UsageCachePayload(
             fetchedAt: DateParsing.formatISO8601(fetchedAt),
-            readings: readings
+            readings: readings,
+            toolOrder: toolOrder
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

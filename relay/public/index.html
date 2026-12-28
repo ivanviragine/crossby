@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f1f5f9" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f121a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Crossby" />
+  <title>Crossby Usage</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="shell">
+    <section id="pair-view" class="panel pair-panel" hidden>
+      <div class="brand-row">
+        <img src="/icon-192.png" alt="" class="app-logo" width="34" height="34" />
+        <div>
+          <h1>Crossby Usage</h1>
+          <p class="subtitle">Connect this device to your Mac</p>
+        </div>
+      </div>
+
+      <p id="pair-notice" class="notice" hidden></p>
+
+      <form id="pair-form" class="pair-form" autocomplete="off">
+        <label class="field">
+          <span>Device name</span>
+          <input id="device-label" name="label" type="text" maxlength="60" placeholder="iPhone" required />
+        </label>
+
+        <label class="field">
+          <span>Pairing code</span>
+          <input id="pair-code" name="code" type="text" maxlength="64" placeholder="Paste code or scan QR" autocapitalize="none" autocorrect="off" spellcheck="false" required />
+        </label>
+
+        <button id="pair-submit" type="submit" class="btn btn-primary">Connect Device</button>
+      </form>
+
+      <p class="hint">
+        Open <strong>Crossby Usage</strong> in your Mac menu bar, click the phone icon, and press <strong>Pair Phone</strong> to generate a one-time QR code.
+      </p>
+    </section>
+
+    <section id="dashboard-view" hidden>
+      <header class="topbar">
+        <div class="brand-row">
+          <img src="/icon-192.png" alt="" class="app-logo" width="34" height="34" />
+          <div>
+            <h1>Crossby Usage</h1>
+            <p id="freshness-text" class="subtitle">Loading…</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="refresh-btn" type="button" class="icon-btn" aria-label="Refresh usage" title="Refresh">
+            <svg viewBox="0 0 24 24">
+              <path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <polyline points="20 3 20 8 15 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <button id="settings-btn" type="button" class="icon-btn" aria-label="Device settings" title="Device">
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.6" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="status-banner" class="banner" hidden></div>
+
+      <div id="summary-strip" class="summary-strip" hidden></div>
+
+      <div id="cards" class="cards"></div>
+
+      <div id="settings-drawer" class="drawer" hidden>
+        <div class="drawer-header">
+          <strong>This device</strong>
+          <button id="drawer-close" type="button" class="text-btn">Done</button>
+        </div>
+        <p id="drawer-device-info" class="drawer-info"></p>
+        <div class="drawer-section">
+          <div class="drawer-section-header">
+            <span class="section-label drawer-section-label">TOOL ORDER</span>
+            <button id="order-reset-btn" type="button" class="text-btn text-btn-sm">Use Mac order</button>
+          </div>
+          <div id="order-list" class="order-list"></div>
+        </div>
+        <button id="unpair-btn" type="button" class="btn btn-danger">Disconnect this device</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

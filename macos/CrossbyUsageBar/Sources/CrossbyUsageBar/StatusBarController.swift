@@ -2,19 +2,13 @@ import AppKit
 import Combine
 import SwiftUI
 
-private final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        nil
-    }
-}
-
 @MainActor
 final class StatusBarController: NSObject, NSPopoverDelegate {
     private let store: UsageStore
     private let statusItem: NSStatusItem
     private let popover: NSPopover
-    private var hostingView: PassThroughHostingView<MenuBarStripView>?
     private var cancellables = Set<AnyCancellable>()
+    private var appearanceObservation: NSKeyValueObservation?
     private var eventMonitor: Any?
 
     init(store: UsageStore) {
@@ -32,22 +26,19 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private func configureStatusButton() {
         guard let button = statusItem.button else { return }
         button.title = ""
-        button.image = nil
+        button.imagePosition = .imageOnly
+        button.imageScaling = .scaleNone
         button.target = self
         button.action = #selector(handleStatusClick(_:))
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         button.setAccessibilityLabel("Crossby Usage")
 
-        let view = PassThroughHostingView(
-            rootView: MenuBarStripView(
-                items: store.menuBarItems,
-                hasError: store.lastError != nil && store.menuBarItems.isEmpty,
-                isRefreshing: store.isRefreshing
-            )
-        )
-        view.sizingOptions = []
-        button.addSubview(view)
-        self.hostingView = view
+        // Track the menu bar's actual appearance (handles dark wallpapers in Light mode).
+        appearanceObservation = button.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.updateStrip()
+            }
+        }
     }
 
     private func configurePopover() {
@@ -71,20 +62,34 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             .store(in: &cancellables)
     }
 
+    private func isButtonDark(_ button: NSStatusBarButton) -> Bool {
+        button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
+
     private func updateStrip() {
-        guard let button = statusItem.button, let hostingView else { return }
-        hostingView.rootView = MenuBarStripView(
+        guard let button = statusItem.button else { return }
+        let scheme: ColorScheme = isButtonDark(button) ? .dark : .light
+        let strip = MenuBarStripView(
             items: store.menuBarItems,
             hasError: store.lastError != nil && store.menuBarItems.isEmpty,
             isRefreshing: store.isRefreshing
         )
-        hostingView.invalidateIntrinsicContentSize()
-        hostingView.layoutSubtreeIfNeeded()
-        let fitting = hostingView.fittingSize
-        let width = max(36, ceil(fitting.width) + 2)
-        let height = max(22, button.bounds.height > 0 ? button.bounds.height : 22)
-        statusItem.length = width
-        hostingView.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        .environment(\.colorScheme, scheme)
+
+        let scale = button.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        let renderer = ImageRenderer(content: strip)
+        renderer.scale = max(2.0, scale)
+
+        if let cgImage = renderer.cgImage {
+            let pointSize = NSSize(
+                width: ceil(CGFloat(cgImage.width) / renderer.scale),
+                height: ceil(CGFloat(cgImage.height) / renderer.scale)
+            )
+            let image = NSImage(cgImage: cgImage, size: pointSize)
+            image.isTemplate = false
+            button.image = image
+            statusItem.length = NSStatusItem.variableLength
+        }
     }
 
     @objc private func handleStatusClick(_ sender: NSStatusBarButton) {
@@ -106,7 +111,6 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     }
 
     private func openPopover(anchor: NSStatusBarButton) {
-        // Resize popover cleanly to fit SwiftUI content.
         if let hostingController = popover.contentViewController {
             hostingController.view.layoutSubtreeIfNeeded()
             let size = hostingController.view.fittingSize
@@ -137,6 +141,9 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
+        store.clearPairingTicket()
+        store.showingDevices = false
+        store.showingToolOrder = false
         if let eventMonitor {
             NSEvent.removeMonitor(eventMonitor)
             self.eventMonitor = nil
@@ -156,6 +163,14 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         let revealItem = NSMenuItem(title: "Reveal Cache File", action: #selector(revealAction), keyEquivalent: "")
         revealItem.target = self
         menu.addItem(revealItem)
+
+        let devicesItem = NSMenuItem(title: "Mobile Devices…", action: #selector(devicesAction), keyEquivalent: "")
+        devicesItem.target = self
+        menu.addItem(devicesItem)
+
+        let orderItem = NSMenuItem(title: "Reorder Tools…", action: #selector(reorderAction), keyEquivalent: "")
+        orderItem.target = self
+        menu.addItem(orderItem)
 
         let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLoginAction), keyEquivalent: "")
         loginItem.target = self
@@ -183,6 +198,22 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     @objc private func revealAction() {
         store.revealCacheFile()
+    }
+
+    @objc private func devicesAction() {
+        store.showingToolOrder = false
+        store.showingDevices = true
+        if let button = statusItem.button, !popover.isShown {
+            openPopover(anchor: button)
+        }
+    }
+
+    @objc private func reorderAction() {
+        store.showingDevices = false
+        store.showingToolOrder = true
+        if let button = statusItem.button, !popover.isShown {
+            openPopover(anchor: button)
+        }
     }
 
     @objc private func toggleLoginAction() {

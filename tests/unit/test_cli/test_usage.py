@@ -308,6 +308,71 @@ def test_usage_returns_failure_if_no_account_reading_is_available(
     assert "CLI not found" in result.output
 
 
+def test_usage_hides_not_installed_tools_unless_explicitly_selected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    all_readings = {
+        AIToolID.CLAUDE: AccountUsage(
+            source="claude get_usage",
+            status=UsageStatus.AVAILABLE,
+            observed_at=_NOW,
+            windows=(QuotaWindow(name="Current session", used_percent=12),),
+        ),
+        AIToolID.CODEX: AccountUsage(
+            source="codex account/rateLimits/read", status=UsageStatus.NOT_INSTALLED
+        ),
+        AIToolID.COPILOT: AccountUsage(
+            source="copilot account.getQuota", status=UsageStatus.NOT_SIGNED_IN
+        ),
+    }
+
+    def read(tools: Any) -> list[tuple[AIToolID, AccountUsage]]:
+        return [(item, all_readings[item]) for item in tools if item in all_readings]
+
+    monkeypatch.setattr(account_usage, "read_account_usage", read)
+
+    table = CliRunner().invoke(app, ["usage"])
+    assert table.exit_code == 0, table.output
+    assert "Claude Code" in table.stdout
+    assert "GitHub Copilot" in table.stdout
+    assert "Codex" not in table.stdout
+    assert "CLI not found" not in table.stdout
+
+    json_result = CliRunner().invoke(app, ["usage", "--json"])
+    assert json_result.exit_code == 0, json_result.output
+    tools = [row["tool"] for row in json.loads(json_result.stdout)]
+    assert tools == ["claude", "copilot"]
+
+    explicit = CliRunner().invoke(app, ["usage", "--json", "-t", "codex"])
+    assert explicit.exit_code == 1
+    [codex] = json.loads(explicit.stdout)
+    assert codex["tool"] == "codex"
+    assert codex["status"] == "not_installed"
+
+
+def test_usage_reports_when_no_supported_cli_is_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        account_usage,
+        "read_account_usage",
+        lambda _: [
+            (
+                AIToolID.CLAUDE,
+                AccountUsage(source="claude /usage", status=UsageStatus.NOT_INSTALLED),
+            ),
+        ],
+    )
+
+    table = CliRunner().invoke(app, ["usage"])
+    assert table.exit_code == 1
+    assert "No supported AI CLIs found." in table.stdout
+
+    json_result = CliRunner().invoke(app, ["usage", "--json"])
+    assert json_result.exit_code == 1
+    assert json.loads(json_result.stdout) == []
+
+
 def test_usage_reports_cursor_plan_alongside_grok(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(account_usage, "find_binary", lambda tool: f"/example/{tool.value}")
 

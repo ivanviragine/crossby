@@ -172,6 +172,29 @@ struct QuotaWindow: Codable, Sendable, Equatable, Identifiable {
         return nil
     }
 
+    var isShortWindow: Bool {
+        if let windowMinutes, windowMinutes > 0 {
+            return windowMinutes <= 1440
+        }
+        let lowerPeriod = (period ?? "").lowercased()
+        if lowerPeriod == "5 hours" || lowerPeriod == "5h" || lowerPeriod == "session" || lowerPeriod == "daily" {
+            return true
+        }
+        return name.lowercased().contains("session")
+    }
+
+    var isOverallWindow: Bool {
+        if let windowMinutes, windowMinutes > 0 {
+            return windowMinutes > 1440
+        }
+        let lowerPeriod = (period ?? "").lowercased()
+        if lowerPeriod == "7 days" || lowerPeriod == "weekly" || lowerPeriod == "monthly" {
+            return true
+        }
+        let lowerName = name.lowercased()
+        return lowerName.contains("week") || lowerName.contains("month")
+    }
+
     var periodBadge: String? {
         if let windowMinutes, windowMinutes > 0 {
             if windowMinutes % 1440 == 0 {
@@ -307,16 +330,45 @@ struct UsageReading: Codable, Sendable, Equatable, Identifiable {
 
     static let displayOrder = ["claude", "codex", "copilot", "antigravity-cli", "grok", "cursor"]
 
-    var displayName: String {
-        switch tool {
+    static func displayName(for toolId: String) -> String {
+        switch toolId {
         case "claude": return "Claude Code"
         case "codex": return "Codex"
         case "copilot": return "GitHub Copilot"
         case "antigravity-cli": return "Antigravity"
         case "grok": return "Grok Build"
         case "cursor": return "Cursor"
-        default: return tool
+        default: return toolId
         }
+    }
+
+    static func usageWebURL(for toolId: String) -> URL? {
+        let raw: String?
+        switch toolId {
+        case "claude":
+            raw = "https://claude.ai/new#settings/usage"
+        case "codex":
+            raw = "https://chatgpt.com/settings/usage?tab=overview"
+        case "copilot":
+            raw = "https://github.com/settings/copilot/features"
+        case "antigravity-cli":
+            raw = "https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Usage"
+        case "grok":
+            raw = "https://grok.com/dashboard/usage"
+        case "cursor":
+            raw = "https://cursor.com/dashboard/usage"
+        default:
+            raw = nil
+        }
+        return raw.flatMap(URL.init(string:))
+    }
+
+    var usageWebURL: URL? {
+        Self.usageWebURL(for: tool)
+    }
+
+    var displayName: String {
+        Self.displayName(for: tool)
     }
 
     var shortName: String {
@@ -344,15 +396,56 @@ struct UsageReading: Codable, Sendable, Equatable, Identifiable {
         return plans.count == 1 ? plans[0] : nil
     }
 
-    var peakPercent: Double? {
-        var peak: Double?
+    var menuBarItem: MenuBarItem? {
+        // Group by pool so separate pools (e.g. Copilot chat vs completions, or Antigravity
+        // Gemini vs Claude/GPT) are never mistakenly paired together.
+        var grouped: [(key: String, windows: [QuotaWindow])] = []
+        var indices: [String: Int] = [:]
         for window in windows where !window.unlimited {
-            guard let pct = window.effectivePercent else { continue }
-            if peak == nil || pct > peak! {
-                peak = pct
+            guard window.effectivePercent != nil else { continue }
+            let key = window.poolId ?? "__default__"
+            if let idx = indices[key] {
+                grouped[idx].windows.append(window)
+            } else {
+                indices[key] = grouped.count
+                grouped.append((key: key, windows: [window]))
             }
         }
-        return peak
+        guard !grouped.isEmpty else { return nil }
+
+        // Pick the busiest pool (highest peak percent; tie-break by highest short window).
+        func poolScore(_ entry: (key: String, windows: [QuotaWindow])) -> (Double, Double) {
+            let maxAll = entry.windows.compactMap(\.effectivePercent).max() ?? -1
+            let maxShort = entry.windows
+                .filter(\.isShortWindow)
+                .compactMap(\.effectivePercent)
+                .max() ?? -1
+            return (maxAll, maxShort)
+        }
+        guard let best = grouped.max(by: { poolScore($0) < poolScore($1) }) else {
+            return nil
+        }
+
+        let shortPct = best.windows
+            .filter(\.isShortWindow)
+            .compactMap(\.effectivePercent)
+            .max()
+        let overallPct = best.windows
+            .filter(\.isOverallWindow)
+            .compactMap(\.effectivePercent)
+            .max()
+
+        if let shortPct, let overallPct {
+            return MenuBarItem(toolId: tool, primaryPercent: shortPct, secondaryPercent: overallPct)
+        }
+        if let peak = best.windows.compactMap(\.effectivePercent).max() {
+            return MenuBarItem(toolId: tool, primaryPercent: peak, secondaryPercent: nil)
+        }
+        return nil
+    }
+
+    var peakPercent: Double? {
+        menuBarItem?.primaryPercent
     }
 
     var hasActiveCard: Bool {
@@ -372,12 +465,17 @@ struct UsageReading: Codable, Sendable, Equatable, Identifiable {
         }
     }
 
-    static func sorted(_ readings: [UsageReading]) -> [UsageReading] {
+    static func sorted(_ readings: [UsageReading], order: [String] = displayOrder) -> [UsageReading] {
         readings.sorted { lhs, rhs in
-            let li = displayOrder.firstIndex(of: lhs.tool) ?? displayOrder.count
-            let ri = displayOrder.firstIndex(of: rhs.tool) ?? displayOrder.count
+            let li = order.firstIndex(of: lhs.tool) ?? order.count
+            let ri = order.firstIndex(of: rhs.tool) ?? order.count
             if li != ri {
                 return li < ri
+            }
+            let dli = displayOrder.firstIndex(of: lhs.tool) ?? displayOrder.count
+            let dri = displayOrder.firstIndex(of: rhs.tool) ?? displayOrder.count
+            if dli != dri {
+                return dli < dri
             }
             return lhs.tool < rhs.tool
         }
@@ -387,16 +485,25 @@ struct UsageReading: Codable, Sendable, Equatable, Identifiable {
 struct UsageCachePayload: Codable, Sendable {
     let fetchedAt: String?
     let readings: [UsageReading]
+    let toolOrder: [String]?
 
     enum CodingKeys: String, CodingKey {
         case fetchedAt = "fetched_at"
         case readings
+        case toolOrder = "tool_order"
+    }
+
+    init(fetchedAt: String?, readings: [UsageReading], toolOrder: [String]? = nil) {
+        self.fetchedAt = fetchedAt
+        self.readings = readings
+        self.toolOrder = toolOrder
     }
 }
 
 struct MenuBarItem: Identifiable, Equatable, Sendable {
     let toolId: String
-    let percent: Double
+    let primaryPercent: Double
+    let secondaryPercent: Double?
 
     var id: String { toolId }
 }

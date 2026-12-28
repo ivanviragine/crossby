@@ -24,7 +24,7 @@ private func renderPreviews(to outputDir: URL) -> Int32 {
         return 1
     }
 
-    let store = UsageStore(autoStart: false)
+    let store = UsageStore(autoStart: false, loadRelay: false)
     let previewNow = store.lastUpdated ?? Date()
 
     for (name, scheme) in [("light", ColorScheme.light), ("dark", ColorScheme.dark)] {

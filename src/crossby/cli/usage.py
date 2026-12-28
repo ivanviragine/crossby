@@ -133,6 +133,12 @@ def usage(
         )
         native[AIToolID.CURSOR] = cursor_reading
         readings = [(item, native[item]) for item in selected]
+    if not tool:
+        readings = [
+            (item, reading)
+            for item, reading in readings
+            if reading.status is not UsageStatus.NOT_INSTALLED
+        ]
     if as_json:
         typer.echo(
             json.dumps(
@@ -143,6 +149,8 @@ def usage(
                 allow_nan=False,
             )
         )
+    elif not readings:
+        console.out.print("No supported AI CLIs found.")
     else:
         table = Table(title="Account usage", header_style="header.title")
         table.add_column("Tool")

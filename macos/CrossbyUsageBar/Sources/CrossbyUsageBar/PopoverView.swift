@@ -11,7 +11,15 @@ struct PopoverView: View {
     var body: some View {
         let dark = colorScheme == .dark
         Group {
-            if let previewDate {
+            if store.showingDevices && !useOpaquePreviewBackground {
+                DevicesView(store: store, onBack: {
+                    store.showingDevices = false
+                })
+            } else if store.showingToolOrder && !useOpaquePreviewBackground {
+                ReorderToolsView(store: store, onBack: {
+                    store.showingToolOrder = false
+                })
+            } else if let previewDate {
                 content(now: previewDate, dark: dark)
             } else {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -81,22 +89,7 @@ struct PopoverView: View {
 
     private func header(now: Date, dark: Bool) -> some View {
         HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: dark
-                                ? [Color(hex: 0x3B82F6), Color(hex: 0x8B5CF6)]
-                                : [Color(hex: 0x0F172A), Color(hex: 0x334155)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                Image(systemName: "gauge.with.dots.needle.67percent")
-                    .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: 28, height: 28)
+            CrossbyLogoView(size: 30)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text("Crossby Usage")
@@ -214,6 +207,9 @@ struct PopoverView: View {
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(UsagePalette.secondaryInk(dark: dark))
                         .lineLimit(1)
+                    if let webURL = reading.usageWebURL {
+                        ExternalLinkButton(url: webURL, toolName: reading.displayName, dark: dark)
+                    }
                 }
             }
         }
@@ -238,6 +234,37 @@ struct PopoverView: View {
             FooterIconButton(systemImage: "folder", help: "Reveal usage cache", dark: dark) {
                 store.revealCacheFile()
             }
+
+            FooterIconButton(systemImage: "arrow.up.arrow.down", help: "Reorder tools", dark: dark) {
+                store.showingToolOrder = true
+            }
+
+            Button {
+                store.showingDevices = true
+            } label: {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "iphone")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(UsagePalette.primaryInk(dark: dark))
+                        .frame(width: 24, height: 24)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
+                        )
+                    if store.isRelayConfigured {
+                        Circle()
+                            .fill(
+                                store.lastSyncError != nil
+                                    ? UsagePalette.statusColor(for: 92, dark: dark)
+                                    : UsagePalette.statusColor(for: 10, dark: dark, includeHealthy: true)
+                            )
+                            .frame(width: 6, height: 6)
+                            .offset(x: 1, y: -1)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .help("Mobile devices & relay sync")
 
             Spacer()
 
@@ -327,6 +354,10 @@ private struct ToolCardView: View {
                     Text("partial")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(UsagePalette.statusColor(for: 85, dark: dark))
+                }
+
+                if let webURL = reading.usageWebURL {
+                    ExternalLinkButton(url: webURL, toolName: reading.displayName, dark: dark)
                 }
             }
 
@@ -457,14 +488,15 @@ private struct WindowRowView: View {
                     }
                     Spacer()
                     if let resetStr {
+                        let resetTint = UsagePalette.resetColor(to: window.resetDate, from: now, dark: dark)
                         HStack(spacing: 3) {
                             Image(systemName: "arrow.counterclockwise")
-                                .font(.system(size: 8.5, weight: .semibold))
+                                .font(.system(size: 8.5, weight: .bold))
                             Text(resetStr)
-                                .font(.system(size: 10.5, weight: .medium))
+                                .font(.system(size: 10.5, weight: .semibold))
                                 .monospacedDigit()
                         }
-                        .foregroundStyle(UsagePalette.secondaryInk(dark: dark))
+                        .foregroundStyle(resetTint)
                     }
                 }
             }
@@ -502,6 +534,27 @@ private struct PlanBadge: View {
                 Capsule(style: .continuous)
                     .strokeBorder(tint.opacity(dark ? 0.35 : 0.25), lineWidth: 0.6)
             )
+    }
+}
+
+private struct ExternalLinkButton: View {
+    let url: URL
+    let toolName: String
+    let dark: Bool
+
+    var body: some View {
+        Button {
+            NSWorkspace.shared.open(url)
+        } label: {
+            Image(systemName: "arrow.up.right.square")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(UsagePalette.secondaryInk(dark: dark))
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Open \(toolName) usage page")
+        .accessibilityLabel("Open \(toolName) usage page")
     }
 }
 
