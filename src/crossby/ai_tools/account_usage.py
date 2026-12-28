@@ -460,8 +460,15 @@ def _claude_text_windows(text: str) -> tuple[QuotaWindow, ...]:
     return tuple(windows.values())
 
 
+def _next_utc_month_boundary(now: datetime | None = None) -> datetime:
+    current = (now or datetime.now(UTC)).astimezone(UTC)
+    year = current.year + (current.month == 12)
+    month = 1 if current.month == 12 else current.month + 1
+    return datetime(year, month, 1, tzinfo=UTC)
+
+
 def _claude_structured_windows(
-    limits: dict[str, Any], *, plan: str | None
+    limits: dict[str, Any], *, plan: str | None, now: datetime | None = None
 ) -> tuple[QuotaWindow, ...]:
     windows = []
     for key, label, period in _CLAUDE_USAGE_WINDOWS:
@@ -492,10 +499,14 @@ def _claude_structured_windows(
     spend = _object(limits.get("spend"))
     percent = _number(spend.get("percent"))
     if spend.get("enabled") is True and percent is not None:
+        enterprise = plan is not None and plan.casefold() == "enterprise"
+        resets_at = _reset_at(spend.get("resets_at"))
         windows.append(
             QuotaWindow(
                 name="Spend",
+                period="monthly" if enterprise else None,
                 used_percent=percent,
+                resets_at=resets_at or (_next_utc_month_boundary(now) if enterprise else None),
                 pool_id="claude-code",
                 window_id="spend",
                 plan=plan,
