@@ -147,6 +147,7 @@ the app locally (no Xcode project needed).
 crossby stats --all-projects
 crossby stats --all-projects --group-by day
 crossby stats --all-projects --group-by provider --json
+crossby stats --all-projects --project . --reconcile owner.json --group-by tool
 crossby stats --all-projects --project . --since 2026-12-01 --json
 ```
 

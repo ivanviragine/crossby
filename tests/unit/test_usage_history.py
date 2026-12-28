@@ -362,3 +362,80 @@ def test_launch_receipt_requires_exact_fresh_binding(monkeypatch, tmp_path):
     with capture.bind(api.AIToolID.CLAUDE, tmp_path, cmd, None):
         assert cmd[1] == "--session-id"
     assert capture.usage is None
+
+
+@pytest.mark.parametrize(("owner", "segment"), [("magoo", "review"), ("comitia", "panel")])
+def test_frozen_owner_report_matches_local_history_once(tmp_path, owner, segment):
+    from crossby.api import UsageDetails
+
+    route = UsageDetails(requested_model="alias", route_companies=("aws", "anthropic"))
+    for key, cost in [("hidden-1", 0.0), ("hidden-2", 0.38), ("unrelated", 99.0)]:
+        record_usage_attempt(
+            attempt(
+                tmp_path,
+                key,
+                app=owner,
+                usage=RunUsage(
+                    source="provider", scope="invocation", reported_cost_usd=cost, details=route
+                ),
+            )
+        )
+    payload = dict(
+        version=1,
+        owner=owner,
+        segment=segment,
+        run=5,
+        revision=33,
+        membership="complete",
+        frozen=True,
+        scope="invocation",
+        source="owner",
+        returned=2,
+        uncertain=0,
+        metrics={"reported_cost_usd": dict(amount="0.38", reported=2, unit="USD")},
+        members=[
+            dict(attempt_id="hidden-1", status="succeeded", reported_cost_usd="0"),
+            dict(attempt_id="hidden-2", status="succeeded", reported_cost_usd="0.38"),
+        ],
+    )
+    report = tmp_path / "owner.json"
+
+    def read(data, by="route", project=tmp_path):
+        report.write_text(json.dumps({"usage_summary_v1": data}))
+        args = [
+            "stats",
+            "--all-projects",
+            "--project",
+            str(project),
+            "--reconcile",
+            str(report),
+            "--json",
+            "--group-by",
+            by,
+        ]
+        result = CliRunner().invoke(app, args)
+        assert result.exit_code == 0, result.output
+        assert "hidden-" not in result.output
+        return json.loads(result.stdout)
+
+    r = read(payload)
+    assert r["status"] == "matched" and r["reported_cost_usd"] == "0.38"
+    (row,) = r["groups"]
+    assert row["key"] == "aws → anthropic" and row["attempts"] == 2
+    assert row["metrics"]["reported_cost_usd"]["reported"] == 2
+    assert read(payload, "requested_model")["groups"][0]["key"] == "alias"
+    assert read(payload, "provider")["groups"][0]["key"] is None
+    assert read(payload, project=tmp_path / "other")["status"] == "missing_history"
+    assert read(dict(payload, membership="partial"))["status"] == "incomplete"
+    assert read(dict(payload, frozen=False))["status"] == "incomplete"
+    assert read(dict(payload, uncertain=1))["status"] == "incomplete"
+    assert read({"withheld": True}) == {"status": "withheld"}
+    a, b = payload["members"]
+    for members in (
+        [a, a],
+        [b, a, b],
+        [dict(a, reported_cost_usd="0.38"), dict(b, reported_cost_usd="0")],
+    ):
+        gap = read(dict(payload, members=members))
+        assert gap["status"] == "disagreement" and gap["reported_cost_usd"] == "0.38"
+        assert "groups" not in gap

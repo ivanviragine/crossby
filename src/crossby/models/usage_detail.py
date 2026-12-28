@@ -25,6 +25,8 @@ class UsageDetails(BaseModel):
     model_config = ConfigDict(frozen=True)
     models: tuple[ModelUsage, ...] = ()
     installed_version: str | None = None
+    requested_model: Label | None = None
+    route_companies: tuple[Label, ...] = ()
     cache_creation_tokens: Count | None = None
     reasoning_tokens: Count | None = None
     cost_basis: Label | None = None
