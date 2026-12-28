@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.0](https://github.com/ivanviragine/crossby/compare/v0.91.0...v0.92.0) (2026-12-28)
+
+
+### Features
+
+* add macOS bar installer, relay/PWA sync, and usage UX updates ([#352](https://github.com/ivanviragine/crossby/issues/352)) ([724bada](https://github.com/ivanviragine/crossby/commit/724bada4f852e8299dc85507ad5e9b9323a687ec))
+
 ## [0.91.0](https://github.com/ivanviragine/crossby/compare/v0.90.0...v0.91.0) (2026-12-28)
 
 
