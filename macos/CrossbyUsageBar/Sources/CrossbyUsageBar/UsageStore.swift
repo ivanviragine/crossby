@@ -73,6 +73,8 @@ final class UsageStore: ObservableObject {
     private var rawCacheData: Data?
     private var cachedAdminToken: String?
     private var isLoadingRelayToken = false
+    private var pendingRelaySync = false
+    private var relayEpoch = 0
     private var copyResetTask: Task<Void, Never>?
     private var pairingPollTask: Task<Void, Never>?
 
@@ -364,6 +366,9 @@ final class UsageStore: ObservableObject {
             UserDefaults.standard.set(validURL.absoluteString, forKey: Self.relayURLDefaultsKey)
             relayURLString = validURL.absoluteString
             cachedAdminToken = cleanToken
+            relayEpoch += 1
+            pendingRelaySync = false
+            isSyncingRelay = false
             isRelayConfigured = true
             devices = fetchedDevices
             lastSyncError = nil
@@ -380,6 +385,9 @@ final class UsageStore: ObservableObject {
         UserDefaults.standard.removeObject(forKey: Self.relayURLDefaultsKey)
         relayURLString = ""
         cachedAdminToken = nil
+        relayEpoch += 1
+        pendingRelaySync = false
+        isSyncingRelay = false
         isRelayConfigured = false
         lastSyncedAt = nil
         lastSyncError = nil
@@ -389,22 +397,35 @@ final class UsageStore: ObservableObject {
     func syncRelayNow() {
         guard isRelayConfigured else { return }
         if cachedAdminToken == nil {
+            pendingRelaySync = true
             loadRelayConfigNonBlocking()
             return
         }
-        guard let client = makeRelayClient(), let payload = currentSnapshotData(), !isSyncingRelay else {
+        if isSyncingRelay {
+            pendingRelaySync = true
             return
         }
+        guard let client = makeRelayClient(), let payload = currentSnapshotData() else {
+            return
+        }
+        pendingRelaySync = false
         isSyncingRelay = true
+        let epoch = relayEpoch
         Task {
             do {
                 try await client.pushSnapshot(payload: payload)
+                guard self.relayEpoch == epoch else { return }
                 self.lastSyncedAt = Date()
                 self.lastSyncError = nil
             } catch {
+                guard self.relayEpoch == epoch else { return }
                 self.lastSyncError = error.localizedDescription
             }
             self.isSyncingRelay = false
+            if self.pendingRelaySync {
+                self.pendingRelaySync = false
+                self.syncRelayNow()
+            }
         }
     }
 
