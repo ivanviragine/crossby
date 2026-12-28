@@ -181,7 +181,7 @@ def usage(
                 )
                 name = ""
         console.out.print(table)
-    if not any(reading.windows for _, reading in readings):
+    if not any(reading.windows or reading.plan for _, reading in readings):
         raise typer.Exit(1)
 
 

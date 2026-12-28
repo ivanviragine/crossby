@@ -292,6 +292,44 @@ def test_claude_keeps_an_absolute_total_only_when_supplied() -> None:
     assert _used(weekly).plain == "1.0%"
 
 
+def test_claude_enterprise_spend_uses_next_utc_month_boundary() -> None:
+    [spend] = account_usage._claude_structured_windows(
+        {"spend": {"enabled": True, "percent": 46}},
+        plan="Enterprise",
+        now=datetime(2026, 12, 31, 23, 30, tzinfo=UTC),
+    )
+
+    assert spend.period == "monthly"
+    assert spend.resets_at == datetime(2027, 1, 1, tzinfo=UTC)
+
+
+def test_claude_enterprise_spend_prefers_reported_reset() -> None:
+    [spend] = account_usage._claude_structured_windows(
+        {
+            "spend": {
+                "enabled": True,
+                "percent": 46,
+                "resets_at": "2027-02-01T00:00:00Z",
+            }
+        },
+        plan="enterprise",
+        now=datetime(2026, 12, 31, 23, 30, tzinfo=UTC),
+    )
+
+    assert spend.resets_at == datetime(2027, 2, 1, tzinfo=UTC)
+
+
+def test_claude_non_enterprise_spend_does_not_infer_reset() -> None:
+    [spend] = account_usage._claude_structured_windows(
+        {"spend": {"enabled": True, "percent": 46}},
+        plan="pro",
+        now=datetime(2026, 12, 31, 23, 30, tzinfo=UTC),
+    )
+
+    assert spend.resets_at is None
+    assert spend.period is None
+
+
 @pytest.mark.parametrize("options", [["--model", "composer-2.5"], ["--workflow", "review"]])
 def test_usage_requires_one_tool_and_a_model_for_capacity_options(options: list[str]) -> None:
     result = CliRunner().invoke(app, ["usage", *options])
@@ -398,7 +436,13 @@ def test_usage_reports_cursor_plan_alongside_grok(monkeypatch: pytest.MonkeyPatc
     assert "private" not in result.stdout
     assert grok["tool"] == "grok"
     assert grok["windows"][0]["used_percent"] == 51.1
-    table = CliRunner().invoke(app, args)
+    plan_only = CliRunner().invoke(app, ["usage", "--tool", "cursor", "--json"])
+    assert plan_only.exit_code == 0, plan_only.output
+    [cursor_only] = json.loads(plan_only.stdout)
+    assert cursor_only["plan"] == "Pro"
+    assert cursor_only["windows"] == []
+    table = CliRunner().invoke(app, ["usage", "--tool", "cursor"])
+    assert table.exit_code == 0, table.output
     assert "Pro · No quota reading available" in table.stdout
 
 
