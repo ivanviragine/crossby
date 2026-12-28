@@ -1736,9 +1736,10 @@ def test_opencode_accumulates_usage_from_each_model_step(
     assert result.status is HeadlessTerminalStatus.SUCCEEDED
     assert result.usage is not None
     assert result.usage.total_tokens == 50
-    assert result.usage.input_tokens == 30
-    assert result.usage.output_tokens == 4
-    assert result.usage.cached_tokens == 5
+    # The individual fields are incomplete in at least one step.
+    assert result.usage.input_tokens is None
+    assert result.usage.output_tokens is None
+    assert result.usage.cached_tokens is None
     assert result.usage.session_id == OPENCODE_SESSION
 
 

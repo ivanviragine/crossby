@@ -529,12 +529,17 @@ def usage_from(
     input_tokens: str | None = None,
     output_tokens: str | None = None,
     cached: str | None = None,
+    reasoning: str | None = None,
     session_id: str | None = None,
 ) -> TokenUsage | None:
     """Normalize one native usage object, or ``None`` when nothing is usable."""
     if not isinstance(values, Mapping):
         return None
+    from crossby.models.usage_detail import UsageDetails
+
+    thinking = optional_int(values.get(reasoning)) if reasoning else None
     usage = TokenUsage(
+        details=UsageDetails(reasoning_tokens=thinking) if thinking is not None else None,
         total_tokens=optional_int(values.get(total)) if total else None,
         input_tokens=optional_int(values.get(input_tokens)) if input_tokens else None,
         output_tokens=optional_int(values.get(output_tokens)) if output_tokens else None,
@@ -546,6 +551,7 @@ def usage_from(
         and usage.input_tokens is None
         and usage.output_tokens is None
         and usage.cached_tokens is None
+        and usage.details is None
     ):
         return None
     return usage
