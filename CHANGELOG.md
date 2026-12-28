@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.91.0](https://github.com/ivanviragine/crossby/compare/v0.90.0...v0.91.0) (2026-12-28)
+
+
+### Features
+
+* **macos:** add native menu bar usage app ([#348](https://github.com/ivanviragine/crossby/issues/348)) ([80b55ea](https://github.com/ivanviragine/crossby/commit/80b55ea6d444e3b60637833229e92f6d30b8a7e5))
+* preserve native usage details and compare measured work across projects ([#350](https://github.com/ivanviragine/crossby/issues/350)) ([c56537e](https://github.com/ivanviragine/crossby/commit/c56537e6c787f587a2c15e9212e48a91aec7fbae))
+* reconcile panel costs and distinguish configured routes from observed usage ([#351](https://github.com/ivanviragine/crossby/issues/351)) ([930ab78](https://github.com/ivanviragine/crossby/commit/930ab7838f72163de5be7de978e592d90d135817))
+
 ## [0.90.0](https://github.com/ivanviragine/crossby/compare/v0.89.0...v0.90.0) (2026-12-21)
 
 
