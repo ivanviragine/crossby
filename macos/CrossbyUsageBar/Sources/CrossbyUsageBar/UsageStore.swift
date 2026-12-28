@@ -222,13 +222,14 @@ final class UsageStore: ObservableObject {
             case .success(let result):
                 self.toolOrder = Self.mergedOrder(self.toolOrder, readings: result.readings)
                 let sorted = UsageReading.sorted(result.readings, order: self.toolOrder)
-                let hasWindows = sorted.contains { !$0.windows.isEmpty }
-                if result.exitCode == 0 || hasWindows || self.readings.isEmpty {
+                let hasActiveData = sorted.contains(where: \.hasActiveCard)
+                let shouldPersistAndSync = result.exitCode == 0 || hasActiveData
+                if shouldPersistAndSync || self.readings.isEmpty {
                     self.readings = sorted
                     self.lastUpdated = result.fetchedAt
                     self.isUsingCache = false
-                    self.lastError = result.exitCode == 0 ? nil : "No active quota readings returned"
-                    if result.exitCode == 0 {
+                    self.lastError = shouldPersistAndSync ? nil : "No active quota readings returned"
+                    if shouldPersistAndSync {
                         if let cached = Self.writeCacheAtomically(
                             readings: sorted,
                             fetchedAt: result.fetchedAt,
