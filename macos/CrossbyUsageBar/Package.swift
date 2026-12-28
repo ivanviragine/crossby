@@ -15,6 +15,8 @@ let package = Package(
             path: "Sources/CrossbyUsageBar",
             linkerSettings: [
                 .linkedFramework("AppKit"),
+                .linkedFramework("CoreImage"),
+                .linkedFramework("Security"),
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("ServiceManagement")
             ]

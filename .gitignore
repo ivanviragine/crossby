@@ -18,6 +18,8 @@ htmlcov/
 *.log
 .commit-msg
 .crossby.yml
+.wrangler/
+relay/wrangler.toml
 KNOWLEDGE.md
 KNOWLEDGE.ratings.yml
 steps.md

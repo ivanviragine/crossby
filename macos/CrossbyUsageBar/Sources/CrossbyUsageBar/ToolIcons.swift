@@ -45,6 +45,29 @@ enum UsagePalette {
         return primaryInk(dark: dark)
     }
 
+    static func resetColor(to target: Date?, from now: Date, dark: Bool) -> Color {
+        guard let target else { return secondaryInk(dark: dark) }
+        let seconds = target.timeIntervalSince(now)
+        if seconds <= 3600 {
+            // Resetting or under 1 hour away.
+            return dark ? Color(hex: 0x34D399) : Color(hex: 0x059669)
+        }
+        if seconds <= 6 * 3600 {
+            // Coming up later today (1–6h).
+            return dark ? Color(hex: 0x38BDF8) : Color(hex: 0x0284C7)
+        }
+        if seconds <= 48 * 3600 {
+            // Within 2 days (6–48h).
+            return dark ? Color(hex: 0x818CF8) : Color(hex: 0x4F46E5)
+        }
+        if seconds <= 5 * 24 * 3600 {
+            // A few days out (2–5d).
+            return dark ? Color(hex: 0xFBBF24) : Color(hex: 0xB45309)
+        }
+        // Long wait (>5d).
+        return dark ? Color(hex: 0xFB923C) : Color(hex: 0xC2410C)
+    }
+
     static func barGradient(for percent: Double?, toolId: String, dark: Bool) -> LinearGradient {
         if let percent {
             if percent > 95 {
@@ -83,25 +106,6 @@ enum UsagePalette {
             endPoint: .trailing
         )
     }
-
-    static func warningPillStyle(for percent: Double, dark: Bool) -> (fill: Color, stroke: Color)? {
-        if percent > 95 {
-            return dark
-                ? (Color(hex: 0x7F1D1D).opacity(0.82), Color(hex: 0xF87171).opacity(0.55))
-                : (Color(hex: 0xFEE2E2).opacity(0.95), Color(hex: 0xDC2626).opacity(0.42))
-        }
-        if percent > 90 {
-            return dark
-                ? (Color(hex: 0x7C2D12).opacity(0.82), Color(hex: 0xFB923C).opacity(0.55))
-                : (Color(hex: 0xFFEDD5).opacity(0.95), Color(hex: 0xEA580C).opacity(0.42))
-        }
-        if percent > 80 {
-            return dark
-                ? (Color(hex: 0x78350F).opacity(0.82), Color(hex: 0xFBBF24).opacity(0.55))
-                : (Color(hex: 0xFEF3C7).opacity(0.95), Color(hex: 0xD97706).opacity(0.42))
-        }
-        return nil
-    }
 }
 
 struct ToolIconView: View {
@@ -139,29 +143,20 @@ struct ToolIconView: View {
                 )
 
             case "codex":
-                let bg = dark ? Color(hex: 0x10B981) : Color(hex: 0x059669)
-                let ink = dark ? Color(hex: 0x052E16) : Color.white
-                let badge = Path(roundedRect: CGRect(x: 1, y: 1, width: 14, height: 14), cornerRadius: 4.2)
-                context.fill(badge, with: .color(bg))
-
-                var chevron = Path()
-                chevron.move(to: CGPoint(x: 4.6, y: 5.2))
-                chevron.addLine(to: CGPoint(x: 7.6, y: 8.0))
-                chevron.addLine(to: CGPoint(x: 4.6, y: 10.8))
-                context.stroke(
-                    chevron,
-                    with: .color(ink),
-                    style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
-                )
-
-                var underscore = Path()
-                underscore.move(to: CGPoint(x: 8.7, y: 10.8))
-                underscore.addLine(to: CGPoint(x: 11.6, y: 10.8))
-                context.stroke(
-                    underscore,
-                    with: .color(ink),
-                    style: StrokeStyle(lineWidth: 1.75, lineCap: .round)
-                )
+                // OpenAI / Codex interwoven 6-loop hexagonal blossom.
+                let strokeColor = dark ? Color(hex: 0x34D399) : Color(hex: 0x059669)
+                let center = CGPoint(x: 8, y: 8)
+                for i in 0..<6 {
+                    context.drawLayer { layer in
+                        layer.translateBy(x: center.x, y: center.y)
+                        layer.rotate(by: .degrees(Double(i) * 60.0))
+                        let petal = Path(
+                            roundedRect: CGRect(x: -1.1, y: -6.3, width: 4.5, height: 8.6),
+                            cornerRadius: 2.25
+                        )
+                        layer.stroke(petal, with: .color(strokeColor), lineWidth: 1.25)
+                    }
+                }
 
             case "copilot":
                 let bg = dark ? Color(hex: 0x8B5CF6) : Color(hex: 0x6D28D9)
@@ -246,5 +241,57 @@ extension Color {
         let g = Double((hex >> 8) & 0xFF) / 255.0
         let b = Double(hex & 0xFF) / 255.0
         self.init(.sRGB, red: r, green: g, blue: b, opacity: opacity)
+    }
+}
+
+struct CrossbyLogoView: View {
+    var size: CGFloat = 16
+    @Environment(\.colorScheme) private var colorScheme
+
+    private static let cachedImage: NSImage? = {
+        if let bundled = Bundle.main.url(forResource: "crossby-icon", withExtension: "png"),
+           let image = NSImage(contentsOf: bundled) {
+            return image
+        }
+        if let execDir = Bundle.main.executableURL?.deletingLastPathComponent() {
+            let candidates = [
+                execDir.appendingPathComponent("../Resources/crossby-icon.png").standardized,
+                execDir.appendingPathComponent("../../../Resources/crossby-icon.png").standardized,
+            ]
+            for url in candidates {
+                if let image = NSImage(contentsOf: url) {
+                    return image
+                }
+            }
+        }
+        return nil
+    }()
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+        Group {
+            if let image = Self.cachedImage {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFill()
+            } else {
+                ZStack {
+                    Color(hex: 0x182E46)
+                    Image(systemName: "gauge.with.dots.needle.67percent")
+                        .font(.system(size: size * 0.55, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        .overlay(
+            shape.strokeBorder(
+                colorScheme == .dark ? Color.white.opacity(0.22) : Color.black.opacity(0.14),
+                lineWidth: 0.6
+            )
+        )
+        .accessibilityHidden(true)
     }
 }

@@ -29,6 +29,9 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 cp "${BIN_PATH}" "${MACOS_DIR}/CrossbyUsageBar"
 chmod +x "${MACOS_DIR}/CrossbyUsageBar"
 cp "${SCRIPT_DIR}/Info.plist" "${CONTENTS_DIR}/Info.plist"
+if [[ -d "${SCRIPT_DIR}/Resources" ]]; then
+    cp -R "${SCRIPT_DIR}/Resources/." "${RESOURCES_DIR}/"
+fi
 printf "APPL????" > "${CONTENTS_DIR}/PkgInfo"
 
 if command -v codesign >/dev/null 2>&1; then

@@ -1,0 +1,16 @@
+name = "crossby-usage-relay"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "crossby-usage-relay"
+# Replace with the ID printed by: npx wrangler d1 create crossby-usage-relay
+database_id = "00000000-0000-0000-0000-000000000000"

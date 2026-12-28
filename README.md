@@ -86,8 +86,11 @@ Antigravity CLI, and Grok Build. Cursor has its own row and shows the plan
 reported by the standalone Cursor CLI. The terminal groups windows by tool and shows the
 time until each reset. Usage above 80%, 90%, and 95% gets one, two, and three
 warning icons, respectively. JSON output includes the source and observation time
-for each reading. Each tool reports its own availability, so one failed query
-still leaves the other readings visible. The command exits successfully if at least
+for each reading. Each detected tool reports its own availability, so one failed query
+still leaves the other readings visible. Tools whose CLI is not installed are
+omitted unless explicitly requested with `--tool`; if no supported CLI is
+installed, the command exits non-zero and prints `No supported AI CLIs found.`
+(or `[]` with `--json`). The command exits successfully if at least
 one tool reports quota. When a provider reports the used and total amounts,
 Crossby shows them alongside the percentage and labels the provider's unit.
 
@@ -120,26 +123,17 @@ The Cursor row is marked as a saved reading and requires a current billing
 period. An X Subscription can share a weekly quota across the two clients.
 [Billing dashboard](https://grok.com/dashboard/billing) · [Usage and limits](https://docs.grok.com/build/agents-window/help/models-and-usage/usage-limits)
 
-### macOS menu bar app
+### macOS menu bar & mobile PWA
 
-A native SwiftUI/AppKit companion app lives in
-[`macos/CrossbyUsageBar/`](https://github.com/ivanviragine/crossby/blob/main/macos/CrossbyUsageBar/README.md).
-It shows every active tool's icon and peak quota percentage in the top menu bar
-with warning pills at 80%, 90%, and 95%, and opens a compact popover with
-per-window progress bars, reset countdowns, credit/request counts, paid usage,
-an owner-only cache (`~/.crossby/usage-cache.json`), configurable refresh
-intervals, wake-from-sleep refreshes, and optional Launch at Login.
+Install the native SwiftUI/AppKit menu bar app ([docs](https://github.com/ivanviragine/crossby/blob/main/macos/CrossbyUsageBar/README.md)) on macOS 14+ with Swift Command Line Tools (`xcode-select --install`):
 
 ```bash
-cd macos/CrossbyUsageBar
-./build-app.sh
-cp -R "dist/Crossby Usage.app" /Applications/
-open "/Applications/Crossby Usage.app"
+crossby bar install
+# or without cloning:
+curl -fsSL https://raw.githubusercontent.com/ivanviragine/crossby/main/macos/CrossbyUsageBar/install.sh | bash
 ```
 
-Requires macOS 14+, Swift Command Line Tools (`swift build`), and `crossby`
-installed on `PATH`. It builds with zero external dependencies and ad-hoc signs
-the app locally (no Xcode project needed).
+It builds locally (no Xcode or Gatekeeper prompt) and displays inline `session/overall%` quotas, reset-horizon colors, provider links, and synced tool ordering. For iOS/Android access without opening inbound ports, deploy the optional free-tier Cloudflare Worker + D1 relay and installable PWA in [`relay/`](https://github.com/ivanviragine/crossby/blob/main/relay/README.md) with Keychain-stored `ADMIN_TOKEN` and one-time QR pairing (`/#pair=...`).
 
 ## Report usage across projects
 
@@ -275,6 +269,7 @@ Per-tool flag mappings and adapter internals live in [CONTRIBUTING.md](https://g
 - [Hooks](https://github.com/ivanviragine/crossby/blob/main/docs/hooks.md) — `crossby.hooks`, one guard script for every agent's hook dialect.
 - [Browser terminal](https://github.com/ivanviragine/crossby/blob/main/docs/ui.md) — launch with `crossby ui` or [attach to one application-owned terminal](https://github.com/ivanviragine/crossby/blob/main/docs/python-api.md#attach-to-a-running-terminal).
 - [macOS menu bar app](https://github.com/ivanviragine/crossby/blob/main/macos/CrossbyUsageBar/README.md) — native SwiftUI/AppKit menu bar widget backed by `crossby usage --json`.
+- [Mobile usage relay & PWA](https://github.com/ivanviragine/crossby/blob/main/relay/README.md) — optional Cloudflare Worker + D1 outbound-only relay, QR pairing, and installable iOS/Android PWA.
 - [Configuration](https://github.com/ivanviragine/crossby/blob/main/docs/configuration.md) — `.crossby.yml`, updating installed tools, the agent runbook.
 - [CONTRIBUTING.md](https://github.com/ivanviragine/crossby/blob/main/CONTRIBUTING.md) — architecture, how to add a new tool, per-tool flag reference, release process.
 - Evidence and audits: [unattended headless sessions](https://github.com/ivanviragine/crossby/blob/main/docs/unattended-headless-verification.md), [brokered sessions](https://github.com/ivanviragine/crossby/blob/main/docs/brokered-headless-verification.md), [native plan launch](https://github.com/ivanviragine/crossby/blob/main/docs/native-plan-launch-verification.md), [Codex terminal plan](https://github.com/ivanviragine/crossby/blob/main/docs/codex-terminal-plan-verification.md), [isolated scene launches](https://github.com/ivanviragine/crossby/blob/main/docs/isolated-scene-launches.md), [MCP activation](https://github.com/ivanviragine/crossby/blob/main/docs/mcp-activation-discovery.md), [MCP environment references](https://github.com/ivanviragine/crossby/blob/main/docs/mcp-environment-references.md).
