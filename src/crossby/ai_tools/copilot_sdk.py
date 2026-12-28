@@ -10,6 +10,7 @@ import asyncio
 import importlib
 import inspect
 import json
+import math
 import re
 import shutil
 import threading
@@ -509,17 +510,28 @@ class Bridge:
             if call_id in self.usage_calls:
                 return
             self.usage_calls.add(call_id)
-        values = [data.get(k, 0) or 0 for k in ("inputTokens", "outputTokens", "cacheReadTokens")]
+        values = [data.get(k) for k in ("inputTokens", "outputTokens", "cacheReadTokens")]
         if any(
-            isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 or int(v) != v
+            isinstance(v, bool)
+            or not isinstance(v, (int, float))
+            or v < 0
+            or (isinstance(v, float) and not math.isfinite(v))
+            or int(v) != v
             for v in values
+            if v is not None
         ):
             raise ValueError("Copilot reported invalid token accounting")
-        prior = self.usage or TokenUsage()
+
+        def add(field: str, value: Any) -> int | None:
+            previous = getattr(self.usage, field) if self.usage else 0
+            return (
+                int(previous) + int(value) if previous is not None and value is not None else None
+            )
+
         self.usage = TokenUsage(
-            input_tokens=(prior.input_tokens or 0) + int(values[0]),
-            output_tokens=(prior.output_tokens or 0) + int(values[1]),
-            cached_tokens=(prior.cached_tokens or 0) + int(values[2]),
+            input_tokens=add("input_tokens", values[0]),
+            output_tokens=add("output_tokens", values[1]),
+            cached_tokens=add("cached_tokens", values[2]),
             session_id=self.session_id,
         )
         self.context.record_usage(self.usage)

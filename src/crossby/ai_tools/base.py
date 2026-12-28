@@ -26,6 +26,8 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from crossby.ai_tools.launch_usage import InteractiveUsage
+
 if TYPE_CHECKING:
     from crossby.ai_tools.headless import (
         HeadlessEventHandler,
@@ -424,6 +426,7 @@ class AbstractAITool(ABC):
         sandbox: bool = True,
         on_event: InteractiveLaunchHandler | None = None,
         owned_process: bool = False,
+        usage_capture: InteractiveUsage | None = None,
     ) -> int:
         """Launch the AI tool in the given directory.
 
@@ -537,21 +540,30 @@ class AbstractAITool(ABC):
         cmd.extend(self.allow_tools_args(allow_tools or [], scene))
         extra_env = self.build_launch_environment(scene=scene_args)
         child_env = {**os.environ, **extra_env} if extra_env else None
-        logger.info("ai_tool.launch", tool=str(self.TOOL_ID), model=model, cwd=str(working_dir))
-        if (
-            plan_mode
-            and self.capabilities().plan_mode.activation is PlanModeActivation.TERMINAL_INPUT
-        ):
-            # The terminal Plan transport already owns its PTY process group
-            # and completes group teardown before returning (including isolation).
-            return self._run_terminal_plan_command(
-                cmd, working_dir, transcript_path, child_env, on_event
-            )
-        if owned_process:
-            return run_with_transcript(
-                cmd, transcript_path, cwd=working_dir, env=child_env, owned=True
-            )
-        return run_with_transcript(cmd, transcript_path, cwd=working_dir, env=child_env)
+        from contextlib import nullcontext
+
+        if usage_capture and detach:
+            raise ValueError("Interactive usage requires a foreground launch")
+        with (
+            usage_capture.bind(self.TOOL_ID, working_dir, cmd, child_env)
+            if usage_capture
+            else nullcontext(child_env)
+        ) as launch_env:
+            logger.info("ai_tool.launch", tool=str(self.TOOL_ID), model=model, cwd=str(working_dir))
+            if (
+                plan_mode
+                and self.capabilities().plan_mode.activation is PlanModeActivation.TERMINAL_INPUT
+            ):
+                # The terminal Plan transport already owns its PTY process group
+                # and completes group teardown before returning (including isolation).
+                return self._run_terminal_plan_command(
+                    cmd, working_dir, transcript_path, launch_env, on_event
+                )
+            if owned_process:
+                return run_with_transcript(
+                    cmd, transcript_path, cwd=working_dir, env=launch_env, owned=True
+                )
+            return run_with_transcript(cmd, transcript_path, cwd=working_dir, env=launch_env)
 
     def _run_terminal_plan_command(
         self,

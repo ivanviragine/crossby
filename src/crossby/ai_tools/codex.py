@@ -947,6 +947,8 @@ class CodexAdapter(AbstractAITool):
             usage=with_tool_steps(
                 usage_from(
                     usage_values,
+                    reasoning="reasoning_output_tokens",
+                    total="total_tokens",
                     input_tokens="input_tokens",
                     output_tokens="output_tokens",
                     cached="cached_input_tokens",
@@ -1192,7 +1194,14 @@ class CodexAdapter(AbstractAITool):
             session_id=thread_id,
             thread_id=thread_id,
             turn_id=turn_id,
-            usage=usage_from(usage, input_tokens="inputTokens", output_tokens="outputTokens"),
+            usage=usage_from(
+                usage,
+                input_tokens="inputTokens",
+                output_tokens="outputTokens",
+                total="totalTokens",
+                reasoning="reasoningOutputTokens",
+                cached="cachedInputTokens",
+            ),
         )
 
     def _run_plan_session(
@@ -1524,6 +1533,7 @@ class CodexAdapter(AbstractAITool):
                     input_tokens="inputTokens",
                     output_tokens="outputTokens",
                     cached="cachedInputTokens",
+                    reasoning="reasoningOutputTokens",
                     session_id=thread_id,
                 ),
             )

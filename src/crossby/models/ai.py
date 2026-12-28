@@ -12,6 +12,7 @@ from typing import Any, Literal, Self, cast
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from crossby.models.usage import AccountUsage
+from crossby.models.usage_detail import UsageDetails
 
 _HEADLESS_EVENT_LIMIT = 4096
 _HEADLESS_EVENT_MESSAGE_LIMIT = 64 * 1024
@@ -1812,6 +1813,7 @@ class TokenUsage(BaseModel):
     # on Claude Code (calls made together count once). Zero means it answered
     # without using any; ``None`` means the tool does not say.
     tool_steps: int | None = None
+    details: UsageDetails | None = Field(None, exclude_if=lambda v: v is None)
     model_breakdown: list[ModelBreakdown] = []
     raw_transcript_path: Path | None = None
     session_id: str | None = None  # full resume command or session ID as printed by the tool

@@ -82,6 +82,7 @@ class VSCodeAdapter(AbstractAITool):
         sandbox: bool = True,
         on_event: InteractiveLaunchHandler | None = None,
         owned_process: bool = False,
+        usage_capture: object | None = None,
     ) -> int:
         # VS Code is a GUI launcher: `network_access` and `sandbox` are inert
         # (the CLI already warns + ignores unsupported options for GUI tools),
