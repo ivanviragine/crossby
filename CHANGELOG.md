@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.93.1](https://github.com/ivanviragine/crossby/compare/v0.93.0...v0.93.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* allow keyboard input on the Codex update menu during Plan startup ([#357](https://github.com/ivanviragine/crossby/issues/357)) ([dd97ae3](https://github.com/ivanviragine/crossby/commit/dd97ae37fd0583d44389d4704e8ac427d58b3812))
+
 ## [0.93.0](https://github.com/ivanviragine/crossby/compare/v0.92.0...v0.93.0) (2026-12-28)
 
 
