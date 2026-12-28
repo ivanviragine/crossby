@@ -239,10 +239,12 @@ def _show_capacity(target: CapacityTarget, as_json: bool) -> None:
             console.out.print(f"About {_quantity(runs, 'comparable run')} left on included quota.")
         elif preview.history_status == "unavailable":
             console.out.print("Usage history is unavailable.")
+        elif preview.windows and not any(window.stable_pool for window in preview.windows):
+            console.out.print(
+                "This quota supports a current reading only. Run estimates are unavailable."
+            )
         elif preview.windows and target.workflow is None:
             console.out.print("Pass --workflow to match recorded runs for an estimate.")
-        elif preview.windows and not any(window.stable_pool for window in preview.windows):
-            console.out.print("The provider quota could not be matched to a stable account.")
         elif preview.windows:
             console.out.print(
                 "Comparable quota measurements are needed for all applicable windows."

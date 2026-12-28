@@ -283,9 +283,12 @@ def _claude_login(binary: str, cwd: Path, env: dict[str, str]) -> _ClaudeLogin |
         or data.get("apiKeySource")
     ):
         return None
-    fields = [data.get(k) for k in ("email", "orgName", "orgId", "subscriptionType")]
-    if not all(isinstance(v, str) and v.strip() for v in fields):
-        return None
+    fields: list[str] = []
+    for name in ("email", "orgName", "orgId", "subscriptionType"):
+        value = data.get(name)
+        if not isinstance(value, str) or not value.strip():
+            return None
+        fields.append(value)
     return _ClaudeLogin(*fields)
 
 
@@ -395,7 +398,10 @@ def _claude_limits_known(limits: dict[str, Any]) -> bool:
         "weekly_sonnet": "seven_day_sonnet",
     }
     for item in summaries:
-        kind = _object(item).get("kind")
+        summary = _object(item)
+        if summary.get("scope") is not None or summary.get("locked_reason"):
+            return False
+        kind = summary.get("kind")
         if not isinstance(kind, str) or kind not in kinds or not limits.get(kinds[kind]):
             return False
     known = {key for key, _, _ in _CLAUDE_USAGE_WINDOWS}

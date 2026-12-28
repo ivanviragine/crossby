@@ -91,7 +91,7 @@ still leaves the other readings visible. Tools whose CLI is not installed are
 omitted unless explicitly requested with `--tool`; if no supported CLI is
 installed, the command exits non-zero and prints `No supported AI CLIs found.`
 (or `[]` with `--json`). The command exits successfully if at least
-one tool reports quota. When a provider reports the used and total amounts,
+one tool reports quota or a plan, including a plan-only Cursor reading. When a provider reports the used and total amounts,
 Crossby shows them alongside the percentage and labels the provider's unit.
 
 To estimate how many comparable runs fit within the included quota, specify a
@@ -108,7 +108,10 @@ See the [capacity preview guide](https://github.com/ivanviragine/crossby/blob/ma
 
 Claude Code can report rolling quotas or spend limits, depending on the account.
 Crossby asks Claude for structured usage without starting a model turn and falls
-back to `/usage` on older clients. Codex reports monthly credits or spend limits
+back to `/usage` on older clients. For a signed-in Claude.ai subscription, try
+`crossby usage --tool claude --model claude-sonnet-5.6` to preview the shared
+and model-specific limits. Paid spend and text-only readings cannot establish
+included capacity. Codex reports monthly credits or spend limits
 when the account provides them.
 
 To see Cursor's used amount and included limit when its dashboard reports them,
