@@ -59,6 +59,9 @@ working row beside the cleared composer, or directly beside the recognized
 model/effort/directory footer when the composer is hidden. Task/body mentions of
 interrupt are insufficient. Observe each completed synchronized redraw, rather than assuming
 one PTY read contains one native frame. Retain the input guard until acknowledgement.
+Allow manual choices on a complete Codex update menu only while waiting for
+the first composer. An incomplete redraw must keep input guarded. Never send
+a menu choice, `/plan` or the initial task to an update prompt.
 During startup, relay complete terminal query replies, including standard and DEC
 private mode reports. Buffer fragmented replies until they are complete.
 The empty-composer label cannot confirm a short paste, even if it matches the

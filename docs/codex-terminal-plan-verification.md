@@ -365,6 +365,19 @@ the parent verifies that only `PLAN_READY` has occurred; resize follows the
 submission callback. Test failures include the saved startup error and event
 list rather than only an exit-code mismatch.
 
+## Codex 0.180.0 update menu
+
+On macOS, a temporary home and Codex version cache advertised a simulated
+update to 9.9.9. The installed Homebrew Codex binary ran under Crossby's
+terminal Plan adapter at 110×36, 48×13 and 100×9. In each size, pressing
+`2` for **Skip** reached the sign-in screen. The narrow terminal wrapped
+the release URL and the short terminal replaced the last option with a
+down arrow. The probe ended before login and installed no update.
+
+The nested PTY test covers the rest of the sequence with a stand-in CLI.
+It waits for the operator's choice before showing the ready composer,
+then verifies Plan activation, one initial task and normal keyboard input.
+
 ## Scope
 
 Interactive startup requires Codex 0.154.0 or newer on POSIX and must run on the

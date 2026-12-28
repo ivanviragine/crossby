@@ -793,3 +793,56 @@ def test_terminal_response_may_split_at_any_byte(response: bytes) -> None:
     replies = _TerminalReplies()
     result = b"".join(replies.feed(bytes([byte])) for byte in response)
     assert result == response
+
+
+_UPDATE = (
+    "Update available · 0.162.1 → 0.163.0\n"
+    "Release notes: https://github.com/openai/codex/releases/latest\n"
+    "1. Update now (runs `npm install -g @openai/codex`)\n"
+    "2. Skip\n3. Skip until next version\nenter continue · esc skip"
+)
+
+
+@pytest.mark.parametrize("selected", ["1.", "2.", "3."])
+def test_update_menu_waits_for_the_user_then_resumes_startup(selected: str) -> None:
+    startup = _Startup("Task", None)
+    menu = _UPDATE.replace("\n" + selected, "\n\u203a " + selected)
+    assert startup.advance(menu) == b""
+    assert startup.user_screen and startup.phase is _Phase.READY
+    assert startup.advance(READY) == b"/plan"
+    assert not startup.user_screen
+
+
+def test_wrapped_update_screen_and_incomplete_redraw() -> None:
+    startup = _Startup("Task", None)
+    narrow = (
+        "Update available · 0.0.0\n→ 9.9.9\nRelease notes:\n"
+        "https://github.com/opena\ni/codex/releases/latest\n↑\n"
+        "\u203a 3. Skip until next version\nenter continue · esc\nskip"
+    )
+    assert startup.advance(narrow) == b"" and startup.user_screen
+    for screen in (
+        narrow[:-4],
+        narrow.replace("↑", ""),
+        "Notice:\n" + narrow,
+        narrow.replace("open", "other"),
+        _UPDATE,
+        _UPDATE + "\n" + READY,
+    ):
+        assert startup.advance(screen) == b""
+        assert not startup.user_screen
+        assert startup.phase is _Phase.READY
+
+
+def test_homebrew_update_menu_on_a_short_terminal_only_accepts_input_before_plan() -> None:
+    startup = _Startup("Task", None)
+    menu = (
+        "Update available · 0.180.0 → 9.9.9\n"
+        "Release notes: https://github.com/openai/codex/releases/latest\n"
+        "\u203a 1. Update now (runs `brew upgrade --cask codex`)\n"
+        "2. Skip\n↓\nenter continue · esc skip"
+    )
+    assert startup.advance(menu) == b"" and startup.user_screen
+    assert startup.advance(READY) == b"/plan"
+    assert startup.advance(menu) == b"" and not startup.user_screen
+    assert startup.phase is _Phase.COMMAND

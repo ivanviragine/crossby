@@ -400,8 +400,15 @@ This temporary adapter requires a POSIX terminal (macOS/Linux), Codex 0.154.0 or
 and the main Python thread. It rejects headless/detached launches and older
 versions; newer versions are not pinned, because an unrecognized UI already fails
 closed. Startup has a 120-second deadline; unexpected input, an unrecognized
-screen, or early exit fails without resubmitting the task. Trust/login screens
-remain interactive. Startup messages must be ordinary nonblank text, at most
+screen, or early exit fails without resubmitting the task.
+
+Before the composer opens, you can answer folder trust, login and version
+update prompts in the terminal. If Codex offers an update, choose **Skip**
+to continue with the current version. Crossby waits for your choice within
+the startup deadline and sends no input to the menu. If you choose to update
+and Codex exits, start a new session once the update finishes.
+
+Startup messages must be ordinary nonblank text, at most
 100,000 UTF-8 bytes, without terminal control characters (newline/tab allowed).
 Paste confirmation must distinguish the task from the empty-composer label
 `Ask Codex to do anything`. If a short task's visible first line is exactly that
