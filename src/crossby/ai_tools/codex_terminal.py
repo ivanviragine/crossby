@@ -106,6 +106,7 @@ class _Startup:
         self.on_event = on_event
         self.port = _InputPort()
         self.user_screen = False
+        self._split_footer = False
         self._prior_notices: set[str] = set()
 
     def _emit(self, kind: InteractiveLaunchEventKind) -> None:
@@ -129,12 +130,13 @@ class _Startup:
         # that native row, never a startup warning, menu or unknown dialog.
         # Keep Plan detection on the final row: directory and branch names
         # on the model row can contain the words "Plan mode".
-        hints = re.fullmatch(
-            r"(?:← for agents(?: · \? for shortcuts)?|\? for shortcuts)"
-            r"(?: +Plan mode(?: \(⇧tab to cycle\))?)?"
-            r"(?: +(?:· )?⚠ \d+(?: warnings? · f2 to view| · f2))?",
-            footer.strip(),
-        )
+        shortcuts = r"(?:← for agents(?: · \? for shortcuts)?|\? for shortcuts)"
+        mode = r"Plan mode(?: \(⇧tab to cycle\))?"
+        warnings = r"(?: +(?:· )?⚠ \d+(?: warnings? · f2 to view| · f2))?"
+        hints = re.fullmatch(rf"{shortcuts}(?: +{mode})?{warnings}", footer.strip())
+        if self._split_footer:
+            # During a partial redraw the model row itself can be the last line.
+            plan_status = bool(re.fullmatch(rf"(?:{shortcuts} +)?{mode}{warnings}", footer.strip()))
         status_index = len(lines) - (2 if hints else 1)
         # Versioned model names can now have a display suffix, e.g. GPT-6.2 Sol.
         footer_model = re.match(
@@ -206,6 +208,7 @@ class _Startup:
                     line.lstrip().startswith("Tip: ") or line.strip() == welcome for line in lines
                 )
             if (loaded or footer_ready) and empty:
+                self._split_footer = bool(hints)
                 self.phase = _Phase.COMMAND
                 return b"/plan"
         elif self.phase is _Phase.COMMAND and composer == "/plan":

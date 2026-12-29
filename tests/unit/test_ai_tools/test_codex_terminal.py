@@ -71,6 +71,10 @@ def test_split_footer_submits_once_after_native_plan_activation(model: str, hidd
     command = ready.rsplit("\n", 1)[0].replace("Ask Codex to do anything", "/plan")
     assert startup.advance(command) == b"\r"
     assert startup.advance(ready.replace("feature/plan", "Plan mode")) == b""
+    # A partial redraw may leave the path on the last line until the hints reappear.
+    partial = ready.rsplit("\n", 1)[0].replace("~/work/project", "~/My Plan mode project")
+    assert startup.advance(partial) == b""
+    assert startup.advance(ready + "\nUnrecognized Plan mode dialog") == b""
     assert not events
     plan = ready + "       Plan mode (⇧tab to cycle)"
     assert startup.advance(plan) == b"\x1b[200~" + message.encode() + b"\x1b[201~"
