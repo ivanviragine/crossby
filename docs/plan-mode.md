@@ -347,8 +347,9 @@ with Plan mode.
 
 Verified startup builds include Claude 2.1.263, legacy Cursor 2026.09.02-c22c1a3,
 Grok Build 2.0.9, Copilot 1.0.83, OpenCode 1.18.29, and Antigravity CLI 1.2.3.
-Codex terminal startup is verified on 0.154.0 and 0.157.0 and requires 0.154.0
-or newer; there is no upper bound. GUI activation remains unsupported.
+Codex terminal startup requires 0.154.0 or newer. See the
+[verification notes](codex-terminal-plan-verification.md) for the tested
+layouts through 0.180.0. GUI activation remains unsupported.
 `capabilities().plan_mode.supported_launch_approval_modes` declares the supported
 combinations; collected-session approval policies are independent and unchanged.
 These combinations are interactive-only (`initial_message`, not the builder's
@@ -401,6 +402,11 @@ and the main Python thread. It rejects headless/detached launches and older
 versions; newer versions are not pinned, because an unrecognized UI already fails
 closed. Startup has a 120-second deadline; unexpected input, an unrecognized
 screen, or early exit fails without resubmitting the task.
+
+On Codex 0.180.0, wait for Crossby to send `/plan`. The empty prompt can
+appear before Codex finishes loading. If the model row stays at `default`
+and startup tips are disabled, select an explicit reasoning effort for the
+planner or enable tips before trying again.
 
 Before the composer opens, you can answer folder trust, login and version
 update prompts in the terminal. If Codex offers an update, choose **Skip**

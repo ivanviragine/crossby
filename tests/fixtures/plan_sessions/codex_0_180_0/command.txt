@@ -1,0 +1,10 @@
+  >_ OpenAI Codex (v0.180.0)
+     ~/work/project
+
+  Tip: Use the desktop app. Run codex app to open it. It installs automatically if needed.
+
+› /plan  switch to Plan mode
+
+› /plan
+
+  GPT-6.2 Sol xhigh · ~/work/project · feature/plan

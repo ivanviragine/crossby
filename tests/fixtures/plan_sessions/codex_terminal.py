@@ -12,7 +12,8 @@ from pathlib import Path
 root = Path(sys.argv[1])
 scenario = sys.argv[2]
 current = scenario.startswith("current")
-screens = Path(__file__).with_name("codex_0_162_1")
+split_footer = scenario == "current_split_footer"
+screens = Path(__file__).with_name("codex_0_180_0" if split_footer else "codex_0_162_1")
 tty.setraw(sys.stdin.fileno())
 (root / "pid").write_text(str(os.getpid()))
 
@@ -98,6 +99,8 @@ assert paste.startswith(b"\x1b[200~")
 message = paste[6:-6].decode()
 (root / "message").write_text(message)
 status = (screens / "plan.txt").read_text().splitlines()[-1] if current else "test Plan mode"
+if split_footer:
+    status = (screens / "initial.txt").read_text().splitlines()[-2] + "\n  Plan mode"
 if scenario in {"current_notice", "current_coalesced", "current_chunked", "current_disappears"}:
     status = (screens / "initial-minimal.txt").read_text().splitlines()[-1]
 paste_screen = f"\u203a [Pasted Content {len(message)} chars]\n{status}"
@@ -148,6 +151,8 @@ if scenario == "current_pending":
             raise RuntimeError("Parent did not release the pending Plan status")
         time.sleep(0.01)
 working_screen = "NATIVE INTERACTION\nWorking (0s • esc to interrupt)\n"
+if split_footer:
+    status = "\n".join((screens / "initial.txt").read_text().splitlines()[-2:])
 if scenario == "current_body_heading":
     working_screen = "\u203a Task echo\nFolder access\n" + working_screen
 if current:
