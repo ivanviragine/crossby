@@ -192,6 +192,7 @@ __all__ = [
     "family_of",
     "has_search_tool",
     "measure_capacity_charges",
+    "model_efforts",
     "nearest_agent",
     "open_terminal",
     "parent_program",
@@ -213,6 +214,28 @@ __all__ = [
     "under_agent",
     "verify_workspace",
 ]
+
+
+def model_efforts(tool: AIToolID, model: str) -> tuple[EffortLevel, ...]:
+    """Efforts accepted for this model by static headless validation. No CLI or account probe."""
+    from pathlib import Path
+
+    from crossby.ai_tools.headless import HeadlessRequestError
+    from crossby.models.ai import HeadlessSessionRequest
+
+    adapter = AbstractAITool.get(tool)
+    caps = adapter.capabilities()
+    if not caps.supports_effort or not caps.supports_managed_headless_session:
+        return ()
+    request = HeadlessSessionRequest(prompt="preflight", working_dir=Path.cwd(), model=model)
+    accepted = []
+    for effort in caps.supported_efforts:
+        try:
+            adapter._validate_headless_requirements(request.model_copy(update={"effort": effort}))
+        except HeadlessRequestError:
+            continue
+        accepted.append(effort)
+    return tuple(accepted)
 
 
 def tool_display_name(tool: AIToolID) -> str:

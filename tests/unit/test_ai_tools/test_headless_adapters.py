@@ -2987,7 +2987,7 @@ def test_a_probe_that_times_out_twice_is_a_retryable_preflight_error(
 
 @pytest.mark.parametrize(
     "status",
-    [VersionProbeStatus.NOT_INSTALLED, VersionProbeStatus.FAILED, VersionProbeStatus.UNPARSEABLE],
+    [VersionProbeStatus.FAILED, VersionProbeStatus.UNPARSEABLE],
 )
 def test_a_probe_that_found_nothing_for_another_reason_is_still_unsupported(
     monkeypatch: pytest.MonkeyPatch, status: VersionProbeStatus

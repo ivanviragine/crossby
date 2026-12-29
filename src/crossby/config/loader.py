@@ -345,7 +345,8 @@ def _build_config(raw: dict[str, Any], config_path: Path) -> CrossbyConfig:
 
     if "panels" in raw:
         warnings.warn(
-            "Crossby ignores `panels:` in .crossby.yml. Comitia reads those recipes.",
+            "Crossby ignores `panels:` in .crossby.yml. "
+            "Move each panel to recipes/NAME.yml for Comitia 2 and run comitia check NAME.",
             stacklevel=3,
         )
 
