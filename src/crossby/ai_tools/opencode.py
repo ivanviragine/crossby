@@ -497,6 +497,7 @@ class OpenCodeAdapter(AbstractAITool):
         text_parts: list[dict[str, Any]] = []
         finish_reason: str | None = None
         usage: TokenUsage | None = None
+        cost_steps: set[str] = set()
         saw_terminal_stop = False
         for frame in frames:
             observed_session_id = non_blank_text(frame.get("sessionID"))
@@ -519,8 +520,15 @@ class OpenCodeAdapter(AbstractAITool):
             elif kind == "step_finish" and isinstance(part, dict):
                 step_reason = non_blank_text(part.get("reason"))
                 finish_reason = step_reason or finish_reason
-                step_usage = _opencode_usage(part.get("tokens"), session_id)
-                step_usage = step_usage or TokenUsage(session_id=session_id)
+                step_usage = _opencode_usage(part, session_id)
+                # Ambiguous step ownership or replay cannot produce a reliable USD total.
+                part_id = non_blank_text(part.get("id"))
+                if (part_id and part_id in cost_steps) or part.get(
+                    "sessionID", session_id
+                ) != session_id:
+                    step_usage.reported_cost_usd = None
+                if part_id:
+                    cost_steps.add(part_id)
                 usage = (
                     step_usage
                     if usage is None
@@ -772,8 +780,7 @@ class OpenCodeAdapter(AbstractAITool):
             message_id = info.get("id")
             if not isinstance(message_id, str) or not message_id:
                 continue
-            usage = _opencode_usage(info.get("tokens"), session_id)
-            usage_by_message[message_id] = usage or TokenUsage(session_id=session_id)
+            usage_by_message[message_id] = _opencode_usage(info, session_id)
         session_usage = None
         for usage in usage_by_message.values():
             session_usage = (
@@ -783,7 +790,13 @@ class OpenCodeAdapter(AbstractAITool):
             )
         if session_usage is not None and not any(
             getattr(session_usage, k) is not None
-            for k in ("input_tokens", "output_tokens", "cached_tokens", "total_tokens")
+            for k in (
+                "input_tokens",
+                "output_tokens",
+                "cached_tokens",
+                "total_tokens",
+                "reported_cost_usd",
+            )
         ):
             session_usage = None
         return PlanSessionResult(
@@ -819,38 +832,35 @@ class OpenCodeAdapter(AbstractAITool):
         return ["--variant", mapped]
 
 
-def _opencode_usage(tokens: Any, session_id: str | None) -> TokenUsage | None:
-    """Normalize one OpenCode ``step_finish`` token object, cache included."""
+def _opencode_usage(info: Mapping[str, Any], session_id: str | None) -> TokenUsage:
+    """Read independent cost and token fields from a step or assistant message."""
     from crossby.ai_tools.headless_cli import optional_int
+    from crossby.ai_tools.session_usage import reported_usd
 
-    if not isinstance(tokens, Mapping):
-        return None
+    raw = info.get("tokens")
+    tokens = raw if isinstance(raw, Mapping) else {}
     cache = tokens.get("cache")
-    usage = TokenUsage(
+    return TokenUsage(
         total_tokens=optional_int(tokens.get("total")),
         input_tokens=optional_int(tokens.get("input")),
         output_tokens=optional_int(tokens.get("output")),
         cached_tokens=optional_int(cache.get("read")) if isinstance(cache, Mapping) else None,
+        reported_cost_usd=reported_usd(info.get("cost")),
         session_id=session_id,
     )
-    if all(
-        value is None
-        for value in (
-            usage.total_tokens,
-            usage.input_tokens,
-            usage.output_tokens,
-            usage.cached_tokens,
-        )
-    ):
-        return None
-    return usage
 
 
 def _combine_opencode_usage(
     previous: TokenUsage, step: TokenUsage, session_id: str | None
 ) -> TokenUsage:
-    """Accumulate per-step OpenCode token usage without inventing absent counts."""
+    """Require a reading for every step before reporting a metric."""
+    from crossby.ai_tools.session_usage import reported_usd
+
+    left, right = previous.reported_cost_usd, step.reported_cost_usd
     return TokenUsage(
+        reported_cost_usd=reported_usd(left + right)
+        if left is not None and right is not None
+        else None,
         total_tokens=_sum_token_counts(previous.total_tokens, step.total_tokens),
         input_tokens=_sum_token_counts(previous.input_tokens, step.input_tokens),
         output_tokens=_sum_token_counts(previous.output_tokens, step.output_tokens),

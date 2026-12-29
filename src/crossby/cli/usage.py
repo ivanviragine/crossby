@@ -16,6 +16,7 @@ from rich.text import Text
 from crossby.models.ai import EffortLevel
 from crossby.models.capacity import CapacityTarget, CapacityWindow
 from crossby.models.usage import QuotaWindow, UsageStatus
+from crossby.services.plan_prices import detected_price, price_info
 from crossby.ui.console import console
 
 _STATUS_TEXT = {
@@ -143,7 +144,11 @@ def usage(
         typer.echo(
             json.dumps(
                 [
-                    {"tool": item.value, **reading.model_dump(mode="json")}
+                    {
+                        "tool": item.value,
+                        **reading.model_dump(mode="json"),
+                        "plan_price": price_info(item.value, reading),
+                    }
                     for item, reading in readings
                 ],
                 allow_nan=False,
@@ -181,6 +186,14 @@ def usage(
                 )
                 name = ""
         console.out.print(table)
+        for item, reading in readings:
+            if price := detected_price(item.value, reading):
+                console.out.print(
+                    Text(
+                        f"{usage_tool_name(item)} · {price.plan} [Provider tier] · "
+                        f"USD {price.usd}/month [Public US price]"
+                    )
+                )
     if not any(reading.windows or reading.plan for _, reading in readings):
         raise typer.Exit(1)
 
