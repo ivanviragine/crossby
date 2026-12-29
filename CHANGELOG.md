@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.96.1](https://github.com/ivanviragine/crossby/compare/v0.96.0...v0.96.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **codex:** start Plan sessions with the two-row Codex terminal footer ([#365](https://github.com/ivanviragine/crossby/issues/365)) ([38ba6ac](https://github.com/ivanviragine/crossby/commit/38ba6acfb6df28b20e8652f39307106f7f2dc3dc))
+
 ## [0.96.0](https://github.com/ivanviragine/crossby/compare/v0.95.0...v0.96.0) (2026-12-29)
 
 
