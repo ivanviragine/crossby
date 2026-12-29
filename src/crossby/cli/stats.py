@@ -58,6 +58,20 @@ def stats(
     group_by: Annotated[
         str | None, typer.Option("--group-by", help="History dimension: " + ", ".join(GROUPS))
     ] = None,
+    insights: Annotated[
+        bool, typer.Option("--insights", help="Explain prices and estimate gaps.")
+    ] = False,
+    plans: Annotated[
+        Path | None,
+        typer.Option("--plans", exists=True, dir_okay=False, help="Personal plan periods in JSON."),
+    ] = None,
+    include_tests: Annotated[
+        bool, typer.Option("--include-tests", help="Keep pytest projects in insights.")
+    ] = False,
+    estimate_members: Annotated[
+        bool,
+        typer.Option("--estimate-members", help="Include private attempt links in insights JSON."),
+    ] = False,
     reconcile: Annotated[
         Path | None,
         typer.Option(
@@ -76,6 +90,12 @@ def stats(
     Automatically detects the transcript format (Claude, Copilot, Codex, or
     generic). Optionally specify --tool for tool-specific parsing.
     """
+    if insights and (not all_projects or reconcile is not None):
+        raise typer.BadParameter("--insights requires --all-projects without --reconcile.")
+    if (plans or include_tests or estimate_members) and not insights:
+        raise typer.BadParameter("Plan, test and estimate options require --insights.")
+    if estimate_members and not as_json:
+        raise typer.BadParameter("--estimate-members requires --json.")
     if all_projects:
         if transcript_path is not None or session is not None or tool is not None:
             raise typer.BadParameter(
@@ -87,6 +107,18 @@ def stats(
                     "--reconcile needs --project and the full history without date filters."
                 )
             _inspect_report(reconcile, project, group_by or "tool", as_json)
+            return
+        if insights:
+            _insights(
+                project,
+                since,
+                until,
+                as_json,
+                group_by or "tool",
+                plans,
+                include_tests,
+                estimate_members,
+            )
             return
         _show_history(project, since, until, as_json, group_by)
         return
@@ -349,3 +381,75 @@ def _reported(values: list[int | float | None], total_runs: int) -> str:
     total = sum(known)
     rendered = f"{total:,}" if isinstance(total, int) else f"{total:,.6f}".rstrip("0").rstrip(".")
     return rendered if len(known) == total_runs else f"{rendered} ({len(known)}/{total_runs})"
+
+
+def _insights(
+    project: Path | None,
+    since: str | None,
+    until: str | None,
+    as_json: bool,
+    by: str,
+    plans: Path | None,
+    include_tests: bool,
+    members: bool,
+) -> None:
+    from crossby.services.usage_insights import insights
+
+    try:
+        history = query_usage_attempts(include_details=True)
+        from crossby.services.usage_history import resolve_usage_project
+
+        root = resolve_usage_project(project) if project else None
+        start = _date_boundary(since, "--since")
+        end = _date_boundary(until, "--until")
+        if start and end and start >= end:
+            raise ValueError("Usage history since must precede until")
+        selected = history.model_copy(
+            update={
+                "attempts": tuple(
+                    a
+                    for a in history.attempts
+                    if (not root or root == a.project)
+                    and (not start or start <= a.started_at)
+                    and (not end or a.started_at < end)
+                )
+            }
+        )
+        data = insights(
+            selected,
+            by,
+            history=history,
+            plans_json=plans.read_bytes() if plans else b"[]",
+            include_tests=include_tests,
+            members=members,
+        )
+    except (UsageHistoryError, ValueError, OSError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    if as_json:
+        typer.echo(json.dumps(data))
+        return
+    console.out.print(
+        Text(
+            f"{data['excluded_tests']} pytest attempts excluded · "
+            f"{data['estimation_skipped_records']} invalid history records skipped"
+        )
+    )
+    for row in data["groups"]:
+        price = row["metrics"]["reported_cost_usd"]
+        failed = row["unsuccessful"]
+        methods = ", ".join(f"{n} {method}" for method, n in row["methods"].items())
+        console.out.print(
+            Text(f"{by} · {row['key'] or 'unknown'} · {row['attempts']} calls", style="bold")
+        )
+        console.out.print(
+            Text(
+                f"  Reported USD {price['value'] or '—'} ({price['reported']} priced) · "
+                f"estimated USD {row['estimated_usd'] or '—'} ({methods or 'none'}) · "
+                f"{row['unpriced']} unknown\n"
+                f"  Unsuccessful · USD {failed['reported_usd'] or '—'} reported "
+                f"({failed['priced']}/{failed['attempts']} priced, included)"
+            )
+        )
+    console.out.print(
+        "Estimates use full local history. Plan shares and historical medians are not bills."
+    )

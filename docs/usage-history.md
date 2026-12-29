@@ -183,3 +183,43 @@ prices stay unknown. A complete match covers the original review only.
 Magoo follow-ups stay in the owner report. Use `--json` to inspect the
 status. Incomplete, missing or conflicting evidence leaves the owner subtotal
 alone. A withheld report exposes only its status. No report data is imported.
+
+### Explain gaps in reported prices
+
+Run `crossby stats --all-projects --insights` with any history grouping.
+This view omits projects inside pytest temporary directories unless you
+pass `--include-tests`. It shows known provider prices, unsuccessful attempts
+(included), estimated amounts and remaining gaps separately. Zero is a price.
+No estimates are saved in the ledger. Session prices are never copied to calls.
+
+For subscription usage, pass `--plans ~/plans.json` with personal figures.
+For example, this user attributed 40 percent of a $20 plan to tracked work
+during December. Only use the fraction attributable to this tool and history.
+Each tool must represent one account for the entire specified period.
+
+```json
+[{"tool":"codex","start":"2026-12-01","end":"2027-01-01","fee_usd":20,"used_percent":40}]
+```
+
+Use the same period for both figures. A weekly or five-hour meter cannot
+stand in for monthly usage. UTC start days are inclusive and end days exclusive.
+Overlapping periods for one tool are rejected. The $8 budget in this example
+is divided over all tracked tool calls starting in the period before filters,
+weighted by positive invocation total tokens when complete, then by elapsed
+seconds when complete, otherwise equally. Calls with prices participate in
+the denominator but retain only their reported prices. Missing history or
+multiple accounts can distort allocations. This measures plan value, never
+an extra charge.
+
+To use measured percentage points instead, specify both `pool_key` and
+`window_id` for a single matching quota window. Each observed point is
+worth one percent of that window's fee. Other meters are ignored. Missing
+measurements receive no quota allocation.
+
+Remaining gaps may use the median of at least five priced calls sharing the
+app, workflow, tool, model, effort, outcome, provider, route and observed
+model set in full local history with a single known basis. Calls can vary in
+size. These are rough estimates. Check `methods` and `estimate_bases` in JSON.
+Use `--json --estimate-members` only for trusted local integrations such as
+WADE. The resulting snapshot includes attempt IDs and should stay private.
+Regenerate it after adding history or changing a plan.
