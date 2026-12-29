@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.95.0](https://github.com/ivanviragine/crossby/compare/v0.94.0...v0.95.0) (2026-12-29)
+
+
+### Features
+
+* **stats:** price subscription tiers and show where costs come from ([#361](https://github.com/ivanviragine/crossby/issues/361)) ([d77112c](https://github.com/ivanviragine/crossby/commit/d77112cc686b1ab9bcf305b697ba9c6a43748f32))
+
 ## [0.94.0](https://github.com/ivanviragine/crossby/compare/v0.93.1...v0.94.0) (2026-12-29)
 
 
