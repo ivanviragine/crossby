@@ -57,10 +57,10 @@ def doctor(
     """Check tool versions and project skill files. Account checks are opt-in."""
     from crossby.ai_tools import AbstractAITool
     from crossby.ai_tools.account_usage import USAGE_TOOLS, read_account_usage
+    from crossby.ai_tools.cursor_family import select_binary
     from crossby.models.usage import UsageStatus
 
     rows: dict[AIToolID, _Row] = {}
-    from crossby.ai_tools.cursor_family import select_binary
 
     deadline = time.monotonic() + 10
     probes: dict[str, VersionProbe] = {}
@@ -71,14 +71,19 @@ def doctor(
             probes[binary] = probe_binary_version(binary, timeout_seconds=budget)
         return probes[binary]
 
+    candidates: list[VersionProbe] = []
+
     def version(path: str) -> BinaryVersion | None:
-        return check(path).version
+        result = check(path)
+        candidates.append(result)
+        return result.version
 
     for tool in AIToolID:
         adapter = AbstractAITool.for_metadata(tool)
         caps = adapter.capabilities()
         if not caps.supports_managed_headless_session:
             continue
+        candidates.clear()
         binary = caps.binary
         if tool in (AIToolID.GROK, AIToolID.CURSOR):
             binary = select_binary(tool, probe=version) or ""
@@ -87,8 +92,8 @@ def doctor(
         else:
             # The shared aliases can belong to a different product.
             probe = VersionProbe(VersionProbeStatus.NOT_INSTALLED)
-            for path_seen, result in probes.items():
-                if Path(path_seen).is_absolute() and result.status != VersionProbeStatus.FOUND:
+            for result in candidates:
+                if result.status != VersionProbeStatus.FOUND:
                     probe = result
                     break
         minimum = adapter.HEADLESS_READ_ONLY_VERIFIED_VERSION or caps.headless.verified_version

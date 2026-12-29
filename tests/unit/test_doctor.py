@@ -43,6 +43,22 @@ def test_doctor_offline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     assert custom.read_text() == "preserve me"
 
 
+def test_cursor_home_probe_failure_is_not_a_grok_installation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    versions = tmp_path / ".local/share/cursor-agent/versions"
+    cursor = versions / "2026.11.05-build/cursor-agent"
+    cursor.parent.mkdir(parents=True)
+    cursor.write_text("#!/bin/sh\nexit 1\n")
+    cursor.chmod(0o755)
+    result = CliRunner().invoke(app, ["doctor", "--path", str(tmp_path), "--json"])
+    rows = json.loads(result.output)["tools"]
+    assert rows[api.AIToolID.CURSOR]["status"] == "failed"
+    assert rows[api.AIToolID.GROK]["status"] == "not_installed"
+
+
 def test_model_efforts(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("crossby.ai_tools.cursor_family.find_binary", lambda _: pytest.fail())
     query = api.model_efforts
