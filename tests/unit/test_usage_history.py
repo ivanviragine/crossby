@@ -439,3 +439,94 @@ def test_frozen_owner_report_matches_local_history_once(tmp_path, owner, segment
         gap = read(dict(payload, members=members))
         assert gap["status"] == "disagreement" and gap["reported_cost_usd"] == "0.38"
         assert "groups" not in gap
+
+
+def test_insights_allocate_before_filtering_and_keep_zero(tmp_path):
+    root = Path(tmp_path.anchor) / "usage-fixtures"
+    for idx, (project, tokens, usd) in enumerate(
+        [("p", 100, None), ("other", 300, 0.0), ("pytest-99/p", 200, None)]
+    ):
+        record_usage_attempt(
+            attempt(
+                root / project,
+                str(idx),
+                usage=RunUsage(
+                    scope="invocation", source="test", total_tokens=tokens, reported_cost_usd=usd
+                ),
+            )
+        )
+    path = tmp_path / "plans.json"
+    plan = dict(tool="codex", start="2026-12-01", end="2027-01-01", fee_usd=20, used_percent=50)
+    path.write_text(json.dumps([plan]))
+    args = ["stats", "--all-projects", "--insights", "--plans", str(path), "--json"]
+    runner = CliRunner()
+    output = runner.invoke(app, args)
+    assert output.exit_code == 0, output.output
+    data = json.loads(output.stdout)
+    assert "estimates" not in data and data["excluded_tests"] == 1
+    [row] = data["groups"]
+    assert (
+        float(row["estimated_usd"]) == 2.5 and row["metrics"]["reported_cost_usd"]["reported"] == 1
+    )
+    output = runner.invoke(app, [*args, "--project", str(root / "p"), "--estimate-members"])
+    [link] = json.loads(output.stdout)["estimates"]
+    assert link["attempt_id"] == "0" and float(link["estimated_usd"]) == 2.5
+    assert link["method"] == "plan_tokens"
+    for invalid in (
+        [plan, plan],
+        [dict(plan, used_percent=101)],
+        [dict(plan, fee_usd=True)],
+        [dict(plan, pool_key="p")],
+    ):
+        path.write_text(json.dumps(invalid))
+        assert runner.invoke(app, args).exit_code == 2
+
+
+def test_quota_window_and_peers_are_separate(tmp_path):
+    from crossby.api import UsageDetails
+    from crossby.services.usage_insights import estimates
+
+    charges = [
+        dict(
+            pool_key="pool",
+            window_id=k,
+            unit="percentage_points",
+            quantity=value,
+            source="account_delta",
+            observed_from=START,
+            observed_to=START + timedelta(minutes=2),
+        )
+        for k, value in (("week", 30), ("month", 3))
+    ]
+    row = attempt(tmp_path, "x", quota_charges=charges)
+    plan = dict(
+        tool="codex",
+        start="2026-12-01",
+        end="2027-01-01",
+        fee_usd=20,
+        used_percent=50,
+        pool_key="pool",
+        window_id="month",
+    )
+    result = estimates([row], json.dumps([plan]).encode())
+    assert float(result["x"]["estimated_usd"]) == 0.6
+    peer = attempt(tmp_path, "late")
+    assert estimates([row], json.dumps([plan]).encode(), history=(row, peer)) == {}
+    native = attempt(tmp_path, "native", quota_charges=[dict(charges[1], source="native_charge")])
+    assert "native" in estimates([native, peer], json.dumps([plan]).encode())
+    records = [
+        attempt(
+            tmp_path,
+            str(i),
+            usage=RunUsage(
+                scope="invocation",
+                source="test",
+                reported_cost_usd=i,
+                details=UsageDetails(cost_basis="list"),
+            ),
+        )
+        for i in range(5)
+    ]
+    assert estimates([row, *records[:-1]], b"[]") == {}
+    assert estimates([row, *records], b"[]")["x"]["estimated_usd"] == "2.0"
+    assert estimates([attempt(tmp_path, "y", outcome="failed"), *records], b"[]") == {}

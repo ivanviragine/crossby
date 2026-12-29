@@ -144,6 +144,7 @@ It builds locally (no Xcode or Gatekeeper prompt) and displays inline `session/o
 crossby stats --all-projects
 crossby stats --all-projects --group-by day
 crossby stats --all-projects --group-by provider --json
+crossby stats --all-projects --insights --plans ~/plans.json
 crossby stats --all-projects --project . --reconcile owner.json --group-by tool
 crossby stats --all-projects --project . --since 2026-12-01 --json
 ```
