@@ -20,6 +20,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
       tag: ${{ steps.tag.outputs.value }}
     steps:
@@ -47,9 +51,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.tag.outputs.value }}
         run: python3 scripts/release.py check --tag "$RELEASE_TAG"
+      - name: Verify successful PR checks for the tagged tree
+        id: prior
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_reuse.py tag
       - name: Install locked development dependencies
         run: uv sync --all-extras --locked --python 3.13
       - name: Run the release quality gate
+        if: steps.prior.outputs.reuse != 'true'
         run: ./scripts/check-all.sh
       - name: Build once and clean-install wheel and source archive
         run: ./scripts/check-package.sh --out-dir dist

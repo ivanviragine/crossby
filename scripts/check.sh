@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+release_scripts=(scripts/release.py scripts/check_package.py scripts/ci_reuse.py)
 
 run_lint=true
 run_types=true
@@ -14,11 +15,11 @@ done
 
 if $run_lint; then
     echo "=== Lint + format check ==="
-    uv run ruff check src/ tests/ scripts/release.py scripts/check_package.py
-    uv run ruff format --check src/ tests/ scripts/release.py scripts/check_package.py
+    uv run ruff check src/ tests/ "${release_scripts[@]}"
+    uv run ruff format --check src/ tests/ "${release_scripts[@]}"
 fi
 
 if $run_types; then
     echo "=== Type check ==="
-    uv run mypy src/crossby/ scripts/release.py scripts/check_package.py
+    uv run mypy src/crossby/ "${release_scripts[@]}"
 fi
