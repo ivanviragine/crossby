@@ -3,6 +3,24 @@
 Crossby, Comitia, WADE and Magoo use the same release-PR process. Each package
 keeps its own version, compatibility requirements and package checks.
 
+## Which checks run
+
+Code PRs run the full matrix. Merging to `main` starts release preparation
+without repeating the matrix. Use **CI → Run workflow** for a full manual run.
+
+On a Release Please PR, `scripts/ci_reuse.py` checks the changelog, manifest
+and exact version replacements in `pyproject.toml`, `__init__.py` and `uv.lock`.
+Only these five files can change. The script verifies the merged base PR's
+successful CI run, the parents of the merge commit recorded in the CI run
+name and its complete Git tree against the squash commit. A matching base
+allows the Python matrix to run release and packaging tests. Lint, types
+and the release contract still run.
+
+The publisher verifies the release PR's successful CI against the tagged
+tree before reusing it. Missing or inconsistent evidence falls back to
+full checks. Manual publication always runs the full gate. Tag validation,
+builds, clean installs and public hash checks run on every release.
+
 ## Approving a release
 
 Normal PR merges update one pending release PR. They do not independently bump
@@ -17,10 +35,11 @@ then merge it. This is the approval to ship. The remaining steps are automatic:
 2. The tag starts `Publish to PyPI`, using the repository's registered publisher
    workflow (`publish.yml` for Crossby).
 3. The build job checks matching source versions, changelog, tag identity and
-   ancestry on `main`, then runs the quality gate. Automatically prepared drafts
-   target the full reviewed commit SHA; manually created drafts naming only a
-   moving branch are rejected. The job builds a wheel and source
-   archive once, checks their contents and clean-installs both.
+   ancestry on `main`, then verifies prior CI or runs the full quality gate.
+   Automatically prepared drafts target the full reviewed commit SHA.
+   The job rejects manual drafts that name only a moving branch. It builds
+   a wheel and source archive once, checks their contents and clean-installs
+   both.
 4. A separate upload job publishes those exact files with PyPI Trusted
    Publishing. Only this job receives OIDC publishing permission.
 5. A verification job checks the public artifact hashes and clean-installs the

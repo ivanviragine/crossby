@@ -1,10 +1,10 @@
 name: CI
+run-name: "CI #${{ github.event.pull_request.number || 'manual' }} at ${{ github.sha }}"
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,6 +14,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  prior:
+    if: >-
+      github.event_name == 'pull_request' && github.base_ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      reuse: ${{ steps.proof.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Test merge, base and the base's parent.
+          fetch-depth: 3
+      - name: Verify release edits and CI on the base
+        id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci_reuse.py release-pr
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -47,6 +72,9 @@ jobs:
         run: ./scripts/check.sh --types
 
   test:
+    needs: prior
+    # Ordinary PRs skip the lookup and always run the full matrix.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -61,9 +89,17 @@ jobs:
       - name: Set up Python ${{ matrix.python-version }}
         run: uv python install ${{ matrix.python-version }}
       - name: Install dependencies
-        run: uv sync --all-extras --locked
-      - name: Run tests
+        run: uv sync --all-extras --locked --python ${{ matrix.python-version }}
+      - name: Run the full suite
+        if: needs.prior.outputs.reuse != 'true'
         run: ./scripts/test.sh
+      - name: Test the release metadata and package
+        if: needs.prior.outputs.reuse == 'true'
+        run: >-
+          ./scripts/test.sh tests/unit/test_scripts/test_release.py
+          tests/unit/test_scripts/test_release_package.py
+          tests/unit/test_scripts/test_auto_version.py
+          tests/unit/test_scripts/test_ci_reuse.py
 
   release-contract:
     runs-on: ubuntu-latest
