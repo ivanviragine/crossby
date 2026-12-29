@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.94.0](https://github.com/ivanviragine/crossby/compare/v0.93.1...v0.94.0) (2026-12-29)
+
+
+### Features
+
+* **stats:** explain price gaps and allocate subscription usage ([#359](https://github.com/ivanviragine/crossby/issues/359)) ([e636a76](https://github.com/ivanviragine/crossby/commit/e636a76ddef64d5d8ff840d64cdbfbd811c9ce72))
+
 ## [0.93.1](https://github.com/ivanviragine/crossby/compare/v0.93.0...v0.93.1) (2026-12-28)
 
 
