@@ -261,6 +261,18 @@ class AbstractAITool(ABC):
         return cls._registry[tid]._create()
 
     @classmethod
+    def for_metadata(cls, tool_id: AIToolID) -> AbstractAITool:
+        """Static adapter for capability queries only. Never use to launch a CLI."""
+        return cls._registry[tool_id]()
+
+    def binary_label(self) -> str:
+        """A diagnostic name, including when no compatible alias was found."""
+        return self.capabilities().binary or {
+            AIToolID.CURSOR: "cursor-agent",
+            AIToolID.GROK: "grok",
+        }.get(self.TOOL_ID, self.TOOL_ID.value)
+
+    @classmethod
     def _create(cls) -> AbstractAITool:
         """Select the adapter for the installed CLI when a tool has multiple backends."""
         return cls()
@@ -1452,6 +1464,14 @@ class AbstractAITool(ABC):
                 tool_id=self.TOOL_ID,
                 capability=capability,
             )
+        if detected is None and probe_status is VersionProbeStatus.NOT_INSTALLED:
+            raise HeadlessUnsupportedError(
+                f"{caps.display_name} is not installed or no compatible "
+                f"`{self.binary_label()}` was found. Install {caps.display_name} or fix PATH. "
+                f"Run `{self.binary_label()} --version`.",
+                tool_id=self.TOOL_ID,
+                capability=capability,
+            )
         if detected is not None and allow_below_floor:
             # Older than the floor is allowed: the caller warns. Unreadable never is.
             return detected
@@ -1462,6 +1482,13 @@ class AbstractAITool(ABC):
                 else f" To update it, run `crossby tools update --tool {self.TOOL_ID.value}`; "
                 "to run it unverified, pass allow_unverified_build."
             )
+            if detected is None:
+                reason = (
+                    "failed"
+                    if probe_status is VersionProbeStatus.FAILED
+                    else "returned no recognizable version"
+                )
+                hint = f" Check `{caps.binary} --version` which {reason}."
             raise HeadlessUnsupportedError(
                 f"{caps.display_name} cannot provide {mode.value} headless sessions for "
                 f"installed version {detected.text if detected is not None else 'unknown'}. "

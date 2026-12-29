@@ -39,6 +39,11 @@ Antigravity CLI, or name the skill in your prompt. Install for one host with
 `crossby setup --tool codex`. Setup leaves `.crossby.yml` alone and preserves
 existing skill files unless you explicitly use `--force`. [Skill setup](https://github.com/ivanviragine/crossby/blob/main/docs/configuration.md#agent-skills)
 
+Run `crossby doctor` to check installed CLI versions against the read-only minimums and inspect the project's Crossby skill files. It uses the same executable selection as the adapters, including Cursor's versioned home installation. Version checks share ten seconds.
+Add `--accounts` to check sign-in signals through supported usage readers or `--json` for automation.
+Unknown account status gives no assurance that a model is available.
+Antigravity CLI uses the `agy` executable and the tool ID `antigravity-cli`.
+
 Run `crossby` with no arguments for the interactive terminal menu.
 
 ## Ask another agent
@@ -50,12 +55,11 @@ git diff | crossby ask claude -
 
 The answer comes from a fresh session under that tool's own read-only mode, and crossby reports which channels were really blocked (`enforced`, `not_enforced` or `unknown`) instead of assuming. `--require-blocked CHANNEL` refuses to start unless a channel is blocked. [More](https://github.com/ivanviragine/crossby/blob/main/docs/ask.md)
 
-Crossby 0.75 moved `converse` and `panel` to Comitia. Install it with
-`uv tool install comitia`, then use `comitia converse` or `comitia panel`.
-Comitia reads panel definitions
-from `.crossby.yml` and can continue saved conversations from
-`.crossby/conversations/`. Install each CLI in its own tool environment.
-[Comitia commands and migration](https://github.com/ivanviragine/comitia#quick-consultations-from-the-terminal)
+For a discussion, install [Comitia](https://github.com/ivanviragine/comitia) separately with
+`uv tool install comitia`. With Claude Code, try
+`comitia check second-opinion --goal "What assumption should we test first?"`.
+Move older panels to [Comitia 2 recipes](https://github.com/ivanviragine/comitia#upgrading-from-0x).
+For managed code reviews, see [Magoo](https://github.com/ivanviragine/magoo-pr).
 
 ## Continue in another tool
 

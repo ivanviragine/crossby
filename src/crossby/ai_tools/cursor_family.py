@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 
@@ -20,6 +21,12 @@ def _installed_version(path: str, mtime_ns: int, inode: int) -> BinaryVersion | 
 
 
 def find_binary(tool: AIToolID) -> str | None:
+    return select_binary(tool)
+
+
+def select_binary(
+    tool: AIToolID, *, probe: Callable[[str], BinaryVersion | None] | None = None
+) -> str | None:
     """Select an executable for one product, even when its alias is shadowed on PATH."""
     home = Path.home()
     cursor_home = (home / ".local/share/cursor-agent").resolve()
@@ -61,7 +68,7 @@ def find_binary(tool: AIToolID) -> str | None:
             stat = target.stat()
         except OSError:
             continue
-        version = _installed_version(path, stat.st_mtime_ns, stat.st_ino)
+        version = probe(path) if probe else _installed_version(path, stat.st_mtime_ns, stat.st_ino)
         if version is None:
             continue
         if tool is AIToolID.GROK:
