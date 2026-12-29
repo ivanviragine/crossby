@@ -510,6 +510,10 @@ def test_quota_window_and_peers_are_separate(tmp_path):
     )
     result = estimates([row], json.dumps([plan]).encode())
     assert float(result["x"]["estimated_usd"]) == 0.6
+    peer = attempt(tmp_path, "late")
+    assert estimates([row], json.dumps([plan]).encode(), history=(row, peer)) == {}
+    native = attempt(tmp_path, "native", quota_charges=[dict(charges[1], source="native_charge")])
+    assert "native" in estimates([native, peer], json.dumps([plan]).encode())
     records = [
         attempt(
             tmp_path,

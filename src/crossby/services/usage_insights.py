@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from statistics import median
@@ -12,6 +13,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from crossby.models.usage_history import UsageAttempt, UsageHistoryReport
+from crossby.services.capacity import _overlaps
 from crossby.services.usage_stats import _key, groups
 
 Row = dict[str, Any]
@@ -44,7 +46,9 @@ def _price(a: UsageAttempt) -> Decimal | None:
     return None
 
 
-def _allocation(plan: Plan, calls: list[UsageAttempt]) -> tuple[str, dict[str, Decimal]]:
+def _allocation(
+    plan: Plan, calls: list[UsageAttempt], history: Sequence[UsageAttempt]
+) -> tuple[str, dict[str, Decimal]]:
     fee = Decimal(str(plan.fee_usd)) / 100
     used = Decimal(str(plan.used_percent))
     if plan.pool_key:
@@ -53,6 +57,10 @@ def _allocation(plan: Plan, calls: list[UsageAttempt]) -> tuple[str, dict[str, D
             for a in calls
             for q in a.quota_charges
             if q.unit == "percentage_points"
+            and (
+                q.source == "native_charge"
+                or not _overlaps(a, q.observed_from, q.observed_to, history)
+            )
             and q.pool_key == plan.pool_key
             and q.window_id == plan.window_id
             and plan.start <= q.observed_from.astimezone(UTC).date()
@@ -97,7 +105,9 @@ def _peer(a: UsageAttempt) -> tuple[object, ...]:
     )
 
 
-def estimates(calls: list[UsageAttempt], plans_json: bytes) -> dict[str, Row]:
+def estimates(
+    calls: list[UsageAttempt], plans_json: bytes, *, history: Sequence[UsageAttempt] | None = None
+) -> dict[str, Row]:
     try:
         plans = TypeAdapter(list[Plan]).validate_json(plans_json)
     except ValueError as exc:
@@ -113,7 +123,7 @@ def estimates(calls: list[UsageAttempt], plans_json: bytes) -> dict[str, Row]:
             for a in calls
             if a.tool.value == plan.tool and plan.start <= a.started_at.date() < plan.end
         ]
-        method, allocated = _allocation(plan, period)
+        method, allocated = _allocation(plan, period, history if history is not None else calls)
         for a in period:
             if _price(a) is None and a.attempt_id in allocated:
                 result[a.attempt_id] = dict(
@@ -167,7 +177,9 @@ def insights(
 
     calls = tuple(a for a in report.attempts if visible(a))
     rows = groups(report.model_copy(update={"attempts": calls}), by)
-    prices = estimates([a for a in history.attempts if visible(a)], plans_json)
+    prices = estimates(
+        [a for a in history.attempts if visible(a)], plans_json, history=history.attempts
+    )
     buckets: dict[str | None, list[UsageAttempt]] = defaultdict(list)
     for a in calls:
         buckets[_key(a, by)].append(a)
