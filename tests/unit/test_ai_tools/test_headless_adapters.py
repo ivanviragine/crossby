@@ -1710,6 +1710,42 @@ def test_opencode_raw_events_are_normalized(
     assert result.usage is not None and result.usage.total_tokens == 9811
 
 
+@pytest.mark.parametrize(
+    ("first_cost", "final_cost", "duplicate", "expected"),
+    [
+        (0.125, 0.25, False, 0.375),
+        (0, 0, False, 0),
+        (None, 1, False, None),
+        (True, 1, False, None),
+        (-1, 1, False, None),
+        (1, 1, True, None),
+        (1, "2", False, None),
+        (1e308, 1e308, False, None),
+    ],
+)
+def test_opencode_cost_requires_complete_unique_steps(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    first_cost: object,
+    final_cost: object,
+    duplicate: bool,
+    expected: float | None,
+) -> None:
+    first = json.loads(json.dumps(OPENCODE_EVENTS[-1]))
+    first["part"].update(reason="tool-calls", cost=first_cost)
+    final = json.loads(json.dumps(OPENCODE_EVENTS[-1]))
+    final["part"].pop("tokens")
+    final["part"]["cost"] = final_cost
+    if not duplicate:
+        final["part"]["id"] = "prt_3"
+    events = (*OPENCODE_EVENTS[:-1], first, final)
+    adapter = _adapter(monkeypatch, AIToolID.OPENCODE, _fake_cli(stdout=_jsonl(events)))
+    result = adapter.run_headless_session(_request(tmp_path))
+    assert result.usage is not None
+    assert result.usage.reported_cost_usd == expected
+    assert result.usage.total_tokens is None
+
+
 def test_opencode_accumulates_usage_from_each_model_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

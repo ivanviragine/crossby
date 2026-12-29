@@ -177,12 +177,15 @@ def test_plan_usage_accumulates_message_snapshots_once(server: FakeServer, tmp_p
     terminal["info"]["tokens"] = {"input": 200, "output": 0, "cache": {"read": 100}}
     step = deepcopy(terminal)
     step["info"]["id"] = "msg-tool-step"
+    step["info"]["cost"] = 0.125
+    terminal["info"]["cost"] = 0.25
     step["info"]["tokens"] = {"input": 10, "output": 5}
     server.export["messages"][:0] = [step, deepcopy(step)]
     # User records can carry arbitrary fields, but never contribute accounting.
     server.export["messages"][2]["info"]["tokens"] = {"input": 9999}
     result = _run(tmp_path)
     assert result.usage is not None
+    assert result.usage.reported_cost_usd == 0.375
     assert result.usage.input_tokens == 210
     assert result.usage.output_tokens == 5
     assert result.usage.cached_tokens is None  # The tool step did not report cache reads.

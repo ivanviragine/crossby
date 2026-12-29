@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from datetime import UTC, date, datetime, time
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
 
@@ -65,6 +66,12 @@ def stats(
         Path | None,
         typer.Option("--plans", exists=True, dir_okay=False, help="Personal plan periods in JSON."),
     ] = None,
+    detect_plans: Annotated[
+        bool,
+        typer.Option(
+            "--detect-plans", help="Read current account tiers for unpriced periods in --plans."
+        ),
+    ] = False,
     include_tests: Annotated[
         bool, typer.Option("--include-tests", help="Keep pytest projects in insights.")
     ] = False,
@@ -92,6 +99,8 @@ def stats(
     """
     if insights and (not all_projects or reconcile is not None):
         raise typer.BadParameter("--insights requires --all-projects without --reconcile.")
+    if detect_plans and plans is None:
+        raise typer.BadParameter("--detect-plans requires --plans.")
     if (plans or include_tests or estimate_members) and not insights:
         raise typer.BadParameter("Plan, test and estimate options require --insights.")
     if estimate_members and not as_json:
@@ -118,6 +127,7 @@ def stats(
                 plans,
                 include_tests,
                 estimate_members,
+                detect_plans,
             )
             return
         _show_history(project, since, until, as_json, group_by)
@@ -383,6 +393,15 @@ def _reported(values: list[int | float | None], total_runs: int) -> str:
     return rendered if len(known) == total_runs else f"{rendered} ({len(known)}/{total_runs})"
 
 
+def _usd(amount: str | None) -> str:
+    if amount is None:
+        return "—"
+    value = Decimal(amount)
+    if 0 < value < Decimal("0.0001"):
+        return "<0.0001"
+    return f"{value:,.4f}"
+
+
 def _insights(
     project: Path | None,
     since: str | None,
@@ -392,6 +411,7 @@ def _insights(
     plans: Path | None,
     include_tests: bool,
     members: bool,
+    detect_plans: bool,
 ) -> None:
     from crossby.services.usage_insights import insights
 
@@ -422,6 +442,7 @@ def _insights(
             plans_json=plans.read_bytes() if plans else b"[]",
             include_tests=include_tests,
             members=members,
+            detect_plans=detect_plans,
         )
     except (UsageHistoryError, ValueError, OSError) as exc:
         raise typer.BadParameter(str(exc)) from exc
@@ -443,13 +464,25 @@ def _insights(
         )
         console.out.print(
             Text(
-                f"  Reported USD {price['value'] or '—'} ({price['reported']} priced) · "
-                f"estimated USD {row['estimated_usd'] or '—'} ({methods or 'none'}) · "
-                f"{row['unpriced']} unknown\n"
-                f"  Unsuccessful · USD {failed['reported_usd'] or '—'} reported "
-                f"({failed['priced']}/{failed['attempts']} priced, included)"
+                f"  {price['reported']} reported · {row['estimated']} calculated"
+                f"{f' ({methods})' if methods else ''} · {row['unpriced']} unknown"
             )
         )
+        for source, amount in row["cost_sources"].items():
+            label = {
+                "provider": "Provider",
+                "calculated_manual": "Calculated · manual fee",
+                "calculated_public": "Calculated · public price",
+                "calculated_history": "Calculated · history",
+            }[source]
+            console.out.print(Text(f"  [{label}] USD {_usd(amount)}"))
+        if failed["attempts"]:
+            console.out.print(
+                Text(
+                    f"  Unsuccessful · USD {_usd(failed['reported_usd'])} reported "
+                    f"({failed['priced']}/{failed['attempts']} priced, included)"
+                )
+            )
     console.out.print(
         "Estimates use full local history. Plan shares and historical medians are not bills."
     )

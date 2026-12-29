@@ -530,3 +530,135 @@ def test_quota_window_and_peers_are_separate(tmp_path):
     assert estimates([row, *records[:-1]], b"[]") == {}
     assert estimates([row, *records], b"[]")["x"]["estimated_usd"] == "2.0"
     assert estimates([attempt(tmp_path, "y", outcome="failed"), *records], b"[]") == {}
+
+
+def test_subscription_labels_and_weights(tmp_path, monkeypatch):
+    from crossby.ai_tools import account_usage
+
+    def unexpected(*args):
+        pytest.fail("offline reports must never query accounts")
+
+    monkeypatch.setattr(account_usage, "read_account_usage", unexpected)
+    root = Path(tmp_path.anchor) / "usage-fixtures"
+    for name, counters in (
+        ("a", dict(input_tokens=60, output_tokens=40, cached_tokens=45)),
+        ("b", dict(total_tokens=200, input_tokens=1, output_tokens=1)),
+        ("c", dict(total_tokens=100, reported_cost_usd=0)),
+    ):
+        record_usage_attempt(
+            attempt(root, name, usage=RunUsage(scope="invocation", source="test", **counters))
+        )
+    path = tmp_path / "plans.json"
+    plan = dict(tool="codex", start="2026-12-01", end="2027-01-01", plan="Plus", used_percent=40)
+    path.write_text(json.dumps([plan]))
+    args = ["stats", "--all-projects", "--insights", "--plans", str(path)]
+    runner = CliRunner()
+    result = runner.invoke(app, [*args, "--json", "--estimate-members"])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    [group] = data["groups"]
+    assert {k: float(v) for k, v in group["cost_sources"].items()} == {
+        "provider": 0,
+        "calculated_public": 6,
+    }
+    assert group["methods"] == {"plan_tokens": 2}
+    first, second = sorted(data["estimates"], key=lambda r: r["attempt_id"])
+    assert float(first["estimated_usd"]) == 2 and float(second["estimated_usd"]) == 4
+    assert first["cost_source"] == "calculated" and first["price_source"] == "public"
+    assert first["plan_source"] == "manual" and first["fee_usd"] == "20"
+    assert "openai.com" in first["price_url"]
+    text = runner.invoke(app, args).output
+    assert "[Provider]" in text and "[Calculated · public price]" in text
+    for fee in (0, 10):
+        path.write_text(json.dumps([dict(plan, fee_usd=fee)]))
+        out = runner.invoke(app, [*args, "--detect-plans", "--json", "--estimate-members"])
+        override = json.loads(out.stdout)
+        assert all(x["price_source"] == "manual" for x in override["estimates"])
+        assert float(override["groups"][0]["cost_sources"]["calculated_manual"]) == fee * 0.3
+        assert "calculated_public" not in override["groups"][0]["cost_sources"]
+
+
+def test_plan_lookup_uses_exact_provider_tiers_and_matching_cycle(tmp_path, monkeypatch):
+    from crossby.ai_tools import account_usage
+    from crossby.models.usage import AccountUsage, QuotaWindow
+    from crossby.services.plan_prices import lookup
+    from crossby.services.usage_insights import estimates
+
+    assert lookup("codex", "ProLite").usd == 100
+    assert lookup("codex", "plus").usd == 20
+    assert lookup("grok", "Plus").usd == 8
+    assert lookup("copilot", "pro+").usd == 39
+    assert lookup("copilot", "pro").usd == 10
+    assert lookup("codex", "self_serve_business_prolite") is None
+    assert lookup("unknown", "Plus") is None
+    start = datetime.now(UTC).replace(day=1)
+    end = (start + timedelta(days=32)).replace(day=1)
+    call = attempt(tmp_path, "x", started_at=start, finished_at=start + timedelta(minutes=1))
+    plan = dict(tool="codex", start=str(start.date()), end=str(end.date()), used_percent=10)
+    seen = []
+    windows = [QuotaWindow(name="weekly", plan="prolite", used_percent=92)]
+
+    def read(tools):
+        seen.append([t.value for t in tools])
+        return [(tools[0], AccountUsage(source="test", status="available", windows=windows))]
+
+    monkeypatch.setattr(account_usage, "read_account_usage", read)
+
+    def estimate(**kwargs):
+        return estimates([call], json.dumps([dict(plan, **kwargs)]).encode(), detect_plans=True)[
+            "x"
+        ]
+
+    with pytest.raises(ValueError, match="detect-plans"):
+        estimates([call], json.dumps([plan]).encode())
+    with pytest.raises(ValueError, match="current period"):
+        estimate(start="2001-01-01", end="2001-02-01")
+    with pytest.raises(ValueError, match="monthly cycle"):
+        estimate(end=str((start + timedelta(days=7)).date()))
+    with pytest.raises(ValueError, match="monthly cycle"):
+        estimate(pool_key="p", window_id="weekly")
+    with pytest.raises(ValueError, match="fee_usd"):
+        estimate(plan="enterprise")
+    assert not seen
+    result = estimate()
+    assert result["plan_source"] == "provider" and result["price_source"] == "public"
+    assert float(result["estimated_usd"]) == 10
+    assert seen == [["codex"]]
+    reading = CliRunner().invoke(app, ["usage", "--tool", "codex", "--json"])
+    assert json.loads(reading.stdout)[0]["plan_price"]["monthly_usd"] == "100"
+    windows.append(QuotaWindow(name="daily", plan="Plus"))
+    with pytest.raises(ValueError, match="unambiguous"):
+        estimate()
+    assert float(estimate(fee_usd=42)["estimated_usd"]) == 4.2
+
+
+@pytest.mark.parametrize(
+    ("tool", "tier", "usd"),
+    [
+        ("opencode", "Go", 10),
+        ("opencode", "OpenCode Go+", 40),
+        ("copilot", "Copilot Pro+", 39),
+        ("vscode", "Copilot Pro", 10),
+        ("antigravity", "Google AI Ultra 20x", 199.99),
+        ("antigravity-cli", "Ultra 5x", 99.99),
+        ("antigravity-cli", "Google AI Pro", 19.99),
+        ("antigravity-cli", "Plus", 7.99),
+        ("grok", "Premium", 30),
+        ("cursor", "Super", 100),
+        ("cursor", "Pro+", 60),
+        ("cursor", "Pro", 20),
+        ("cursor", "Ultra", 200),
+        ("codex", "ChatGPT Go", 8),
+        ("codex", "pro", 200),
+        ("codex", "promax", 500),
+        ("claude", "Max 5x", 100),
+        ("claude", "Max 20x", 200),
+    ],
+)
+def test_price_catalog(tool, tier, usd):
+    from crossby.services.plan_prices import lookup
+
+    price = lookup(tool, tier)
+    assert price and float(price.usd) == usd and price.url.startswith("https://")
+    assert lookup(tool, tier + " Enterprise") is None
+    assert lookup("antigravity-cli", "Ultra") is None

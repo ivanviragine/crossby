@@ -25,7 +25,7 @@ _LIMIT = 16 * 1024 * 1024
 _FIELDS = ("total_tokens", "input_tokens", "output_tokens", "cached_tokens")
 
 
-def _cost(value: object) -> float | None:
+def reported_usd(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     try:
@@ -73,7 +73,7 @@ def _sum_usage(usages: list[TokenUsage], session_id: str) -> TokenUsage | None:
     for field in (*_FIELDS, "reported_cost_usd"):
         values = [getattr(usage, field) for usage in usages if getattr(usage, field) is not None]
         value = sum(values) if len(values) == len(usages) else None
-        metrics[field] = _cost(value) if field == "reported_cost_usd" else value
+        metrics[field] = reported_usd(value) if field == "reported_cost_usd" else value
     return TokenUsage(**metrics, session_id=session_id)
 
 
@@ -199,7 +199,7 @@ def opencode_usage(
         )
         cache = tokens.get("cache") if isinstance(tokens, dict) else None
         cached = optional_int(cache.get("read")) if isinstance(cache, dict) else None
-        reported_cost = _cost(info.get("cost"))
+        reported_cost = reported_usd(info.get("cost"))
         usage = usage or TokenUsage()
         usage.cached_tokens = cached
         usage.reported_cost_usd = reported_cost

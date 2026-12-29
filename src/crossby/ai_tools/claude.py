@@ -1403,7 +1403,7 @@ def _reported_usage(envelope: dict[str, Any], session_id: str | None) -> TokenUs
     ``modelUsage`` is keyed by the models that served the turn.
     """
     from crossby.ai_tools.headless_cli import optional_int, usage_from
-    from crossby.ai_tools.session_usage import _cost
+    from crossby.ai_tools.session_usage import reported_usd
     from crossby.models.usage_detail import ModelUsage, UsageDetails
 
     usage = usage_from(
@@ -1439,7 +1439,7 @@ def _reported_usage(envelope: dict[str, Any], session_id: str | None) -> TokenUs
                         model=name,
                         provider=data.get("provider"),
                         cost_basis=data.get("costBasis"),
-                        reported_cost_usd=_cost(data.get("costUSD")),
+                        reported_cost_usd=reported_usd(data.get("costUSD")),
                         input_tokens=optional_int(data.get("inputTokens")),
                         output_tokens=optional_int(data.get("outputTokens")),
                         cached_tokens=optional_int(data.get("cacheReadInputTokens")),
@@ -1472,7 +1472,7 @@ def _reported_usage(envelope: dict[str, Any], session_id: str | None) -> TokenUs
         cache_creation_tokens=counter("cache_creation_input_tokens", "cache_creation_tokens"),
         reasoning_tokens=counter("thinking_tokens", "reasoning_tokens"),
     )
-    dollars = _cost(cost)
+    dollars = reported_usd(cost)
     extra = (
         items or details.cache_creation_tokens is not None or details.reasoning_tokens is not None
     )

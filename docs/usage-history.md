@@ -192,6 +192,40 @@ pass `--include-tests`. It shows known provider prices, unsuccessful attempts
 (included), estimated amounts and remaining gaps separately. Zero is a price.
 No estimates are saved in the ledger. Session prices are never copied to calls.
 
+#### Source labels
+
+**Provider** means the tool supplied a cost for the invocation, including a
+reported zero. It can represent the provider's equivalent cost on a subscription.
+**Calculated** means Crossby estimated the value. The next label tells you
+whether it used a public price, a manual fee or historical peers. Missing
+measurements remain unknown. Older records can lack fields collected today.
+The JSON field `groups[].cost_sources` splits the existing reported and
+estimated USD subtotals by source. Do not add them to those subtotals.
+
+#### Subscription prices
+
+`crossby usage` displays recognized tiers with US monthly list prices.
+In JSON, `plan_price` includes the price source, URL and date checked.
+The offline table covers named individual tiers from
+[ChatGPT Plus](https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus),
+[ChatGPT Pro](https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers),
+[Grok](https://docs.x.ai/x-subscription/pricing),
+[Claude](https://claude.com/pricing),
+[Copilot](https://docs.github.com/en/copilot/get-started/plans),
+[ChatGPT Go](https://openai.com/index/introducing-chatgpt-go/),
+[Google AI](https://blog.google/products-and-platforms/products/google-one/google-ai-subscriptions/),
+[Cursor](https://forum.cursor.com/t/usage-limits-detail/135512) and
+[OpenCode](https://opencode.ai/console/go).
+Use the exact tier, including the multiplier for Google AI Ultra. You can
+supply a plan name even when the client cannot read it. For VS Code, use a
+Copilot tier only for history funded by that subscription. Split the percentage
+across tools sharing a subscription, including Grok and Cursor. Allocating a
+full fee to each app would count the same subscription more than once.
+
+OpenCode headless steps and fresh plan exports can report USD directly.
+Incomplete step costs stay unknown. Session snapshots remain separate.
+A list price can differ from your invoice due to region, discounts or taxes.
+
 For subscription usage, pass `--plans ~/plans.json` with personal figures.
 For example, this user attributed 40 percent of a $20 plan to tracked work
 during December. Only use the fraction attributable to this tool and history.
@@ -201,11 +235,36 @@ Each tool must represent one account for the entire specified period.
 [{"tool":"codex","start":"2026-12-01","end":"2027-01-01","fee_usd":20,"used_percent":40}]
 ```
 
+For a public price, replace `"fee_usd":20` with `"plan":"Plus"`. A specified
+`fee_usd` always wins, even if zero. Use this override for a custom contract,
+a nonmonthly period or a specific quota window. For an unknown tier, supply
+the price directly. List prices use one monthly cycle from the start date to
+the same date next month, clamped to the last day when necessary.
+
+For a current billing period you can omit both fields and ask Crossby to
+read the account tier. Use your own dates and attributed percentage.
+
+```json
+[{"tool":"codex","start":"2026-12-01","end":"2027-01-01","used_percent":40}]
+```
+
+```sh
+crossby stats --all-projects --insights --plans ~/plans.json --detect-plans
+```
+
+Only `--detect-plans` queries installed tools during stats, and only for
+entries without a tier or fee. Conflicting tiers and missing prices require
+an explicit choice. Detection never infers the share of a monthly fee from
+a short quota window. For past months, supply the historical price or
+explicitly choose a tier to model at the current table price.
+
 Use the same period for both figures. A weekly or five-hour meter cannot
 stand in for monthly usage. UTC start days are inclusive and end days exclusive.
 Overlapping periods for one tool are rejected. The $8 budget in this example
 is divided over all tracked tool calls starting in the period before filters,
-weighted by positive invocation total tokens when complete, then by elapsed
+weighted by positive invocation totals when complete. A missing total can
+use input plus output tokens. Cache and reasoning counts are never added
+a second time. When a weight is missing, the whole period uses elapsed
 seconds when complete, otherwise equally. Calls with prices participate in
 the denominator but retain only their reported prices. Missing history or
 multiple accounts can distort allocations. This measures plan value, never
@@ -221,5 +280,8 @@ app, workflow, tool, model, effort, outcome, provider, route and observed
 model set in full local history with a single known basis. Calls can vary in
 size. These are rough estimates. Check `methods` and `estimate_bases` in JSON.
 Use `--json --estimate-members` only for trusted local integrations such as
-WADE. The resulting snapshot includes attempt IDs and should stay private.
+WADE. The resulting snapshot can include attempt IDs, plan names and fees.
+Keep it private. Each estimated member names the calculation method,
+`cost_source` and `price_source`. Public prices also identify the plan source,
+reference URL and date checked.
 Regenerate it after adding history or changing a plan.
