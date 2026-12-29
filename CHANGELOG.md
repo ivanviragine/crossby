@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.96.0](https://github.com/ivanviragine/crossby/compare/v0.95.0...v0.96.0) (2026-12-29)
+
+
+### Features
+
+* diagnose missing tools and expose static effort compatibility ([#363](https://github.com/ivanviragine/crossby/issues/363)) ([82d8451](https://github.com/ivanviragine/crossby/commit/82d8451e7dd70b99d92d1e0ef0ef6e3b6e4e9cf6))
+
 ## [0.95.0](https://github.com/ivanviragine/crossby/compare/v0.94.0...v0.95.0) (2026-12-29)
 
 
