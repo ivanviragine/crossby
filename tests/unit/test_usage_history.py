@@ -566,7 +566,7 @@ def test_subscription_labels_and_weights(tmp_path, monkeypatch):
     assert float(first["estimated_usd"]) == 2 and float(second["estimated_usd"]) == 4
     assert first["cost_source"] == "calculated" and first["price_source"] == "public"
     assert first["plan_source"] == "manual" and first["fee_usd"] == "20"
-    assert "openai.com" in first["price_url"]
+    assert first["price_url"] == "https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus"
     text = runner.invoke(app, args).output
     assert "[Provider]" in text and "[Calculated · public price]" in text
     for fee in (0, 10):
