@@ -217,17 +217,21 @@ __all__ = [
 
 
 def model_efforts(tool: AIToolID, model: str) -> tuple[EffortLevel, ...]:
-    """Efforts accepted for this model by static headless validation. No CLI or account probe."""
+    """Static unattended effort candidates. No CLI, account or model availability check."""
     from pathlib import Path
 
     from crossby.ai_tools.headless import HeadlessRequestError
     from crossby.models.ai import HeadlessSessionRequest
 
-    adapter = AbstractAITool.get(tool)
+    if not model.strip():
+        return ()
+    adapter = AbstractAITool.for_metadata(tool)
     caps = adapter.capabilities()
     if not caps.supports_effort or not caps.supports_managed_headless_session:
         return ()
-    request = HeadlessSessionRequest(prompt="preflight", working_dir=Path.cwd(), model=model)
+    request = HeadlessSessionRequest(
+        prompt="preflight", working_dir=Path(__file__).parent, model=model
+    )
     accepted = []
     for effort in caps.supported_efforts:
         try:

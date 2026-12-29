@@ -19,7 +19,11 @@ def test_missing_tool_is_actionable(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 
 def test_doctor_offline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("PATH", str(tmp_path))
+    claude = tmp_path / "claude"
+    claude.write_text("#!/bin/sh\necho '2.1.316'\n")
+    claude.chmod(0o755)
     monkeypatch.setattr(
         "crossby.ai_tools.account_usage.read_account_usage", lambda _: pytest.fail()
     )
@@ -28,14 +32,23 @@ def test_doctor_offline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     custom.write_text("preserve me")
     result = CliRunner().invoke(app, ["doctor", "--path", str(tmp_path), "--json"])
     assert result.exit_code == 0, result.exception
-    row = json.loads(result.output)["tools"]["codex"]
+    rows = json.loads(result.output)["tools"]
+    assert all(row["binary"] for row in rows.values())
+    assert rows["claude"]["status"] == "outdated"
+    assert rows["claude"]["minimum"] == "2.1.317"
+    row = rows["codex"]
     assert row["status"] == "not_installed"
     assert row["skills"]["crossby-ask"] == "different"
     assert row["account"] == "unchecked"
     assert custom.read_text() == "preserve me"
 
 
-def test_model_efforts() -> None:
+def test_model_efforts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("crossby.ai_tools.cursor_family.find_binary", lambda _: pytest.fail())
     query = api.model_efforts
+    for tool in api.AIToolID:
+        assert query(tool, "") == ()
+        query(tool, "example")
+    assert api.EffortLevel.HIGH in query(api.AIToolID.ANTIGRAVITY_CLI, "gemini-4-argon")
     assert api.EffortLevel.XHIGH in query(api.AIToolID.ANTIGRAVITY_CLI, "gemini-helium")
     assert api.EffortLevel.XHIGH not in query(api.AIToolID.ANTIGRAVITY_CLI, "gemini-4-argon")

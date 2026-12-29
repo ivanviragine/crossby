@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Set up a new worktree with dev dependencies.
 #
-# This script is called automatically by the post_worktree_create hook
-# when a new worktree is created via `wade implement`.
+# WADE runs the same locked sync directly through project.setup.
 
 set -euo pipefail
 
@@ -14,7 +13,7 @@ echo ""
 
 # Create/ensure virtual environment and install dev dependencies
 echo "Installing dev dependencies..."
-uv sync --all-extras
+uv sync --locked --all-extras
 echo ""
 
 echo "✓ Worktree setup complete!"

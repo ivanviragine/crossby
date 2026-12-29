@@ -78,7 +78,11 @@ retains its own `collector_verified_version` floor.
 ## Wade execution defaults
 
 The repository's `.wade.yml` selects Codex with `gpt-6.1-sol` and `high`
-reasoning for every Wade AI phase and complexity tier. Personal tool preferences
+reasoning at every complexity tier. The v3 setup runs a locked sync in
+each worktree. It leaves private `.env` files in their original checkout.
+WADE uses its current branch, task, permission and timeout defaults.
+The project keeps a ten-round implementation review limit and requests
+CodeRabbit and Codex for PR review. Personal tool preferences
 can override these defaults; external GitHub review services keep their own
 model settings.
 

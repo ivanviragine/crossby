@@ -432,8 +432,15 @@ def test_codex_isolated_projection_and_inline_mcp(
     OwnedWorktree(workspace).cleanup(discard_changes=True)
 
 
-def test_spawn_error_cleans_checkout(project: dict[str, Path]) -> None:
-    project["stub"].unlink()
+def test_spawn_error_cleans_checkout(
+    project: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub = project["stub"]
+    stub.unlink()
+    # Do not fall through to an installed CLI after removing the test binary.
+    paths = os.environ["PATH"].split(os.pathsep)
+    clean = (p for p in paths if not (Path(p) / stub.name).exists())
+    monkeypatch.setenv("PATH", os.pathsep.join(clean))
     result = invoke(project)
     assert result.exit_code == 1, result.output
     assert not list(project["owners"].iterdir())

@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import TypedDict
 
 import typer
 
 from crossby.config.skills import SKILLS_DIR
+from crossby.models.ai import AIToolID
 from crossby.sync.skill_install import BUNDLED_SKILLS, bundled_skill_root
-from crossby.utils.versioning import parse_semver, probe_binary_version
+from crossby.utils.versioning import (
+    BinaryVersion,
+    VersionProbe,
+    VersionProbeStatus,
+    parse_semver,
+    probe_binary_version,
+)
 
 
 class _Row(TypedDict):
@@ -25,8 +33,10 @@ class _Row(TypedDict):
 def _skill(project: Path, directory: str, name: str) -> str:
     file = project / directory / name / "SKILL.md"
     try:
-        if not file.resolve().is_relative_to(project) or file.is_symlink():
+        if not file.resolve().is_relative_to(project):
             return "external link"
+        if file.resolve() != file:
+            return "linked"
         if not file.exists():
             return "missing"
         bundled = (bundled_skill_root(name) / "SKILL.md").read_bytes()
@@ -47,38 +57,71 @@ def doctor(
     """Check tool versions and project skill files. Account checks are opt-in."""
     from crossby.ai_tools import AbstractAITool
     from crossby.ai_tools.account_usage import USAGE_TOOLS, read_account_usage
-    from crossby.models.ai import AIToolID
     from crossby.models.usage import UsageStatus
 
     rows: dict[AIToolID, _Row] = {}
+    from crossby.ai_tools.cursor_family import select_binary
+
+    deadline = time.monotonic() + 10
+    probes: dict[str, VersionProbe] = {}
+
+    def check(binary: str) -> VersionProbe:
+        if binary not in probes:
+            budget = min(3.0, deadline - time.monotonic())
+            probes[binary] = probe_binary_version(binary, timeout_seconds=budget)
+        return probes[binary]
+
+    def version(path: str) -> BinaryVersion | None:
+        return check(path).version
+
     for tool in AIToolID:
-        caps = AbstractAITool.get(tool).capabilities()
+        adapter = AbstractAITool.for_metadata(tool)
+        caps = adapter.capabilities()
         if not caps.supports_managed_headless_session:
             continue
-        probe = probe_binary_version(caps.binary, timeout_seconds=3)
-        floor = parse_semver(caps.headless.verified_version or "")
+        binary = caps.binary
+        if tool in (AIToolID.GROK, AIToolID.CURSOR):
+            binary = select_binary(tool, probe=version) or ""
+        if binary:
+            probe = check(binary)
+        else:
+            # The shared aliases can belong to a different product.
+            probe = VersionProbe(VersionProbeStatus.NOT_INSTALLED)
+            for path_seen, result in probes.items():
+                if Path(path_seen).is_absolute() and result.status != VersionProbeStatus.FOUND:
+                    probe = result
+                    break
+        minimum = adapter.HEADLESS_READ_ONLY_VERIFIED_VERSION or caps.headless.verified_version
+        floor = parse_semver(minimum or "")
         status = probe.status.value
         if probe.version and floor and probe.version.normalized < floor:
             status = "outdated"
         directory = SKILLS_DIR.get(tool)
+        account = "unchecked"
+        if accounts:
+            account = "unsupported" if tool not in USAGE_TOOLS else "skipped"
+        fallback = "grok" if tool == AIToolID.GROK else "cursor-agent"
         rows[tool] = {
-            "binary": caps.binary,
+            "binary": Path(binary).name if binary else fallback,
             "version": probe.version.text if probe.version else None,
-            "minimum": caps.headless.verified_version,
+            "minimum": minimum,
             "status": status,
-            "account": "unchecked",
+            "account": account,
             "skills": {name: _skill(path, directory, name) for name in BUNDLED_SKILLS}
             if directory
             else {},
         }
     if accounts:
-        selected = [tool for tool in USAGE_TOOLS if tool in rows and rows[tool]["version"]]
+        selected = [
+            tool for tool in USAGE_TOOLS if tool in rows and rows[tool]["status"] == "found"
+        ]
         for tool, usage in read_account_usage(selected) if selected else []:
+            partial = "partial usage" if usage.windows or usage.paid_usage else "plan only"
             rows[tool]["account"] = {
                 UsageStatus.NOT_SIGNED_IN: "sign-in required",
                 UsageStatus.AVAILABLE: "usage available",
-                UsageStatus.PARTIAL: "partial usage",
-            }.get(usage.status, "unknown")
+                UsageStatus.PARTIAL: partial,
+            }.get(usage.status, usage.status.value)
     if as_json:
         typer.echo(json.dumps({"tools": rows}))
         return
@@ -89,4 +132,5 @@ def doctor(
         )
         if skills := row["skills"]:
             typer.echo("  " + ", ".join(f"{name} {state}" for name, state in skills.items()))
-    typer.echo("For missing skills run crossby setup --tool TOOL.")
+    if any("missing" in row["skills"].values() for row in rows.values()):
+        typer.echo("For missing skills run crossby setup --tool TOOL.")

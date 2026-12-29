@@ -261,6 +261,18 @@ class AbstractAITool(ABC):
         return cls._registry[tid]._create()
 
     @classmethod
+    def for_metadata(cls, tool_id: AIToolID) -> AbstractAITool:
+        """Static adapter for capability queries only. Never use to launch a CLI."""
+        return cls._registry[tool_id]()
+
+    def binary_label(self) -> str:
+        """A diagnostic name, including when no compatible alias was found."""
+        return self.capabilities().binary or {
+            AIToolID.CURSOR: "cursor-agent",
+            AIToolID.GROK: "grok",
+        }.get(self.TOOL_ID, self.TOOL_ID.value)
+
+    @classmethod
     def _create(cls) -> AbstractAITool:
         """Select the adapter for the installed CLI when a tool has multiple backends."""
         return cls()
@@ -1454,8 +1466,9 @@ class AbstractAITool(ABC):
             )
         if detected is None and probe_status is VersionProbeStatus.NOT_INSTALLED:
             raise HeadlessUnsupportedError(
-                f"{caps.display_name} is not installed or `{caps.binary}` is missing from PATH. "
-                f"Install {caps.display_name} or fix PATH. Run `{caps.binary} --version`.",
+                f"{caps.display_name} is not installed or no compatible "
+                f"`{self.binary_label()}` was found. Install {caps.display_name} or fix PATH. "
+                f"Run `{self.binary_label()} --version`.",
                 tool_id=self.TOOL_ID,
                 capability=capability,
             )

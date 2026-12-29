@@ -39,7 +39,7 @@ Antigravity CLI, or name the skill in your prompt. Install for one host with
 `crossby setup --tool codex`. Setup leaves `.crossby.yml` alone and preserves
 existing skill files unless you explicitly use `--force`. [Skill setup](https://github.com/ivanviragine/crossby/blob/main/docs/configuration.md#agent-skills)
 
-Run `crossby doctor` to check the CLI versions on PATH and the project's Crossby skill files.
+Run `crossby doctor` to check installed CLI versions against the read-only minimums and inspect the project's Crossby skill files. It uses the same executable selection as the adapters, including Cursor's versioned home installation. Version checks share ten seconds.
 Add `--accounts` to check sign-in signals through supported usage readers or `--json` for automation.
 Unknown account status gives no assurance that a model is available.
 Antigravity CLI uses the `agy` executable and the tool ID `antigravity-cli`.
