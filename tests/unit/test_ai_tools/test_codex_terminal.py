@@ -42,6 +42,102 @@ def current_screen(name: str) -> str:
     return (CURRENT_SCREENS / f"{name}.txt").read_text()
 
 
+SPLIT_FOOTER = (
+    "  >_ OpenAI Codex (v0.180.0)\n"
+    "     ~/work/project\n\n"
+    "  Local  ^x b cycle\n"
+    "\u203a Ask Codex to do anything\n\n"
+    "  GPT-6.2 Sol xhigh · ~/work/project · feature/plan\n"
+    "  ← for agents · ? for shortcuts"
+)
+
+
+@pytest.mark.parametrize("model", ["GPT-6.2 Sol", "GPT-6.1 Terra", "o3"])
+@pytest.mark.parametrize("hidden", [False, True])
+def test_split_footer_submits_once_after_native_plan_activation(model: str, hidden: bool) -> None:
+    events: list[InteractiveLaunchEventKind] = []
+    message = "Fixture task.\n" * 100
+
+    def event(item: InteractiveLaunchEvent, port: InteractiveSession) -> None:
+        events.append(item.kind)
+        if item.kind is InteractiveLaunchEventKind.PLAN_READY:
+            port.send_message(message)
+
+    startup = _Startup(None, event)
+    ready = SPLIT_FOOTER.replace("GPT-6.2 Sol", model)
+    assert startup.advance(ready.replace("xhigh", "default")) == b""
+    assert startup.advance(ready) == b"/plan"
+    assert startup.advance(ready) == b""
+    command = ready.rsplit("\n", 1)[0].replace("Ask Codex to do anything", "/plan")
+    assert startup.advance(command) == b"\r"
+    assert startup.advance(ready.replace("feature/plan", "Plan mode")) == b""
+    assert not events
+    plan = ready + "       Plan mode (⇧tab to cycle)"
+    assert startup.advance(plan) == b"\x1b[200~" + message.encode() + b"\x1b[201~"
+    assert startup.advance(plan) == b""
+    paste = f"\u203a [Pasted Content {len(message)} chars]\n{plan.splitlines()[-2]}\n  Plan mode"
+    assert startup.advance(paste) == b"\r"
+    assert startup.advance(paste) == b""
+    # The mode hint may disappear after activation. Still require the adjacent running row.
+    footer = "\n".join(ready.splitlines()[-2:])
+    running = "• Working (0s • esc to interrupt)\n"
+    assert startup.advance(running + "Unknown modal\n" + footer) == b""
+    assert startup.phase is _Phase.START
+    working = running + ("" if hidden else "\u203a Ask Codex to do anything\n") + footer
+    assert startup.advance(working) == b""
+    assert startup.advance(working) == b""
+    assert events == [
+        InteractiveLaunchEventKind.PLAN_READY,
+        InteractiveLaunchEventKind.MESSAGE_SUBMITTED,
+    ]
+
+
+@pytest.mark.parametrize(
+    "hints",
+    [
+        "← for agents · ? for shortcuts      ⚠ 1 warning · f2 to view",
+        "← for agents     ⚠ 2 warnings · f2 to view",
+        "← for agents     ⚠ 2 · f2",
+        "? for shortcuts",
+    ],
+)
+def test_native_shortcut_row_with_warnings(hints: str) -> None:
+    ready = SPLIT_FOOTER.rsplit("\n", 1)[0] + "\n  " + hints
+    startup = _Startup("Task", None)
+    assert startup.advance(ready.replace("xhigh", "default")) == b""
+    assert startup.advance(ready) == b"/plan"
+
+
+@pytest.mark.parametrize(
+    "welcome",
+    ["Tip: Use the desktop app.", "To get started, describe a task or try one of these commands:"],
+)
+def test_split_footer_with_default_effort_waits_for_welcome(welcome: str) -> None:
+    startup = _Startup("Task", None)
+    pending = SPLIT_FOOTER.replace("xhigh", "default").replace("  Local  ^x b cycle\n", "")
+    assert startup.advance(pending) == b""
+    assert startup.advance(pending.replace("\u203a Ask", f"  {welcome}\n\u203a Ask")) == b"/plan"
+
+
+@pytest.mark.parametrize(
+    "screen",
+    [
+        SPLIT_FOOTER.replace("GPT-6.2 Sol", "Loading model"),
+        SPLIT_FOOTER.replace("xhigh", "unknown"),
+        SPLIT_FOOTER.replace("~/work", "relative"),
+        SPLIT_FOOTER.replace("← for agents · ? for shortcuts", "Waiting for startup  · esc cancel"),
+        SPLIT_FOOTER.replace("← for agents", "Unknown modal"),
+        SPLIT_FOOTER + "  Sign in",
+        SPLIT_FOOTER + "\nUnknown dialog",
+        SPLIT_FOOTER.replace("\u203a Ask Codex to do anything", "\u203a 1. Continue"),
+    ],
+)
+def test_split_footer_rejects_incomplete_or_unrecognized_startup(screen: str) -> None:
+    startup = _Startup("Task", None)
+    assert startup.advance(screen) == b""
+    assert startup.phase is _Phase.READY
+
+
 def test_native_notice_activates_without_transient_plan_footer() -> None:
     startup = _Startup("Task", None)
     assert startup.advance(current_screen("initial")) == b"/plan"

@@ -79,6 +79,7 @@ def failure_details(root: Path, child) -> str:
     [
         "success",
         "current",
+        "current_split_footer",
         "current_hidden",
         "current_hidden_no_plan",
         "current_pending",

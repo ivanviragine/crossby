@@ -125,9 +125,22 @@ class _Startup:
             "",
         )
         empty = composer == "Ask Codex to do anything"
+        # 0.180.0 puts keyboard hints below the status row. Only step over
+        # that native row, never a startup warning, menu or unknown dialog.
+        # Keep Plan detection on the final row: directory and branch names
+        # on the model row can contain the words "Plan mode".
+        hints = re.fullmatch(
+            r"(?:← for agents(?: · \? for shortcuts)?|\? for shortcuts)"
+            r"(?: +Plan mode(?: \(⇧tab to cycle\))?)?"
+            r"(?: +(?:· )?⚠ \d+(?: warnings? · f2 to view| · f2))?",
+            footer.strip(),
+        )
+        status_index = len(lines) - (2 if hints else 1)
+        # Versioned model names can now have a display suffix, e.g. GPT-6.2 Sol.
         footer_model = re.match(
-            r"\s*([^\s·]+) (default|minimal|low|medium|high|xhigh) · (?:/|~(?:/|(?=\s|$)))",
-            footer,
+            r"\s*([^\s·]+|[^\s·]+-\d+\.\d+ [A-Z][a-z]+) "
+            r"(default|minimal|low|medium|high|xhigh) · (?:/|~(?:/|(?=\s|$)))",
+            lines[status_index] if status_index >= 0 else "",
         )
         banner = re.search(r"(?m)^\s*>_ OpenAI Codex \(v\d+\.\d+\.\d+\)\s*$", rendered)
         # This native info cell precedes the startup banner in the observed
@@ -183,6 +196,15 @@ class _Startup:
             # text: words such as "loading" there do not describe model state.
             loaded = re.search(r"(?m)^\s*[│ ]*model:\s+(?!loading\b)\S", rendered)
             footer_ready = bool(banner and footer_model)
+            # Before initialization, 0.180.0 briefly renders "default" even
+            # with explicit effort. An early /plan can light up the indicator
+            # yet queue the first task in Default mode. With default effort,
+            # wait for the welcome redraw that appears when startup completes.
+            if hints and footer_model and footer_model[2] == "default":
+                welcome = "To get started, describe a task or try one of these commands:"
+                footer_ready = footer_ready and any(
+                    line.lstrip().startswith("Tip: ") or line.strip() == welcome for line in lines
+                )
             if (loaded or footer_ready) and empty:
                 self.phase = _Phase.COMMAND
                 return b"/plan"
@@ -250,8 +272,8 @@ class _Startup:
             hidden_composer_working = bool(
                 not composer
                 and footer_model
-                and len(lines) > 1
-                and re.fullmatch(working_pattern, lines[-2])
+                and status_index > 0
+                and re.fullmatch(working_pattern, lines[status_index - 1])
             )
             legacy_timer = any(
                 re.fullmatch(r"Working \(\d+s • esc to interrupt\)", line.strip()) for line in lines

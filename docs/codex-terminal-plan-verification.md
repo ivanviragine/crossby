@@ -378,6 +378,30 @@ The nested PTY test covers the rest of the sequence with a stand-in CLI.
 It waits for the operator's choice before showing the ready composer,
 then verifies Plan activation, one initial task and normal keyboard input.
 
+## Codex 0.180.0 startup and first turn
+
+The model row can now read `GPT-6.2 Sol xhigh · ~/work/project`, with a
+separate row for agent navigation, shortcuts, Plan mode and warnings. The
+shortcut row shrinks as the terminal narrows. Only a recognized row lets
+Crossby look one line higher for the model. The Plan indicator still belongs
+on the bottom line, since directory names may contain the same words.
+
+The first model row can show `default` before the chosen effort loads.
+Sending `/plan` then produced a Plan indicator but queued the task in
+Default mode. On this layout Crossby waits for explicit effort or, when
+the effort remains `default`, the welcome tip or introductory commands.
+With both the welcome text hidden and the effort unset, the screen can
+remain ambiguous until the startup deadline.
+
+On macOS, disposable homes, Git checkouts and a loopback provider with no
+credentials exercised WADE's interactive planner with Codex 0.180.0 at 45,
+55, 84 and 142 columns. The cases used `gpt-6.2-sol` or `gpt-6.1-terra`
+with `xhigh`. Each recorded one `PLAN_READY`, one `MESSAGE_SUBMITTED` and
+one copy of the fixture prompt. The native first-turn event recorded
+`collaboration_mode_kind=plan` in all four sessions. These checks stopped
+before inference. The nested PTY tests also exercise keyboard handoff
+and exit with the older layouts and the two-row footer.
+
 ## Scope
 
 Interactive startup requires Codex 0.154.0 or newer on POSIX and must run on the
