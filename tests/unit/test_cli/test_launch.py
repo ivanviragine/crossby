@@ -71,7 +71,7 @@ class TestNetworkFlag:
     def test_warned_and_ignored_when_unsupported(self, tmp_path: Path) -> None:
         result, mock_adapter = self._run(tmp_path, supports_network=False)
         assert result.exit_code == 0, result.output
-        assert mock_adapter.launch.call_args.kwargs["network_access"] is False
+        assert mock_adapter.launch.call_args.kwargs["network_access"] is None
         assert "does not support --network" in result.output
 
 
@@ -199,7 +199,7 @@ class TestResumeFlag:
         return adapter
 
     def test_resume_network_warned_and_ignored_on_unsupported_tool(self, tmp_path: Path) -> None:
-        """--resume --network on a non-Codex tool warns and passes network_access=False."""
+        """--resume --network on a non-Codex tool warns and passes network_access=None."""
         (tmp_path / ".crossby.yml").write_text("version: 1\nai:\n  default_tool: claude\n")
         mock_adapter = self._make_adapter(supports_network=False)
         with (
@@ -216,7 +216,7 @@ class TestResumeFlag:
             )
         assert result.exit_code == 0, result.output
         assert "does not support --network" in result.output
-        assert mock_adapter.build_resume_command.call_args.kwargs["network_access"] is False
+        assert mock_adapter.build_resume_command.call_args.kwargs["network_access"] is None
 
     def test_resume_calls_build_resume_command(self, tmp_path: Path) -> None:
         """--resume reaches adapter.build_resume_command with the correct session ID."""
@@ -240,7 +240,7 @@ class TestResumeFlag:
         # Resume now forwards the sandbox context (working_dir + the gated
         # network flag) so a Codex worktree resume can grant its writable roots.
         mock_adapter.build_resume_command.assert_called_once_with(
-            "abc-123", working_dir=tmp_path.resolve(), network_access=False
+            "abc-123", working_dir=tmp_path.resolve(), network_access=None
         )
         mock_run.assert_called_once()
         launched_cmd = mock_run.call_args[0][0]

@@ -522,10 +522,10 @@ class CursorAdapter(AbstractAITool):
         autonomy_args: list[str],
         trusted_dirs: list[str] | None,
         working_dir: Path | None,
-        network_access: bool,
-        sandbox: bool = True,
+        network_access: bool | None,
+        sandbox: bool | None = None,
     ) -> list[str]:
-        """Select Cursor's sandbox explicitly for every adapter launch."""
+        """Inherit the Cursor setting unless the caller selects a sandbox."""
         if not self.capabilities().supports_sandbox_toggle:
             return super().sandbox_config_args(
                 autonomy_args=autonomy_args,
@@ -533,6 +533,8 @@ class CursorAdapter(AbstractAITool):
                 working_dir=working_dir,
                 network_access=network_access,
             )
+        if sandbox is None:
+            return []
         return ["--sandbox", "enabled" if sandbox else "disabled"]
 
     def initial_message_args(self, prompt: str) -> list[str]:

@@ -839,7 +839,14 @@ def test_codex_stdin_argv_vector_preserves_model_exec_ordering() -> None:
 
     cmd = run.call_args.args[0]
     # Codex has no structured-output flags, so schema is absent; exec is last.
-    assert cmd == ["codex", "--model", "gpt-5-codex", "exec"]
+    assert cmd == [
+        "codex",
+        "--model",
+        "gpt-5-codex",
+        "-c",
+        "sandbox_workspace_write.network_access=false",
+        "exec",
+    ]
     piped = run.call_args.kwargs["input"]
     assert marker in piped
     assert all(marker not in a for a in cmd)

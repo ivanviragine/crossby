@@ -596,19 +596,13 @@ class CodexAdapter(AbstractAITool):
         session_id: str,
         *,
         working_dir: Path | None = None,
-        network_access: bool = False,
+        network_access: bool | None = None,
         sandbox: bool = True,
     ) -> list[str] | None:
         """Resume a Codex session: ``codex resume <session_id>``.
 
-        In a linked worktree, append the sandbox config so git writes work —
-        ``--sandbox workspace-write`` + the git-metadata ``writable_roots`` +
-        the network pin — but **approval-neutral**: resume deliberately skips
-        autonomy resolution, so no ``-a`` flag is injected and the session's
-        existing approval policy is preserved (forcing ``-a never`` would disable
-        approval prompts for a user who never requested YOLO). A non-worktree
-        resume with no ``--network`` composes nothing extra, so it stays
-        byte-identical to ``["codex", "resume", <id>]``.
+        Grant linked Git metadata without changing the session's approval
+        policy. Inherit network settings unless explicitly overridden.
         """
         return [
             "codex",
@@ -1560,67 +1554,29 @@ class CodexAdapter(AbstractAITool):
         autonomy_args: list[str],
         trusted_dirs: list[str] | None,
         working_dir: Path | None,
-        network_access: bool,
-        sandbox: bool = True,
+        network_access: bool | None,
+        sandbox: bool | None = None,
     ) -> list[str]:
-        """Single owner of Codex's sandbox / writable-root / network argv.
+        """Compose writable roots once, independently of approval policy.
 
-        Reached from :meth:`build_launch_command` (the launch hook) and, with
-        ``autonomy_args=[]``, from :meth:`build_resume_command`.
-
-        Emits, **in order**, a single ``--sandbox workspace-write`` before any
-        ``--add-dir``, then one ``--add-dir`` per trusted dir and per
-        linked-worktree git-metadata dir (so sandboxed git writes reach the
-        external gitdir), and an explicit ``network_access`` pin — but only when
-        crossby actually **forces** workspace-write. When nothing forces it,
-        returns ``[]`` so the launch/resume stays byte-identical to an unmanaged
-        Codex run.
-
-        The metadata dirs go through ``--add-dir`` (which *adds* to the sandbox's
-        writable roots) rather than ``-c sandbox_workspace_write.writable_roots``
-        (which would *replace* any roots the user configured). The network pin
-        is deliberately the replacing form — see below.
-
-        workspace-write is forced by any of: accept-edits/auto (detected as
-        ``-a on-request`` in ``autonomy_args``), one or more ``trusted_dirs``,
-        out-of-root worktree metadata, or ``network_access``. YOLO alone
-        (``-a never``) does **not** force it. This never emits an approval flag
-        itself: on launch the approval flag already sits in ``autonomy_args``;
-        on resume it is intentionally absent (approval-neutral). Treating
-        ``--sandbox``/``-s`` as one setting and owning the ordering here is what
-        guarantees the mode is emitted exactly once.
-
-        The network pin defends against an ambient ``network_access=true`` in the
-        user's config: whenever crossby forces workspace-write it explicitly sets
-        the flag (``true`` only with ``--network``, else ``false``), so ambient
-        config can never silently enable networking in a crossby-managed sandbox.
-
-        When ``sandbox`` is false, this returns only
-        ``--sandbox danger-full-access`` before inspecting worktree metadata or
-        other sandbox context. Approval policy remains owned by the autonomy
-        composer and is therefore unchanged.
+        Use additive --add-dir grants so linked Git metadata stays writable
+        without replacing the user's configured roots or network setting.
         """
-        if not sandbox:
+        if sandbox is False:
             return ["--sandbox", "danger-full-access"]
 
         trusted = list(trusted_dirs or [])
         metadata = outside_root_git_metadata_dirs(working_dir) if working_dir is not None else []
         accept_edits = "on-request" in autonomy_args
 
-        if not (accept_edits or trusted or metadata or network_access):
-            return []
-
-        args: list[str] = ["--sandbox", "workspace-write"]
-        for d in trusted:
-            args.extend(self.plan_dir_args(d))
-        for meta_dir in metadata:
-            args.extend(self.plan_dir_args(str(meta_dir)))
-        args.extend(
-            [
-                "-c",
-                f"sandbox_workspace_write.network_access={'true' if network_access else 'false'}",
-            ]
-        )
+        args: list[str] = []
+        if accept_edits or trusted or metadata or network_access:
+            args.extend(["--sandbox", "workspace-write"])
+            for path in (*trusted, *metadata):
+                args.extend(self.plan_dir_args(str(path)))
+        if network_access is not None:
+            enabled = "true" if network_access else "false"
+            args.extend(["-c", f"sandbox_workspace_write.network_access={enabled}"])
         return args
 
     def is_model_compatible(self, model: str) -> bool:

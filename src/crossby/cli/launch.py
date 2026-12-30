@@ -90,11 +90,11 @@ def launch(
     trusted_dirs: list[str] | None = typer.Option(
         None, "--trusted-dir", help="Pre-authorize a directory (repeatable)."
     ),
-    network: bool = typer.Option(
-        False,
+    network: bool | None = typer.Option(
+        None,
         "--network",
         help=(
-            "Allow network access inside the tool's sandbox (Codex only). "
+            "Allow network access inside the Codex sandbox. Defaults to your Codex setting. "
             "Security-sensitive: lets sandboxed commands reach the network. "
             "Warned and ignored on tools without a sandbox network opt-in."
         ),
@@ -603,7 +603,7 @@ def launch(
             console.kv("Retained worktree", str(retained))
 
 
-def _resolve_network_access(requested: bool, caps: AIToolCapabilities) -> bool:
+def _resolve_network_access(requested: bool | None, caps: AIToolCapabilities) -> bool | None:
     """Return the effective ``--network`` value for *caps*.
 
     ``--network`` is CLI-only (no ``.crossby.yml`` field). On a tool without a
@@ -614,7 +614,7 @@ def _resolve_network_access(requested: bool, caps: AIToolCapabilities) -> bool:
     """
     if requested and not caps.supports_network_access:
         console.warn(f"{caps.display_name} does not support --network; ignoring.")
-        return False
+        return None
     return requested
 
 

@@ -34,6 +34,14 @@ class TestLaunchRequestParsing:
         assert request.autonomy is Autonomy.DEFAULT
         assert request.yolo is False
 
+    @pytest.mark.parametrize("tool", ["cursor", "codex", "grok", "claude"])
+    @pytest.mark.parametrize("choice", [None, True, False])
+    def test_launch_choices(self, tool: str, choice: bool | None) -> None:
+        payload = {} if choice is None else {"network_access": choice, "sandbox": choice}
+        request = LaunchRequest.from_payload({"tool": tool, **payload})
+        assert request.network_access is choice
+        assert request.sandbox is choice
+
     def test_full_payload(self) -> None:
         request = LaunchRequest.from_payload(
             {

@@ -431,11 +431,11 @@ class AbstractAITool(ABC):
         accept_edits: bool = False,
         auto: bool = False,
         scene: SceneLaunchContext | None = None,
-        network_access: bool = False,
+        network_access: bool | None = None,
         plan_output_dir: Path | None = None,
         allow_tools: list[str] | None = None,
         *,
-        sandbox: bool = True,
+        sandbox: bool | None = None,
         on_event: InteractiveLaunchHandler | None = None,
         owned_process: bool = False,
         usage_capture: InteractiveUsage | None = None,
@@ -2178,8 +2178,8 @@ class AbstractAITool(ABC):
         autonomy_args: list[str],
         trusted_dirs: list[str] | None,
         working_dir: Path | None,
-        network_access: bool,
-        sandbox: bool = True,
+        network_access: bool | None,
+        sandbox: bool | None = None,
     ) -> list[str]:
         """Compose the sandbox / writable-root / network args for a launch.
 
@@ -2357,7 +2357,7 @@ class AbstractAITool(ABC):
         session_id: str,
         *,
         working_dir: Path | None = None,
-        network_access: bool = False,
+        network_access: bool | None = None,
         sandbox: bool = True,
     ) -> list[str] | None:
         """Build a command to resume a previous session.
@@ -2539,10 +2539,10 @@ class AbstractAITool(ABC):
         auto: bool = False,
         scene: SceneLaunchArgs | None = None,
         working_dir: Path | None = None,
-        network_access: bool = False,
+        network_access: bool | None = None,
         plan_output_dir: Path | None = None,
         *,
-        sandbox: bool = True,
+        sandbox: bool | None = None,
         _skip_plan_version_check: bool = False,
     ) -> list[str]:
         """Build the command line for launching this tool.
@@ -2652,6 +2652,8 @@ class AbstractAITool(ABC):
         # so the mode is emitted once, before any --add-dir. Default reproduces
         # the old trusted-dir emission; capability-enabled adapters override it.
         if caps.supports_sandbox_toggle:
+            if sandbox is None and self.TOOL_ID is not AIToolID.CURSOR:
+                sandbox = True
             sandbox_args = self.sandbox_config_args(
                 autonomy_args=autonomy_args,
                 trusted_dirs=effective_trusted_dirs or None,

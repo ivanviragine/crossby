@@ -313,7 +313,7 @@ class OpenCodeAdapter(AbstractAITool):
         session_id: str,
         *,
         working_dir: Path | None = None,
-        network_access: bool = False,
+        network_access: bool | None = None,
         sandbox: bool = True,
     ) -> list[str] | None:
         """Resume an OpenCode session: ``opencode -s <session_id>``.

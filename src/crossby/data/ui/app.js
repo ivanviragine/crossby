@@ -731,8 +731,8 @@ async function startSession(event) {
       cwd: workdir,
       autonomy: ui.autonomy.value || "default",
       initial_message: ui.message.value.trim() || null,
-      sandbox: ui.sandboxField.hidden ? true : ui.sandbox.checked,
-      network_access: ui.networkField.hidden ? false : ui.network.checked,
+      sandbox: ui.sandbox.value ? ui.sandbox.value === "on" : undefined,
+      network_access: ui.network.value ? ui.network.value === "on" : undefined,
       cols,
       rows,
     });
@@ -793,9 +793,9 @@ function syncFormToTool() {
   syncAutonomyNote();
 
   ui.sandboxField.hidden = !selected.supports_sandbox_toggle;
-  if (!selected.supports_sandbox_toggle) ui.sandbox.checked = true;
+  ui.sandbox.value = "";
   ui.networkField.hidden = !selected.supports_network_access;
-  if (!selected.supports_network_access) ui.network.checked = false;
+  ui.network.value = "";
 
   ui.messageField.hidden = !selected.supports_initial_message;
 }

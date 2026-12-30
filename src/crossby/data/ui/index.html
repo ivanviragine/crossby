@@ -65,14 +65,22 @@
         <em class="field-note" id="autonomy-note"></em>
       </label>
 
-      <label class="toggle" id="sandbox-field">
-        <input type="checkbox" id="sandbox" checked>
+      <label class="field" id="sandbox-field">
         <span>Sandbox file writes</span>
+        <select id="sandbox">
+          <option value="">Default</option>
+          <option value="on">Enabled</option>
+          <option value="off">Disabled</option>
+        </select>
       </label>
 
-      <label class="toggle" id="network-field">
-        <input type="checkbox" id="network">
-        <span>Allow network in sandbox <em>(security-sensitive)</em></span>
+      <label class="field" id="network-field">
+        <span>Network in sandbox</span>
+        <select id="network">
+          <option value="">Codex setting</option>
+          <option value="on">Allow</option>
+          <option value="off">Block</option>
+        </select>
       </label>
 
       <button type="submit" id="launch" class="primary">Launch session</button>

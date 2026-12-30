@@ -93,8 +93,8 @@ class LaunchRequest:
     autonomy: Autonomy = Autonomy.DEFAULT
     initial_message: str | None = None
     cwd: str | None = None
-    network_access: bool = False
-    sandbox: bool = True
+    network_access: bool | None = None
+    sandbox: bool | None = None
     size: WindowSize = field(default=WindowSize(cols=80, rows=24))
 
     @property
@@ -157,8 +157,10 @@ class LaunchRequest:
             autonomy=autonomy,
             initial_message=message,
             cwd=cwd,
-            network_access=bool(payload.get("network_access", False)),
-            sandbox=bool(payload.get("sandbox", True)),
+            network_access=payload.get("network_access")
+            if isinstance(payload.get("network_access"), bool)
+            else None,
+            sandbox=payload.get("sandbox") if isinstance(payload.get("sandbox"), bool) else None,
             size=_window_size(payload),
         )
 
@@ -294,7 +296,7 @@ class SessionManager:
             )
         if request.network_access and not caps.supports_network_access:
             raise LaunchValidationError(f"{caps.display_name} has no sandbox network opt-in")
-        if not request.sandbox and not caps.supports_sandbox_toggle:
+        if request.sandbox is False and not caps.supports_sandbox_toggle:
             raise LaunchValidationError(
                 f"{caps.display_name} does not support disabling its sandbox"
             )

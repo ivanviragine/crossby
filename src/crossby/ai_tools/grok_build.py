@@ -224,7 +224,7 @@ class GrokBuildAdapter(CursorAdapter):
         session_id: str,
         *,
         working_dir: Path | None = None,
-        network_access: bool = False,
+        network_access: bool | None = None,
         sandbox: bool = True,
     ) -> list[str]:
         return [

@@ -39,16 +39,15 @@ for the files Crossby reads and writes under the `cursor` ID.
 
 Library consumers can choose sandbox confinement independently from autonomy by passing the keyword-only `sandbox=` argument to an adapter's `launch()`, `build_launch_command()`, or `build_resume_command()` method. This is an adapter API only; there is no `crossby launch` CLI flag or persisted config field for it.
 
-| Adapter | `sandbox=True` (default) | `sandbox=False` |
-| --- | --- | --- |
-| Codex | Preserves the existing conditional `workspace-write` composition described below | `--sandbox danger-full-access` |
-| Grok Build / legacy Cursor | `--sandbox enabled` | `--sandbox disabled` |
-| All others | No sandbox-selection flag | No sandbox-selection flag |
+| Adapter | Omitted | `sandbox=True` | `sandbox=False` |
+| --- | --- | --- | --- |
+| Codex | Conditional `workspace-write` as described below | Same as omitted | `--sandbox danger-full-access` |
+| Grok Build | Enabled | `--sandbox enabled` | `--sandbox disabled` |
+| Legacy Cursor | Your Cursor setting | `--sandbox enabled` | `--sandbox disabled` |
+| All others | No flag | No flag | No flag |
 
-Sandbox selection and tool approvals are independent. Grok Build and legacy
-Cursor both receive an explicit sandbox setting. The `sandboxes_writes`
-capability describes the adapter's usual confinement. Check the selected
-setting for any individual invocation.
+Sandbox selection and tool approvals are independent. Managed reviews and
+plan collectors still use their own explicit settings.
 
 ## Autonomy modes
 
@@ -113,5 +112,4 @@ The balanced model `gpt-6.1-terra` requires Codex CLI 0.159.0 or later. Use `gpt
 Codex can confine writes with an OS sandbox (`--sandbox workspace-write` — Seatbelt on macOS, Landlock on Linux). With the default programmatic `sandbox=True`, crossby preserves its existing conditional composition. An explicit `sandbox=False` emits only `--sandbox danger-full-access` from the sandbox composer: no trusted or Git-metadata `--add-dir` roots and no workspace-write network pin. This remains independent from approvals—crossby never emits `--dangerously-bypass-approvals-and-sandbox`; Codex yolo is approval-skipping only (`-a never`), and approval `never` appears only when yolo is requested.
 
 - **Linked worktrees & submodules just work when sandboxed.** In a linked worktree the working tree's `.git` is a *file* pointing at metadata that lives **outside** the working directory, which the sandbox would otherwise block. crossby detects this and grants only the real git-metadata dirs outside the root to the sandbox with `--add-dir` — which *adds* to the writable roots, preserving any `sandbox_workspace_write.writable_roots` you configured — so sandboxed git operations succeed while the sandbox stays on. A normal checkout grants nothing. This applies to launch, `--resume` (approval-neutral: no `-a` injected), and the headless handoff summarizer.
-- **`--network` (Codex only).** `crossby launch --network` allows network access inside the sandbox (package installs, remote fetch/push). It is **security-sensitive** and off by default. On tools without a sandbox network opt-in it is **warned and ignored** on every path (launch, resume, GUI).
-- **Explicit network pin.** Whenever crossby forces `workspace-write` (a worktree, `--network`, `--accept-edits`, or `--trusted-dir`), it also emits an explicit `-c sandbox_workspace_write.network_access=<true|false>` (`true` only with `--network`) so an ambient `network_access = true` in your Codex config can never silently enable networking in a crossby-managed sandbox. A plain, unmanaged launch emits no sandbox flag and stays byte-identical.
+- **Network access.** Ordinary launches and resumes inherit your Codex network setting, including in linked worktrees and with `--accept-edits` or `--trusted-dir`. Use `--network` to allow access for one session. Other tools warn and ignore it. In the API, `network_access=True` or `False` overrides the profile for the workspace sandbox.
