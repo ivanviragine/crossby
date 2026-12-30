@@ -224,7 +224,7 @@ def handoff(
         token_budget=token_budget,
         # Run the summarizer subprocess inside the project root so a sandboxed
         # Codex summarizer in a linked worktree gets the git-metadata writable
-        # roots (and a matching cwd). Network stays off for summarization.
+        # roots (and a matching cwd).
         working_dir=project_root,
     )
 

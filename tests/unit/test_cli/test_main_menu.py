@@ -180,6 +180,7 @@ class TestMenuDispatch:
         self.mocks["launch"].assert_called_once()
         kwargs = self.mocks["launch"].call_args.kwargs
         assert kwargs["tool"] is None
+        assert kwargs["network"] is None
         assert kwargs["model"] is None
         assert kwargs["path"] == Path(".")
 

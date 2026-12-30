@@ -371,7 +371,7 @@ def launch(
     try:
         model_label = (
             _launched_model_label(adapter, resolved_model, resolved_effort)
-            if resolved_model
+            if resolved_model and caps.supports_model_flag
             else None
         )
         adapter.validate_plan_mode_request(
