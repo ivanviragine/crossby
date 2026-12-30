@@ -34,6 +34,8 @@ print(result.inspection, result.text)
 
 Codex uses its native shell. Claude uses native search and an optional Git server. Antigravity can use that server for listing files and literal search too. Use `api.inspection_servers(tool, root, servers)` for `mcp_servers` when provisioning an Antigravity persona. For a project, Crossby stages a disposable folder only when it can keep the project setup. It leaves the checkout untouched.
 
+The inspection root selects where Git runs. Git can still show changes elsewhere in the same repository. Crossby issues read operations and disables optional index updates. Your normal Git filters can run while Git compares working files, including Git LFS updating its local cache.
+
 If live reads are unavailable, the prompt points to a saved Git snapshot or a complete inventory. Supply `inspection_range="base..head"` to include commit patches. The report names the methods used and any gaps. Isolation and explicitly blocked channels still apply.
 
 ## Read-only profiles

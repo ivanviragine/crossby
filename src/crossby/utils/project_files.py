@@ -10,10 +10,11 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-from crossby.utils.git_worktree import git_environment
+from crossby.utils.git_worktree import ReadBudget, git_environment
 
 __all__ = ["iter_project_files", "project_files", "write_project_inventory"]
 
@@ -51,6 +52,7 @@ def _git_files(root: Path) -> list[str] | None:
             [*command, "--exclude-standard"],
             capture_output=True,
             timeout=_GIT_TIMEOUT_SECONDS,
+            env=git_environment(),
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
@@ -81,7 +83,9 @@ def _walked_files(root: Path, cap: int) -> list[str]:
     return found
 
 
-def iter_project_files(root: Path, gaps: list[str]) -> Iterator[str]:
+def iter_project_files(
+    root: Path, gaps: list[str], budget: ReadBudget = ReadBudget()
+) -> Iterator[str]:
     """Stream the complete inventory, including hidden files, without refreshing the index."""
     command = [
         "git",
@@ -96,31 +100,26 @@ def iter_project_files(root: Path, gaps: list[str]) -> Iterator[str]:
         "--others",
         "--exclude-standard",
     ]
-    started = False
     try:
-        with subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=git_environment()
-        ) as proc:
-            stream = proc.stdout
-            assert stream is not None
+        # Spool the NUL-separated list without holding the checkout in memory.
+        with tempfile.TemporaryFile() as stream:
+            budget.run(command, output=stream)
+            stream.seek(0)
             pending = b""
             for chunk in iter(lambda: stream.read(65536), b""):
+                budget.remaining()
                 *names, pending = (pending + chunk).split(b"\0")
                 for encoded in names:
                     name = os.fsdecode(encoded)
                     if name and _is_a_file(root / name):
-                        started = True
                         yield name
-            if proc.wait() == 0:
-                return
-    except OSError:
+            return
+    except (OSError, ValueError):
         pass
-    if started:
-        gaps.append("Git stopped before returning the complete file list.")
-        return
     skipped = _SKIPPED_DIRS | {".git"}
     gaps.append("Filesystem walk excludes " + ", ".join(sorted(skipped)) + ".")
     for folder, subdirs, files in os.walk(root, onerror=lambda error: gaps.append(str(error))):
+        budget.remaining()
         subdirs[:] = [name for name in subdirs if name not in skipped]
         for name in files:
             if name != ".git":
@@ -128,7 +127,11 @@ def iter_project_files(root: Path, gaps: list[str]) -> Iterator[str]:
 
 
 def write_project_inventory(
-    root: Path, destination: Path, *, warnings: list[str] | None = None
+    root: Path,
+    destination: Path,
+    *,
+    warnings: list[str] | None = None,
+    budget: ReadBudget = ReadBudget(),
 ) -> int:
     """Write every path and any gaps, returning the number of listed files."""
     gaps: list[str] = []
@@ -138,8 +141,12 @@ def write_project_inventory(
             f"Paths relative to {root}. Git ignores untracked files excluded by its rules.",
             file=output,
         )
-        for name in iter_project_files(root, gaps):
-            print(json.dumps(name) if "\n" in name or "\r" in name else name, file=output)
+        for name in iter_project_files(root, gaps, budget):
+            budget.remaining()
+            print(
+                json.dumps(name) if "\n" in name or "\r" in name or name.startswith('"') else name,
+                file=output,
+            )
             count += 1
         for gap in gaps:
             print(gap, file=output)

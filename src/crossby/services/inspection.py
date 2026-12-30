@@ -3,18 +3,17 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, TextIO
 
-from crossby.utils.git_worktree import git_environment
+from crossby.utils.git_worktree import ReadBudget
 from crossby.utils.project_files import iter_project_files, write_project_inventory
 
 
-def git(root: Path, *args: str) -> str:
+def git(root: Path, *args: str, budget: ReadBudget = ReadBudget()) -> str:
     """Run an internal Git argument vector without refreshing the index."""
     command = [
         "git",
@@ -31,23 +30,20 @@ def git(root: Path, *args: str) -> str:
         str(root),
         *args,
     ]
-    result = subprocess.run(
-        command, stdin=subprocess.DEVNULL, capture_output=True, check=False, env=git_environment()
-    )
-    if result.returncode:
-        raise ValueError(result.stderr.decode(errors="replace").strip() or "Git read failed")
-    return result.stdout.decode(errors="replace")
+    return budget.run(command).decode(errors="replace")
 
 
-def is_checkout(root: Path) -> bool:
+def is_checkout(root: Path, budget: ReadBudget = ReadBudget()) -> bool:
     try:
-        return git(root, "rev-parse", "--is-inside-work-tree").strip() == "true"
+        return git(root, "rev-parse", "--is-inside-work-tree", budget=budget).strip() == "true"
     except (OSError, ValueError):
         return False
 
 
-def _commit(root: Path, revision: str) -> str:
-    return git(root, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}").strip()
+def _commit(root: Path, revision: str, budget: ReadBudget) -> str:
+    return git(
+        root, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}", budget=budget
+    ).strip()
 
 
 def git_read(
@@ -58,6 +54,7 @@ def git_read(
     revision: str | None = None,
     base: str | None = None,
     staged: bool = False,
+    budget: ReadBudget = ReadBudget(),
 ) -> str:
     """Only resolved object IDs and literal paths enter Git's display commands."""
     display = ["--no-ext-diff", "--no-textconv"]
@@ -68,29 +65,31 @@ def git_read(
         if staged:
             args.append("--cached")
         if base:
-            args.append(_commit(root, base))
+            args.append(_commit(root, base, budget))
         if revision:
-            args.append(_commit(root, revision))
+            args.append(_commit(root, revision, budget))
     elif operation == "git_show":
-        args = ["show", *display, "--format=medium", _commit(root, revision or "HEAD")]
+        args = ["show", *display, "--format=medium", _commit(root, revision or "HEAD", budget)]
     elif operation == "git_log":
         args = ["log", *display, "--oneline"]
         if base:
             args.extend(
                 [
                     "-p",
-                    "--diff-merges=first-parent",
-                    _commit(root, base) + ".." + _commit(root, revision or "HEAD"),
+                    "-m",
+                    _commit(root, base, budget) + ".." + _commit(root, revision or "HEAD", budget),
                 ]
             )
         elif revision:
-            args.append(_commit(root, revision))
+            args.append(_commit(root, revision, budget))
     else:
         raise ValueError("Unknown Git operation")
-    return git(root, *args, "--", *(paths or []))
+    return git(root, *args, "--", *(paths or []), budget=budget)
 
 
-def save_git(root: Path, output: TextIO, review_range: str | None) -> list[str]:
+def save_git(
+    root: Path, output: TextIO, review_range: str | None, budget: ReadBudget = ReadBudget()
+) -> list[str]:
     """Write independent reads so a missing base never hides the working diff."""
     reads: list[tuple[str, dict[str, Any]]] = [
         ("git_status", {}),
@@ -105,7 +104,7 @@ def save_git(root: Path, output: TextIO, review_range: str | None) -> list[str]:
     for name, options in reads:
         print(f"\n## {name} {options or ''}", file=output)
         try:
-            print(git_read(root, name, **options), file=output)
+            print(git_read(root, name, budget=budget, **options), file=output)
         except (OSError, ValueError) as error:
             gaps.append(f"{name} unavailable: {error}")
             print(gaps[-1], file=output)

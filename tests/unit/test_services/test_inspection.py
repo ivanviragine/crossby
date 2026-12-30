@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -71,11 +74,33 @@ def test_reads_follow_the_selected_checkout_inside_git_hooks(
     other = tmp_path / "other"
     subprocess.run(["git", "init", "-q", str(other)], check=True)
     (other / "unrelated").touch()
+    monkeypatch.setenv("GIT_OBJECT_DIRECTORY", str(other / ".git/objects"))
     monkeypatch.setenv("GIT_DIR", str(other / ".git"))
     monkeypatch.setenv("GIT_WORK_TREE", str(other))
     monkeypatch.setenv("GIT_INDEX_FILE", str(other / ".git/index"))
     assert "staged version" in git_read(project, "git_diff", staged=True)
     assert list(iter_project_files(project, [])) == ["-odd path"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses a POSIX stand-in executable")
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_stop_during_inspection_never_launches_the_agent(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cancelled: bool
+) -> None:
+    binary = tmp_path / "git"
+    binary.write_text("#!/bin/sh\nexec sleep 20\n")
+    binary.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    req = request_for(
+        "codex", project, inspection_root=project, timeout_seconds=10 if cancelled else 0.2
+    )
+    event = threading.Event()
+    if cancelled:
+        threading.Timer(0.2, event.set).start()
+    start = time.monotonic()
+    result = api.ask(req, cancel=event)
+    assert time.monotonic() - start < 5
+    assert result.status.value == ("cancelled" if cancelled else "timed_out")
 
 
 def test_search_and_tool_dispatch(project: Path, tmp_path: Path) -> None:
@@ -181,17 +206,24 @@ def test_no_optional_server_when_isolated(project: Path) -> None:
 def test_snapshot_mapping_lasts_for_the_session(
     project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("crossby.services.reads.read_strategy", lambda tool: "copy")
+    monkeypatch.setattr("crossby.services.reads.read_strategy", lambda tool, **kwargs: "copy")
     folder = tmp_path / "seat"
     folder.mkdir()
     (folder / "context").write_text("keep")
     (project / "nested").mkdir()
     (project / "nested" / "read").write_text("here")
-    request = request_for("claude", folder, readable_dirs=(project,))
+    sibling = tmp_path / "library"
+    sibling.mkdir()
+    (sibling / "other").write_text("sibling file")
+    if os.name != "nt":
+        (project / "link").symlink_to("../library/other")
+    request = request_for("claude", folder, readable_dirs=(project, sibling))
     with api.prepare_ask(request) as prepared:
         assert prepared.inspection is not None
         target = prepared.inspection.mapped_dirs[project]
         assert (target / "nested" / "read").read_text() == "here"
+        if os.name != "nt":
+            assert (target / "link").read_text() == "sibling file"
         session = session_request(prepared, timeout_seconds=10, environment={})
         assert str(target) in session.prompt and target.is_relative_to(session.working_dir)
         assert (session.working_dir / "context").read_text() == "keep"

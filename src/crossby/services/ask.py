@@ -20,7 +20,7 @@ from contextlib import suppress
 from enum import StrEnum
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, TypeVar
 
 from pydantic import (
     BaseModel,
@@ -53,6 +53,7 @@ from crossby.models.ai import (
 from crossby.models.usage_detail import ModelUsage, UsageDetails
 from crossby.services.reads import Inspection, inspection_server, prepare_ask, read_strategy
 from crossby.services.workspaces import OwnedWorkspace
+from crossby.utils.git_worktree import ReadBudget, ReadInterruptedError
 
 if TYPE_CHECKING:
     from crossby.ai_tools.base import AbstractAITool
@@ -903,14 +904,36 @@ def run_ask(
     """Run one ask; see :func:`crossby.api.ask`."""
     if cancel is not None and cancel.is_set():
         return _cancelled(request)
-    with prepare_ask(request) as prepared:
-        result = _run_ask(prepared, cancel=cancel, runner=runner, clock=clock)
-        reads = prepared._inspection
-        if reads is None:
-            return result
-        return result.model_copy(
-            update={"inspection": reads, "warnings": (*result.warnings, *reads.warnings)}
+    start = monotonic()
+    budget = ReadBudget(start + request.timeout_seconds, cancel)
+    try:
+        with prepare_ask(request, budget=budget) as prepared:
+            if prepared is not request:
+                prepared = prepared.model_copy(update={"timeout_seconds": budget.remaining()})
+            result = _run_ask(prepared, cancel=cancel, runner=runner, clock=clock)
+            return _with_inspection(result, prepared)
+    except ReadInterruptedError as exc:
+        if cancel is not None and cancel.is_set():
+            return _cancelled(request, monotonic() - start)
+        return AskResult(
+            status=AskStatus.TIMED_OUT,
+            error=str(exc),
+            duration_seconds=monotonic() - start,
+            provenance=_provenance(request, None),
+            **_delivery(request),
         )
+
+
+_Report = TypeVar("_Report", AskResult, PreflightReport)
+
+
+def _with_inspection(result: _Report, prepared: AskRequest) -> _Report:
+    reads: Inspection | None = prepared.inspection
+    if reads is None:
+        return result
+    return result.model_copy(
+        update={"inspection": reads, "warnings": result.warnings + reads.warnings}
+    )
 
 
 def _run_ask(
@@ -993,14 +1016,15 @@ def run_preflight(
     resumed: bool = False,
 ) -> PreflightReport:
     """Check an ask without starting the agent; see :func:`crossby.api.preflight`."""
-    with prepare_ask(request) as prepared:
-        result = _run_preflight(prepared, runner=runner, resumed=resumed)
-        reads = prepared._inspection
-        if reads is None:
-            return result
-        return result.model_copy(
-            update={"inspection": reads, "warnings": (*result.warnings, *reads.warnings)}
-        )
+    budget = ReadBudget(monotonic() + request.timeout_seconds)
+    try:
+        with prepare_ask(request, budget=budget) as prepared:
+            if prepared is not request:
+                prepared = prepared.model_copy(update={"timeout_seconds": budget.remaining()})
+            result = _run_preflight(prepared, runner=runner, resumed=resumed)
+            return _with_inspection(result, prepared)
+    except ReadInterruptedError as exc:
+        raise AskPreflightError(str(exc), retryable=True) from None
 
 
 def _run_preflight(

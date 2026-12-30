@@ -26,6 +26,7 @@ from crossby.services.workspaces import (
     provision,
     workspace_unchanged,
 )
+from crossby.utils.git_worktree import ReadBudget
 from crossby.utils.project_files import write_project_inventory
 from crossby.utils.versioning import parse_semver
 
@@ -67,9 +68,10 @@ def read_strategy(
 
 
 def inspection_server(root: Path, output: Path | None = None) -> MCPServerConfig:
-    # -P keeps the checkout off the import path while retaining user installations.
+    # Resolve the same Crossby package even if the client changes directories.
     return MCPServerConfig(
         command=sys.executable,
+        env={"PYTHONPATH": str(Path(__file__).resolve().parents[2])},
         args=[
             "-P",
             "-m",
@@ -100,15 +102,20 @@ def inspection_servers(
     return result
 
 
-def _copy_tree(source: Path, target: Path, warnings: list[str]) -> None:
+def _copy_tree(source: Path, target: Path, warnings: list[str], budget: ReadBudget) -> None:
     """Copy into a disposable session, retaining files that can be read."""
 
     def skip(folder: str, names: list[str]) -> set[str]:
+        budget.remaining()
         # A user can select a parent of the temporary workspace.
         return {name for name in names if name == ".git" or Path(folder) / name == target}
 
+    def copy_file(src: str, dst: str) -> str:
+        budget.remaining()
+        return shutil.copy2(src, dst)
+
     try:
-        shutil.copytree(source, target, symlinks=True, ignore=skip)
+        shutil.copytree(source, target, symlinks=True, ignore=skip, copy_function=copy_file)
     except shutil.Error as error:
         warnings.extend(f"Skipped {path}: {reason}" for path, _, reason in error.args[0])
     except OSError as error:
@@ -156,7 +163,7 @@ def _agy_workspace(
 
 
 @contextmanager
-def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
+def prepare_ask(request: AskRequest, *, budget: ReadBudget = ReadBudget()) -> Iterator[AskRequest]:
     """Keep one mapping alive across optional preflight, sizing and execution."""
     from crossby.services.ask import AskRequestError, has_search_tool
 
@@ -184,7 +191,11 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
             root = None
         elif not root.is_relative_to(workspace.path.resolve()) and root not in dirs:
             dirs.append(root)
-    strategy = read_strategy(tool) if not isolated else "native"
+    strategy = (
+        "native"
+        if isolated
+        else read_strategy(tool, probe_build=not request.allow_unverified_build)
+    )
     if strategy != "copy" and request.inspection_root is None:
         yield request.model_copy(update={"readable_dirs": tuple(dirs)})
         return
@@ -202,15 +213,17 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
         if strategy == "copy":
             # Never add files to an already sealed persona or the user's checkout.
             staged = folder / "workspace"
-            _copy_tree(workspace.path.resolve(), staged, warnings)
+            _copy_tree(workspace.path.resolve(), staged, warnings, budget)
             incomplete = isinstance(workspace, OwnedWorkspace) and not workspace_unchanged(
                 workspace.model_copy(update={"path": staged})
             )
             if incomplete:
                 warnings.append("The copied persona was incomplete. Using the original workspace.")
             if incomplete or not staged.is_dir():
-                # Keep the original workspace available if the optional copy failed.
-                prepared = request.model_copy(update={"readable_dirs": ()})
+                # Keep the original workspace available when staging is impossible.
+                prepared = request.model_copy(
+                    update={"readable_dirs": (), "prompt": "\n\n".join([request.prompt, *warnings])}
+                )
                 prepared._inspection = Inspection(
                     root=root, working_dir=workspace.path, warnings=tuple(warnings)
                 )
@@ -223,17 +236,21 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
             # the session cwd changes. The user can still verify the original.
             if root is not None and root.is_relative_to(workspace.path.resolve()):
                 mapped[root] = staged / root.relative_to(workspace.path.resolve())
+            containers: dict[Path, Path] = {}
             for path in dirs:
-                target = (
-                    Path(stack.enter_context(tempfile.TemporaryDirectory(dir=staged))) / path.name
-                )
-                _copy_tree(path, target, warnings)
+                # Preserve relative links between selected sibling directories.
+                if path.parent not in containers:
+                    containers[path.parent] = Path(
+                        stack.enter_context(tempfile.TemporaryDirectory(dir=staged))
+                    )
+                target = containers[path.parent] / path.name
+                _copy_tree(path, target, warnings, budget)
                 if target.is_dir():
                     mapped[path] = target
                     notes.append(f"Read-only snapshot of {path} at {target}.")
             dirs = []
         if root is not None:
-            checkout = is_checkout(root)
+            checkout = is_checkout(root, budget)
             helper = (
                 staged is None
                 and not isolated
@@ -259,7 +276,13 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
                 output_dir = folder
                 dirs.append(folder)
             visible = mapped.get(root, root)
-            notes.append(f"Inspect the project at {visible}.")
+            accessible = staged is None or root in mapped
+            if accessible:
+                notes.append(
+                    f"Inspect the project at {visible}. Resolve project-relative paths there."
+                )
+            else:
+                warnings.append(f"The project copy is unavailable: {root}")
             if request.inspection_range:
                 notes.append(f"Review range: {request.inspection_range}.")
             if server:
@@ -274,11 +297,11 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
                 git_mode = "mcp"
             elif checkout and not isolated:
                 git_mode = "snapshot"
-            if has_search_tool(tool, search_commands=request.allow_search_commands):
+            if accessible and has_search_tool(tool, search_commands=request.allow_search_commands):
                 search_mode = "native"
             elif server:
                 search_mode = "mcp"
-            elif not isolated:
+            elif not isolated and accessible:
                 search_mode = "inventory"
             if git_mode == "snapshot" or search_mode == "inventory":
                 output = folder
@@ -290,7 +313,9 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
                     path = output / "git-snapshot.txt"
                     try:
                         with path.open("x", encoding="utf-8") as stream:
-                            warnings.extend(save_git(root, stream, request.inspection_range))
+                            warnings.extend(
+                                save_git(root, stream, request.inspection_range, budget)
+                            )
                         notes.append(f"Saved Git snapshot: {path}.")
                     except OSError as error:
                         git_mode = "unavailable"
@@ -298,10 +323,14 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
                 if search_mode == "inventory":
                     path = output / "inventory.txt"
                     try:
-                        write_project_inventory(root, path, warnings=warnings)
-                        notes.append(
-                            f"Read the complete inventory at {path}, then open files directly."
+                        before = len(warnings)
+                        write_project_inventory(root, path, warnings=warnings, budget=budget)
+                        label = (
+                            "complete inventory"
+                            if len(warnings) == before
+                            else "inventory with exclusions"
                         )
+                        notes.append(f"Read the {label} at {path}, then open files directly.")
                     except OSError as error:
                         search_mode = "unavailable"
                         warnings.append(f"Inventory unavailable: {error}")
