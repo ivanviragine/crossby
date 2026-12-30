@@ -793,6 +793,8 @@ function syncFormToTool() {
   syncAutonomyNote();
 
   ui.sandboxField.hidden = !selected.supports_sandbox_toggle;
+  // Codex uses the same conditional policy for "enabled" and "default".
+  ui.sandbox.querySelector('[value="on"]').hidden = selected.id === "codex";
   ui.sandbox.value = "";
   ui.networkField.hidden = !selected.supports_network_access;
   ui.network.value = "";

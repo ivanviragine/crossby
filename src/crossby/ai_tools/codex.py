@@ -668,6 +668,9 @@ class CodexAdapter(AbstractAITool):
     def read_session(self, ref: SessionRef) -> ConversationTranscript:
         return codex_reader.read_session(ref)
 
+    def session_instruction_args(self, instructions: str) -> list[str]:
+        return ["-c", f"developer_instructions={_inline_toml(instructions)}"]
+
     def initial_message_args(self, prompt: str) -> list[str]:
         """Codex accepts the initial message as a positional argument."""
         return [prompt]
@@ -1610,7 +1613,7 @@ class CodexAdapter(AbstractAITool):
         accept_edits = "on-request" in autonomy_args
 
         args: list[str] = []
-        if accept_edits or trusted or metadata or network_access:
+        if accept_edits or trusted or metadata or network_access is not None:
             args.extend(["--sandbox", "workspace-write"])
             for path in (*trusted, *metadata):
                 args.extend(self.plan_dir_args(str(path)))

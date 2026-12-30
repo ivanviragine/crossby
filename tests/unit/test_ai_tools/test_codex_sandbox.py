@@ -182,14 +182,15 @@ class TestWorktreeLaunch:
 
 
 class TestNetworkForcesWorkspaceWrite:
-    def test_network_non_worktree_forces_sandbox(self) -> None:
-        cmd = CodexAdapter().build_launch_command(network_access=True)
+    @pytest.mark.parametrize("network", [True, False])
+    def test_network_non_worktree_forces_sandbox(self, network: bool) -> None:
+        cmd = CodexAdapter().build_launch_command(network_access=network)
         assert cmd == [
             "codex",
             "--sandbox",
             "workspace-write",
             "-c",
-            "sandbox_workspace_write.network_access=true",
+            f"sandbox_workspace_write.network_access={str(network).lower()}",
         ]
 
     def test_trusted_dir_non_worktree_inherits_network(self) -> None:

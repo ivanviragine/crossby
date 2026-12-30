@@ -640,3 +640,23 @@ class TestLaunchModelNames:
             cmd = adapter.build_launch_command(model="o1-mini")
         idx = cmd.index("--model")
         assert cmd[idx + 1] == "o1-mini"
+
+
+@pytest.mark.parametrize("tool", ["claude", "codex"])
+@pytest.mark.parametrize("question", [None, "where am I?"])
+def test_session_context_does_not_submit_a_turn(tool: str, question: str | None) -> None:
+    import tomllib
+
+    context = 'Read "here"\nCurrent folder 📁'
+    command = AbstractAITool.get(tool).build_launch_command(
+        instructions=context, initial_message=question
+    )
+    assert command.pop(0) == tool
+    if question:
+        assert command.pop(0) == question
+    flag, value = command
+    if tool == "claude":
+        assert (flag, value) == ("--append-system-prompt", context)
+    else:
+        assert flag == "-c"
+        assert tomllib.loads(value) == {"developer_instructions": context}

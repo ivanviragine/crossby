@@ -533,9 +533,9 @@ class CursorAdapter(AbstractAITool):
                 working_dir=working_dir,
                 network_access=network_access,
             )
-        if sandbox is None:
+        if sandbox is None and self.TOOL_ID is AIToolID.CURSOR:
             return []
-        return ["--sandbox", "enabled" if sandbox else "disabled"]
+        return ["--sandbox", "disabled" if sandbox is False else "enabled"]
 
     def initial_message_args(self, prompt: str) -> list[str]:
         """Cursor accepts the initial message as a positional argument."""

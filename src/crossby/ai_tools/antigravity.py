@@ -96,6 +96,7 @@ class AntigravityAdapter(AbstractAITool):
         allow_tools: list[str] | None = None,
         *,
         sandbox: bool | None = None,
+        instructions: str | None = None,
         on_event: InteractiveLaunchHandler | None = None,
         owned_process: bool = False,
         usage_capture: object | None = None,

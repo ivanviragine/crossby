@@ -44,7 +44,7 @@ crossby stats /path/to/transcript.txt                        # parse a transcrip
 crossby convert "Bash(myapp:*)" --from claude --to cursor    # translate one allowlist pattern
 ```
 
-A command with missing arguments drops into a "Proceed / Change X" review, so you can accept the resolved defaults with one keystroke or change any single value before it runs.
+Launch asks only about unresolved choices. A saved tool and model form a pair. When you switch tools, Crossby uses the new tool’s default unless you also choose a model or have a model setting without a paired tool. Explicit names and aliases always go to the selected tool.
 
 ## Optional: `.crossby.yml`
 

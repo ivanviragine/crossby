@@ -843,6 +843,8 @@ def test_codex_stdin_argv_vector_preserves_model_exec_ordering() -> None:
         "codex",
         "--model",
         "gpt-5-codex",
+        "--sandbox",
+        "workspace-write",
         "-c",
         "sandbox_workspace_write.network_access=false",
         "exec",

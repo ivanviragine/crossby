@@ -436,6 +436,7 @@ class AbstractAITool(ABC):
         allow_tools: list[str] | None = None,
         *,
         sandbox: bool | None = None,
+        instructions: str | None = None,
         on_event: InteractiveLaunchHandler | None = None,
         owned_process: bool = False,
         usage_capture: InteractiveUsage | None = None,
@@ -472,6 +473,7 @@ class AbstractAITool(ABC):
                 contributes extra argv (appended to the launch command) and env
                 (merged over ``os.environ`` for the child) — touching nothing in
                 the tracked project files.
+            instructions: Optional Claude or Codex session context, without submitting a turn.
             network_access: If True, request network access inside the tool's
                 sandbox. Only Codex acts on it (it pins
                 ``sandbox_workspace_write.network_access``); other tools warn and
@@ -544,6 +546,8 @@ class AbstractAITool(ABC):
         # pre-toggle overrides, which do not accept the new keyword.
         if self.capabilities().supports_sandbox_toggle:
             command_kwargs["sandbox"] = sandbox
+        if instructions:
+            command_kwargs["instructions"] = instructions
         cmd = self.build_launch_command(**command_kwargs)
         # Native profile approvals intentionally compose *around* the public
         # command-builder hook. This preserves legacy/custom builders while
@@ -1994,6 +1998,10 @@ class AbstractAITool(ABC):
         """
         raise NotImplementedError(f"{self.TOOL_ID} does not support session handoff")
 
+    def session_instruction_args(self, instructions: str) -> list[str]:
+        """Session context that leaves the terminal idle until a question arrives."""
+        return []
+
     def initial_message_args(self, prompt: str) -> list[str]:
         """Get CLI args to pass an initial message for an interactive session.
 
@@ -2539,6 +2547,7 @@ class AbstractAITool(ABC):
         plan_output_dir: Path | None = None,
         *,
         sandbox: bool | None = None,
+        instructions: str | None = None,
         _skip_plan_version_check: bool = False,
     ) -> list[str]:
         """Build the command line for launching this tool.
@@ -2574,6 +2583,9 @@ class AbstractAITool(ABC):
         terminal_plan = plan_mode and caps.plan_mode.activation is PlanModeActivation.TERMINAL_INPUT
         if initial_message and not terminal_plan:
             cmd.extend(self.initial_message_args(initial_message))
+
+        if instructions:
+            cmd.extend(self.session_instruction_args(instructions))
 
         # Resolve effort-based model variant before applying model flag. Called
         # for every model (effort may be None): tools that bake effort into the
