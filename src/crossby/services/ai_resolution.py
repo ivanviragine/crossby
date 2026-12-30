@@ -63,11 +63,8 @@ def resolve_model(
       3. Complexity-based mapping (``models.<tool>.<complexity>``)
       4. Global default (``ai.default_model``)
 
-    When *tool* is provided, the resolved model is checked for compatibility
-    with that tool.  Incompatible models are dropped (returns ``None``).
-
-    When *strict* is True, incompatibility raises ``ValueError`` instead of
-    returning ``None``.  Use strict mode for user-explicit CLI flags.
+    The tool resolves its own model names and aliases. Strict mode checks
+    whether the tool accepts a model flag.
     """
     resolved: str | None = model
 
@@ -85,25 +82,13 @@ def resolve_model(
     if not resolved:
         resolved = config.ai.default_model
 
-    # Compatibility gate
-    if resolved and tool:
-        try:
-            adapter = AbstractAITool.get(tool)
-        except (ValueError, KeyError):
-            if strict:
-                raise
-        else:
-            if strict and not adapter.capabilities().supports_model_flag:
-                raise ValueError(f"Tool '{tool}' does not support explicit model selection")
-            if not adapter.is_model_compatible(resolved):
-                if strict:
-                    raise ValueError(f"Model '{resolved}' is not compatible with {tool}")
-                logger.info(
-                    "model.incompatible",
-                    model=resolved,
-                    tool=tool,
-                )
-                return None
+    if (
+        resolved
+        and tool
+        and strict
+        and not AbstractAITool.get(tool).capabilities().supports_model_flag
+    ):
+        raise ValueError(f"Tool '{tool}' does not support explicit model selection")
 
     return resolved
 

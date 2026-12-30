@@ -78,34 +78,15 @@ Per-tool mappings include Grok Build 2.0.9 and the legacy Cursor CLI.
 
 > Codex's old `--approval-mode auto-edit` was **removed** in the Rust CLI — crossby never emits it. Codex CLI 0.152 also removed the per-command `untrusted` approval policy, so Codex accept-edits maps to `-a on-request` (Codex's native "Auto" posture): the agent runs edits **and** commands freely inside the `workspace-write` sandbox and prompts you only before an action that would **escape** it (network, writes outside the workspace). Unlike the other tools, Codex's safety boundary here is the OS sandbox, not a per-command prompt — see the "Codex sandbox: linked worktrees & `--network`" section below. `--approve-for-me` is deliberately avoided (it would route even those escapes through automatic review with no prompt at all). Note Cursor CLI's default *is* accept-edits (the inverse of the Cursor IDE default), so `--accept-edits` is honored with no extra flag and no warning.
 
-## Cross-provider model translation
+## Model names and aliases
 
-`crossby launch` translates model ids across families when the target tool wouldn't accept the source family natively:
-
-```bash
-# Pass a Claude model id to Codex — translated to gpt-6-luna under the hood
-crossby launch --tool codex --model claude-sonnet-5.6 --effort high
-# → codex --model gpt-6-luna -c model_reasoning_effort=xhigh
-```
-
-Sonnet shifts effort up one tier (low→medium, medium→high, high→xhigh). When translating back to Sonnet, Crossby picks the lowest effort that maps to the given Codex tier. Crossby emits a `UserWarning` for translations. Pass a native model ID to avoid the warning.
+Use the name your tool accepts, including aliases like `crossby launch --tool claude --model opus` or a custom provider ID. Crossby leaves model selection and validation to the tool. Family mappings still apply when syncing configurations.
 
 Use [Claude Code 2.1.354 or later](https://code.claude.com/docs/en/model-config) for Sonnet 5.6 and Opus 5.6. Crossby stores `claude-sonnet-5.6` and `claude-opus-5.6` and passes `claude-sonnet-5-6` and `claude-opus-5-6` to Claude Code.
 
 [OpenCode](https://opencode.ai/docs/models/) uses provider-qualified IDs. For example, use `anthropic/claude-sonnet-5-6` with Anthropic or `opencode/claude-opus-5-6` with [OpenCode Console](https://opencode.ai/docs/console/models/). Check `opencode models` for the providers connected to your project.
 
-The GPT-6 targets need a current Codex CLI: with ChatGPT sign-in, Codex 0.154 rejects `gpt-6-sol` as unsupported, while 0.156.1 accepts it. Run `npm i -g @openai/codex@latest` if a translated launch fails that way.
-
-When launching Claude Code with a Codex model, Crossby uses the following defaults.
-
-| Codex model | Claude Code model |
-| --- | --- |
-| `gpt-6.1-terra`, `gpt-6-luna`, `gpt-5.6-luna` | `claude-sonnet-5.6` |
-| `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6-sol` | `claude-opus-5.6` |
-| `gpt-6.3-astra`, `gpt-6.2-astra` | `claude-fable-5.2` |
-| `gpt-6-astra` | `claude-fable-5.1` |
-
-The balanced model `gpt-6.1-terra` requires Codex CLI 0.159.0 or later. Use `gpt-6.3-astra` only when it appears in your plan's `/model` list. After [Codex retired GPT-5.6 Sol and Terra](https://learn.chatgpt.com/docs/models) on December 2, 2026, Crossby switched its Codex fallbacks to `gpt-6.2-sol` and `gpt-6.1-terra`. Stored configurations that name the retired models still translate to Claude.
+The balanced model `gpt-6.1-terra` requires Codex CLI 0.159.0 or later. Use `gpt-6.3-astra` only when it appears in your plan's `/model` list. After [Codex retired GPT-5.6 Sol and Terra](https://learn.chatgpt.com/docs/models) on December 2, 2026, Crossby switched its Codex fallbacks to `gpt-6.2-sol` and `gpt-6.1-terra`. Sync can still translate stored configurations that name the retired models to Claude.
 
 ## Codex sandbox: linked worktrees & `--network`
 

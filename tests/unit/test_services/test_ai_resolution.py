@@ -24,15 +24,10 @@ from crossby.services.ai_resolution import (
 class TestResolveModelStrict:
     """Tests for resolve_model() strict mode."""
 
-    def test_strict_incompatible_raises(self) -> None:
-        config = CrossbyConfig()
-        with pytest.raises(ValueError, match="not compatible with claude"):
-            resolve_model("gpt-4o", config, tool="claude", strict=True)
-
-    def test_nonstrict_incompatible_returns_none(self) -> None:
-        config = CrossbyConfig()
-        result = resolve_model("gpt-4o", config, tool="claude", strict=False)
-        assert result is None
+    @pytest.mark.parametrize("model", ["opus", "private/model", "gpt-4o"])
+    @pytest.mark.parametrize("strict", [True, False])
+    def test_resolves_literal_name(self, model: str, strict: bool) -> None:
+        assert resolve_model(model, CrossbyConfig(), tool="claude", strict=strict) == model
 
     def test_strict_compatible_returns_model(self) -> None:
         config = CrossbyConfig()

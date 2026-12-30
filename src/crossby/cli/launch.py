@@ -25,7 +25,9 @@ def launch(
     tool: str | None = typer.Option(
         None, "--tool", "-t", help="AI tool to use (grok for Grok Build, cursor for legacy Cursor)."
     ),
-    model: str | None = typer.Option(None, "--model", "-m", help="Model to use."),
+    model: str | None = typer.Option(
+        None, "--model", "-m", help="Model name or alias to pass to the tool."
+    ),
     effort: str | None = typer.Option(None, "--effort", "-e", help="Effort level."),
     yolo: bool | None = typer.Option(None, "--yolo", help="Skip permission prompts."),
     plan: bool = typer.Option(

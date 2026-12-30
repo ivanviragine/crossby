@@ -573,49 +573,20 @@ class TestNormalizeModelFormat:
         assert adapter.normalize_model_format("gpt-5.3-codex") == "gpt-5.3-codex"
 
 
-class TestCrossProviderModelTranslation:
-    """build_launch_command translates cross-provider model ids when the
-    target tool wouldn't accept the source family natively."""
-
-    def test_claude_model_translated_for_codex(self) -> None:
-        adapter = AbstractAITool.get("codex")
-        with pytest.warns(UserWarning, match="Translating model"):
-            cmd = adapter.build_launch_command(model="claude-sonnet-4.6")
-        assert "--model" in cmd
-        idx = cmd.index("--model")
-        # Sonnet maps to gpt-6-luna per family mapping.
-        assert cmd[idx + 1] == "gpt-6-luna"
-
-    def test_claude_opus_to_codex(self) -> None:
-        adapter = AbstractAITool.get("codex")
-        with pytest.warns(UserWarning, match="Translating model"):
-            cmd = adapter.build_launch_command(model="claude-opus-4.6")
-        idx = cmd.index("--model")
-        assert cmd[idx + 1] == "gpt-6-sol"
-
-    def test_effort_biased_when_translating_to_codex(self) -> None:
+class TestLaunchModelNames:
+    @pytest.mark.parametrize(
+        ("tool", "model"),
+        [("claude", "opus"), ("claude", "gpt-6-sol"), ("codex", "claude-sonnet-4.6")],
+    )
+    def test_passes_model_and_effort_to_tool(self, tool: str, model: str) -> None:
         from crossby.models.ai import EffortLevel
 
-        adapter = AbstractAITool.get("codex")
-        # Sonnet HIGH should bump to XHIGH on the Codex side per family
-        # bias. The bumped value flows through to the model_reasoning_effort
-        # config arg.
-        with pytest.warns(UserWarning, match=r"effort high → xhigh"):
-            cmd = adapter.build_launch_command(
-                model="claude-sonnet-4.6",
-                effort=EffortLevel.HIGH,
-            )
-        joined = " ".join(cmd)
-        assert "xhigh" in joined
-
-    def test_codex_model_translated_for_claude(self) -> None:
-        adapter = AbstractAITool.get("claude")
-        with pytest.warns(UserWarning, match="Translating model"):
-            cmd = adapter.build_launch_command(model="gpt-6-sol")
-        idx = cmd.index("--model")
-        # gpt-6-sol reverse-maps to claude-opus-5.6, which
-        # normalize_model_format dashes for the Claude CLI.
-        assert cmd[idx + 1] == "claude-opus-5-6"
+        cmd = AbstractAITool.get(tool).build_launch_command(model=model, effort=EffortLevel.HIGH)
+        assert cmd[cmd.index("--model") + 1] == model
+        if tool == "codex":
+            assert 'model_reasoning_effort="high"' in cmd
+        else:
+            assert cmd[cmd.index("--effort") + 1] == "high"
 
     @pytest.mark.parametrize(
         ("model", "cli_id"),
