@@ -1173,6 +1173,45 @@ def test_session_mcp_servers_are_checked_before_anything_starts(
     )
 
 
+def test_codex_reuses_matching_layered_mcp_servers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    codex = _mcp_adapter(monkeypatch, AIToolID.CODEX, _fake_cli(stdout=_jsonl(CODEX_EVENTS)))
+    project = tmp_path / "project"
+    nested = project / "nested"
+    (project / ".codex").mkdir(parents=True)
+    (nested / ".codex").mkdir(parents=True)
+    (home / "config.toml").write_text(
+        '[mcp_servers.docs]\ncommand = "npx"\nargs = ["docs"]\nenv = { MODE = "local" }\n'
+        '[mcp_servers.api]\nurl = "https://example.test"\n'
+    )
+    (project / ".codex/config.toml").write_text(
+        '[mcp_servers.docs]\nenabled = false\nenv = { REGION = "east" }\n'
+    )
+    local = nested / ".codex/config.toml"
+    matching = '[mcp_servers.docs]\nenabled = true\nenv = { REGION = "west" }\n'
+    servers = {
+        "docs": {"command": "npx", "args": ["docs"], "env": {"MODE": "local", "REGION": "west"}},
+        "api": {"transport": "http", "url": "https://example.test"},
+    }
+    request = _request(nested, mcp_servers=servers)
+    with pytest.raises(HeadlessRequestError, match="named docs"):
+        codex.run_headless_session(request)
+    local.write_text(matching)
+    assert codex.run_headless_session(request).status is HeadlessTerminalStatus.SUCCEEDED
+    local.write_text(matching + '[mcp_servers.api]\nurl = "https://different.test"\n')
+    with pytest.raises(HeadlessRequestError, match="named api"):
+        codex.run_headless_session(request)
+    local.write_text(matching)
+    del servers["docs"]["args"]
+    with pytest.raises(HeadlessRequestError, match="named docs") as exc:
+        codex.run_headless_session(_request(nested, mcp_servers=servers))
+    assert "west" not in str(exc.value)
+
+
 def test_claude_reads_session_mcp_servers_from_a_private_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

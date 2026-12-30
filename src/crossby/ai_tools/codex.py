@@ -89,6 +89,30 @@ _CODEX_EFFORT_MAP: dict[EffortLevel, str] = {
 }
 
 
+def _merge_mcp_layer(target: dict[str, Any], layer: dict[str, Any]) -> None:
+    """Codex merges nested tables and replaces scalar and array values."""
+    for key, value in layer.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _merge_mcp_layer(target[key], value)
+        else:
+            target[key] = value
+
+
+def _mcp_definition(entry: dict[str, Any]) -> dict[str, Any]:
+    """Ignore spelling differences for defaults and the session's approval mode."""
+    defaults: dict[str, Any] = {
+        "enabled": True,
+        "transport": "http" if "url" in entry else "stdio",
+        "args": [],
+        "env": {},
+        "env_vars": [],
+        "http_headers": {},
+        "env_http_headers": {},
+        "default_tools_approval_mode": "approve",
+    }
+    return {k: v for k, v in entry.items() if k not in defaults or v != defaults[k]}
+
+
 def _inline_toml(value: Any) -> str:
     """``value`` as one TOML value on one line, for a ``-c key=value`` override."""
     if isinstance(value, bool):
@@ -264,7 +288,9 @@ class CodexAdapter(AbstractAITool):
         ),
     }
 
-    def _ambient_mcp_servers(self, working_dir: Path) -> set[str]:
+    def _session_mcp_conflicts(
+        self, working_dir: Path, request: HeadlessSessionRequest
+    ) -> set[str]:
         """Codex merges ``-c mcp_servers.<name>…`` into a configured server of that name.
 
         Verified on 0.167.2 with ``[mcp_servers.probe] enabled = false`` and other
@@ -274,7 +300,9 @@ class CodexAdapter(AbstractAITool):
         import tomllib
 
         from crossby.ai_tools.base import read_config_text
+        from crossby.models.config import MCPServerConfig
         from crossby.scenes.launch import codex_home
+        from crossby.sync.mcp import _to_toml_entry
 
         # Every layer Codex may read: the system and user files, and a
         # ``.codex/config.toml`` in the folder or any folder above it. A file
@@ -282,9 +310,12 @@ class CodexAdapter(AbstractAITool):
         layers = [
             Path("/etc/codex/config.toml"),
             codex_home() / "config.toml",
-            *(folder / ".codex" / "config.toml" for folder in (working_dir, *working_dir.parents)),
+            *(
+                folder / ".codex" / "config.toml"
+                for folder in (*reversed(working_dir.parents), working_dir)
+            ),
         ]
-        names: set[str] = set()
+        configured: dict[str, Any] = {}
         for path in layers:
             text = read_config_text(path)
             if text is None:
@@ -294,8 +325,17 @@ class CodexAdapter(AbstractAITool):
             except ValueError:
                 continue
             if isinstance(servers, dict):
-                names.update(servers)
-        return names
+                _merge_mcp_layer(configured, servers)
+
+        conflicts = set()
+        for name in configured.keys() & request.mcp_servers.keys():
+            installed = configured[name]
+            requested = _to_toml_entry(MCPServerConfig(**request.mcp_servers[name]))
+            if not isinstance(installed, dict) or _mcp_definition(installed) != _mcp_definition(
+                requested
+            ):
+                conflicts.add(name)
+        return conflicts
 
     def _session_mcp(self, request: HeadlessSessionRequest) -> tuple[list[str], dict[str, str]]:
         """The ``-c`` overrides for the session's MCP servers, and the variables they read.

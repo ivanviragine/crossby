@@ -794,12 +794,10 @@ class AbstractAITool(ABC):
             version, self.HEADLESS_READ_ONLY_VERIFIED_VERSION or profile.verified_version
         )
 
-    def _ambient_mcp_servers(self, working_dir: Path) -> set[str]:
-        """Names of the tool's own MCP servers a session server must not reuse.
-
-        Empty unless the tool merges a session server into a configured one of
-        the same name field by field instead of replacing it.
-        """
+    def _session_mcp_conflicts(
+        self, working_dir: Path, request: HeadlessSessionRequest
+    ) -> set[str]:
+        """Session servers that would mix with a different installed definition."""
         return set()
 
     def _session_mcp_file_entry(self, entry: Mapping[str, Any]) -> dict[str, Any]:
@@ -1106,9 +1104,7 @@ class AbstractAITool(ABC):
                 capability=capability,
             )
         clashes = sorted(
-            self._ambient_mcp_servers(working_dir) & set(request.mcp_servers)
-            if request.mcp_servers
-            else ()
+            self._session_mcp_conflicts(working_dir, request) if request.mcp_servers else ()
         )
         if clashes:
             raise HeadlessRequestError(
