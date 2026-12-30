@@ -16,12 +16,21 @@ uv sync --all-extras --locked
 
 | Command                | What it does                                 |
 | ---------------------- | -------------------------------------------- |
+| `./scripts/test.sh --fast` | Skip worktree launch, nested Codex terminal, Claude SDK and Copilot SDK tests |
 | `./scripts/test.sh`    | Run the full test suite                      |
 | `./scripts/check.sh`   | Lint (ruff) + type check (mypy strict)       |
 | `./scripts/fmt.sh`     | Auto-format with ruff                        |
 | `./scripts/check-all.sh` | Tests + lint + format check + type check  |
 
-Run `./scripts/check-all.sh` before opening a PR.
+The default and `--fast` runs use up to four pytest workers. Passing pytest
+arguments directly keeps the run serial, which is useful for debugging.
+Use `./scripts/test.sh tests/unit/test_services/test_ask.py` for one file or
+`./scripts/test.sh tests/` for the full serial suite. Run
+`./scripts/check-all.sh` before opening a PR.
+
+Keep input variations in unit tests. Use a real process, socket or worktree
+when the behavior depends on it. Wait for observable output or completion
+with a timeout so a successful test can finish immediately.
 
 To refresh the model catalog, follow the [update-models skill](.agents/skills/update-models/SKILL.md)
 and run `uv run python scripts/probe_models.py` with network access and
@@ -34,7 +43,7 @@ Google's retirement parser accepts HTML and Markdoc tables. Keep models that
 are merely not returned, apply provider-confirmed retirements, and preserve the
 existing exclusion of Claude models older than 4.6 (except Haiku 4.5).
 
-`tomli-w` is a base dependency (required for Codex MCP sync), so a plain `uv sync` pulls in everything the test suite needs.
+Use `uv sync --all-extras --locked` to include the optional SDKs in the test environment.
 
 MCP discovery normalizes native Codex fields in `sync/mcp_codex.py` before model validation. Keep the reader matched to the Codex writer in `sync/mcp.py`: environment references must remain references, never resolved secrets. Codex `env` and `http_headers` values are literal, so a `${...}` literal cannot safely enter Crossby's interpolation-shaped canonical maps. Unrepresentable entries are excluded as a whole, with field-name-only diagnostics carried through `SyncData.mcp_warnings` to reports, including explicit `--to`, dry-run, and wizard paths; retain source precedence and ledger ownership rules.
 

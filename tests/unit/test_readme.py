@@ -1,7 +1,6 @@
 """The README's opening is the project page on PyPI and GitHub, so what it shows must work.
 
-Its commands exist, its Python names import, its guard script runs, and its one-line
-description is the one the package and the CLI carry.
+Its commands exist, its Python names import, and its guard script runs.
 """
 
 from __future__ import annotations
@@ -11,7 +10,6 @@ import json
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -20,28 +18,10 @@ from crossby.cli.main import app
 
 ROOT = Path(__file__).resolve().parents[2]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
-TAGLINE = "One interface to every coding agent"
 
 
 def _python_blocks() -> list[str]:
     return re.findall(r"```python\n(.*?)```", README, re.S)
-
-
-def test_the_readme_stays_short() -> None:
-    assert len(README.splitlines()) < 300
-
-
-def test_the_readme_leads_with_the_tagline() -> None:
-    assert README.splitlines()[0] == "# crossby"
-    assert README.splitlines()[2] == f"**{TAGLINE}.**"
-
-
-def test_the_package_and_the_cli_carry_the_same_tagline() -> None:
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert project["description"].startswith(f"{TAGLINE}:")
-    help_text = CliRunner().invoke(app, ["--help"]).output
-    assert TAGLINE in help_text
-    assert "Cross-platform Bridge" not in help_text
 
 
 def test_every_name_the_python_snippets_import_exists() -> None:

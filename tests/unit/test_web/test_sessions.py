@@ -477,15 +477,8 @@ class TestConcurrencyInvariants:
         spawn.assert_not_called()
         assert manager._reserved == 0
 
-    def test_shutdown_during_a_spawn_closes_the_orphan(self, manager: SessionManager) -> None:
-        """A create that loses the race to shutdown cleans up its own child.
-
-        Request threads are daemons, so `server_close()` does not wait for one
-        already inside `create()`. Registering after shutdown's snapshot hid a
-        live tool from the only code that closes sessions: "Server stopped"
-        printed while the tool kept running. Shutting down *during* the spawn
-        reproduces that window deterministically.
-        """
+    def test_spawn_after_shutdown_timeout_closes_the_orphan(self, manager: SessionManager) -> None:
+        """A spawn that outlasts shutdown's drain deadline must close its own child."""
         from crossby.ai_tools.base import AbstractAITool
 
         adapter = AbstractAITool.get(AIToolID.CLAUDE)
@@ -497,6 +490,8 @@ class TestConcurrencyInvariants:
             return spawned
 
         with (
+            # This spawn calls shutdown synchronously, so it cannot finish before timeout.
+            patch("crossby.web.sessions.SHUTDOWN_DRAIN_SECONDS", 0),
             patch.object(type(adapter), "build_launch_command", return_value=["true"]),
             patch("crossby.web.sessions.PtySession", side_effect=spawn_then_shutdown),
             pytest.raises(ManagerClosedError),

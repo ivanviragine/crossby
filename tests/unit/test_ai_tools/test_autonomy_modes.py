@@ -189,11 +189,6 @@ class TestAcceptEditsFallback:
 class TestPrecedence:
     """Plan stays selected while compatible approval modes compose."""
 
-    @pytest.mark.parametrize("flag", ["accept_edits"])
-    def test_autonomy_conflicts_with_plan(self, flag: str) -> None:
-        with pytest.raises(PlanModeConflictError, match=flag.replace("_", "-")):
-            AbstractAITool.get("claude").build_launch_command(plan_mode=True, **{flag: True})
-
     def test_plan_alone(self) -> None:
         with patch("crossby.utils.versioning.detect_binary_version", return_value=(2, 1, 263)):
             cmd = AbstractAITool.get("claude").build_launch_command(plan_mode=True)

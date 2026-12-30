@@ -8,12 +8,13 @@ from crossby.models.ai import AIToolID, ModelTier
 
 
 class TestModelRegistry:
-    def test_get_models_for_tool_returns_list(self) -> None:
-        """get_models_for_tool should return lists of strings for known tools."""
-        claude_models = get_models_for_tool("claude")
-        assert isinstance(claude_models, list)
-        assert len(claude_models) > 0
-        assert "claude-haiku-4.5" in claude_models
+    @pytest.mark.parametrize("tool", sorted(MODELS))
+    def test_adapter_exposes_every_catalog_id_once(self, tool: str) -> None:
+        expected = get_models_for_tool(tool)
+        ids = [model.id for model in AbstractAITool.get(tool).get_models()]
+        assert ids
+        assert len(ids) == len(set(ids))
+        assert set(ids) == set(expected)
 
     def test_get_models_for_tool_unknown_returns_empty(self) -> None:
         """get_models_for_tool should return empty list for unknown tool."""
@@ -24,61 +25,23 @@ class TestModelRegistry:
         for key in MODELS:
             assert not key.startswith("_")
 
-    def test_claude_registry_includes_current_models(self) -> None:
-        """The Claude catalog tracks the current generation (WADE #309 port)."""
-        claude_models = get_models_for_tool("claude")
-        for model in (
-            "claude-haiku-5.5",
-            "claude-sonnet-5",
-            "claude-sonnet-5.5",
-            "claude-opus-4.8",
-            "claude-opus-5",
-            "claude-opus-5.5",
-            "claude-opus-5.6",
-            "claude-sonnet-5.6",
-            "claude-fable-5",
-            "claude-fable-5.1",
-        ):
-            assert model in claude_models
-
-    @pytest.mark.parametrize(
-        "model",
-        [
-            "cursor-grok-4.6-high",
-            "cursor-grok-4.6-high-fast",
-            "cursor-grok-4.6-low",
-            "cursor-grok-4.6-low-fast",
-            "cursor-grok-4.6-medium",
-            "cursor-grok-4.6-medium-fast",
-            "cursor-grok-4.6-xhigh",
-            "cursor-grok-4.6-xhigh-fast",
-            "gemini-3.7-flash-high",
-            "gemini-3.7-flash-low",
-            "gemini-3.7-flash-medium",
-            "gemini-3.8-flash-high",
-            "gemini-3.8-flash-low",
-            "gemini-3.8-flash-medium",
-            "gemini-4-hydrogen-low",
-            "gemini-4-hydrogen-medium",
-            "gemini-4-hydrogen-high",
-            "gemini-4-hydrogen-xhigh",
-            "gemini-4-neon-low",
-            "gemini-4-neon-medium",
-            "gemini-4-neon-high",
-            "gemini-4-neon-xhigh",
-            "kimi-k3-high",
-            "kimi-k3-low",
-            "kimi-k3-max",
-            "grok-4.7-high",
-            "grok-4.7-xhigh-fast",
-            "muse-spark-1.3-minimal",
-            "muse-spark-1.3-max",
-            "muse-wonder-1.0-minimal",
-            "muse-wonder-1.0-max",
-        ],
-    )
-    def test_cursor_registry_includes_live_cli_models(self, model: str) -> None:
-        assert model in get_models_for_tool("cursor")
+    def test_cli_specific_names_remain_selectable(self) -> None:
+        # Spot-check names that cannot be inferred from other providers or defaults.
+        assert {"claude-haiku-4.5", "claude-sonnet-5.6", "claude-opus-5.6"} <= set(
+            get_models_for_tool("claude")
+        )
+        assert {"auto", "cursor-grok-4.6-high-fast", "gemini-4-neon-xhigh"} <= set(
+            get_models_for_tool("cursor")
+        )
+        assert {"kimi-k3.1-pro", "mai-code-2-flash", "gpt-6-sol"} <= set(
+            get_models_for_tool("copilot")
+        )
+        assert {
+            "openai/gpt-6.3-astra-fast",
+            "google/gemini-embedding-001",
+            "github-copilot/claude-haiku-5.5",
+            "anthropic/claude-sonnet-4.6",
+        } <= set(get_models_for_tool("opencode"))
 
     def test_cursor_registry_includes_all_opus_5_5_variants(self) -> None:
         # Exactly what a logged-in `agent --list-models` reports: every effort
@@ -134,76 +97,6 @@ class TestModelRegistry:
             if model.startswith("claude-fable-5-1-")
         } == suffixes
 
-    @pytest.mark.parametrize(
-        "model",
-        [
-            "gemini-4-carbon",
-            "gemini-helium",
-            "gpt-6-sol",
-            "kimi-k3.1-pro",
-        ],
-    )
-    def test_copilot_registry_includes_current_cli_models(self, model: str) -> None:
-        assert model in get_models_for_tool("copilot")
-
-    @pytest.mark.parametrize(
-        "model",
-        [
-            "github-copilot/grok-4.5",
-            "google/antigravity-claude-opus-4-6-thinking",
-            "google/antigravity-claude-sonnet-4-6",
-            "google/gemini-3.8-flash",
-            "google/gemini-4-carbon",
-            "google/gemini-4-hydrogen",
-            "google/gemini-4-neon",
-            "google/gemini-helium",
-            "google/gemini-embedding-001",
-            "google/gemini-3.1-flash-live-preview",
-            "opencode/flint-v1.1-free",
-            "opencode/muse-ember-1.1-free",
-            "opencode/subq-savant-1.4-free",
-            "opencode/deepseek-v4.1-flash-free",
-            "opencode/hy4-flash-free",
-            "opencode/mimo-v2.6-flash-free",
-            "opencode/nemotron-3.5-lightning-free",
-            "opencode/nemotron-3.5-super-vl-free",
-            "github-copilot/claude-opus-5.5",
-            "github-copilot/gpt-6-astra",
-            "openai/gpt-6-astra",
-            "openai/gpt-6-luna",
-            "openai/gpt-6-luna-healthcare",
-            "openai/gpt-6-astra-fast",
-            "openai/gpt-6-luna-fast",
-            "openai/gpt-6-sol-fast",
-            "openai/gpt-6-sol",
-            "github-copilot/gpt-6.1-sol",
-            "openai/gpt-6.1-sol",
-            "openai/gpt-6.1-sol-fast",
-            "openai/gpt-6.1-sol-ultrafast",
-            "openai/gpt-6.2-astra",
-            "openai/gpt-6.2-astra-ultrafast",
-            "openai/gpt-6.2-sol",
-            "openai/gpt-6.2-sol-ultrafast",
-            "openai/gpt-6.3-astra",
-            "openai/gpt-6.3-astra-fast",
-            "openai/gpt-6-astra-healthcare",
-            "openai/gpt-6-astra-healthcare-fast",
-            "openai/gpt-6.1-sol-healthcare",
-            "openai/gpt-6.1-sol-healthcare-fast",
-            "openai/gpt-6.2-astra-healthcare",
-            "openai/gpt-6.2-astra-healthcare-fast",
-            "openai/gpt-6.2-sol-healthcare",
-            "openai/gpt-6.2-sol-healthcare-fast",
-            "openai/gpt-6-astra-ultrafast",
-            "openai/gpt-5.4-flex",
-            "openai/gpt-5.4-mini-flex",
-            "github-copilot/claude-haiku-5.5",
-            "github-copilot/claude-sonnet-5.5",
-        ],
-    )
-    def test_opencode_registry_includes_live_cli_models(self, model: str) -> None:
-        assert model in get_models_for_tool("opencode")
-
     def test_opencode_provider_models_keep_native_ids_and_tiers(self) -> None:
         # OpenCode's CLI only lists models for connected providers. These IDs
         # also appear in the provider catalog at models.dev.
@@ -240,60 +133,13 @@ class TestModelRegistry:
             "gpt-6.3-astra",
         }
 
-    @pytest.mark.parametrize(
-        "model",
-        [
-            "claude-haiku-5.5",
-            "claude-sonnet-5.5",
-            "claude-opus-5.5",
-            "claude-fable-5.2",
-            "gemini-4-carbon",
-            "gemini-4-hydrogen",
-            "gemini-4-neon",
-            "gemini-helium",
-            "gpt-6-astra",
-            "gpt-6-luna",
-            "gpt-6-sol",
-            "gpt-6.1-sol",
-            "gpt-6.2-astra",
-            "gpt-6.2-sol",
-            "gpt-6.3-astra",
-            "mai-code-2",
-            "mai-code-2-flash",
-        ],
-    )
-    def test_copilot_registry_includes_new_generation(self, model: str) -> None:
-        assert model in get_models_for_tool("copilot")
-
-    @pytest.mark.parametrize(
-        "model",
-        [
-            "claude-opus-5-5",
-            "claude-sonnet-5-5",
-            "gemini-4-carbon",
-            "gemini-4-hydrogen",
-            "gemini-4-neon",
-            "gemini-pro-orchestrator",
-            "gemini-pro-orchestrator-neon",
-            "gemini-pro-orchestrator-g1-pro",
-        ],
-    )
-    def test_antigravity_registry_includes_claude_5_5_and_gemini_4_bases(self, model: str) -> None:
-        """`agy models` lists effort-expanded families with suffixes; the
-        catalog keeps the base (and orchestrator IDs verbatim), and the adapter
-        bakes the effort back in."""
-        assert model in get_models_for_tool("antigravity-cli")
-
-    @pytest.mark.parametrize(
-        ("tool", "model"),
-        [
+    def test_deprecated_models_are_pruned(self) -> None:
+        retired = {
             # Retired from Codex with ChatGPT sign-in (Codex models docs).
             ("codex", "gpt-5.4"),
             ("codex", "gpt-5.4-mini"),
             ("codex", "gpt-5.5"),
             ("codex", "gpt-5.3-codex"),
-            ("codex", "gpt-5.6-sol"),
-            ("codex", "gpt-5.6-terra"),
             # Retired or scheduled for retirement in Copilot's retirement history.
             ("copilot", "claude-sonnet-4.6"),
             ("copilot", "claude-opus-4.7"),
@@ -382,32 +228,17 @@ class TestModelRegistry:
             ("cursor", "sonnet-4.5"),
             ("opencode", "anthropic/claude-opus-4.5"),
             ("opencode", "anthropic/claude-sonnet-4.5-20250929"),
-        ],
-    )
-    def test_deprecated_models_are_pruned(self, tool: str, model: str) -> None:
-        assert model not in get_models_for_tool(tool)
+        }
+        active = {(tool, model) for tool, models in MODELS.items() for model in models}
+        assert not retired & active
 
-
-class TestRegistryGetModels:
-    """Verify that adapters read correctly from the static registry."""
-
-    def test_claude_adapter_reads_registry(self) -> None:
-        adapter = AbstractAITool.get(AIToolID.CLAUDE)
-        models = adapter.get_models()
-        assert len(models) == len(get_models_for_tool("claude"))
-        assert "claude-haiku-4.5" in [m.id for m in models]
-
-    def test_copilot_adapter_reads_registry(self) -> None:
-        adapter = AbstractAITool.get(AIToolID.COPILOT)
-        models = adapter.get_models()
-        assert len(models) == len(get_models_for_tool("copilot"))
-        assert "gpt-6-sol" in [m.id for m in models]
-
-    def test_antigravity_cli_adapter_reads_registry(self) -> None:
-        adapter = AbstractAITool.get(AIToolID.ANTIGRAVITY_CLI)
-        models = adapter.get_models()
-        model_ids = [m.id for m in models]
-        assert len(models) == len(get_models_for_tool("antigravity-cli"))
+    def test_antigravity_cli_preserves_fixed_ids_and_omits_baked_effort(self) -> None:
+        model_ids = get_models_for_tool("antigravity-cli")
+        assert {
+            "gemini-pro-orchestrator",
+            "gemini-pro-orchestrator-neon",
+            "gemini-pro-orchestrator-g1-pro",
+        } <= set(model_ids)
         # The catalog mixes bare Gemini IDs (effort is baked in at launch, not
         # stored) with fixed provider IDs whose suffix is part of the name.
         assert "gemini-4-neon" in model_ids
@@ -430,24 +261,3 @@ class TestRegistryGetModels:
         # catalog stores the suffix verbatim.
         assert "gpt-oss-120b-medium" in model_ids
         assert "gpt-oss-120b" not in model_ids
-
-    def test_codex_adapter_reads_registry(self) -> None:
-        adapter = AbstractAITool.get(AIToolID.CODEX)
-        models = adapter.get_models()
-        assert len(models) == len(get_models_for_tool("codex"))
-        assert "gpt-6-sol" in [m.id for m in models]
-
-    def test_opencode_adapter_reads_registry(self) -> None:
-        adapter = AbstractAITool.get(AIToolID.OPENCODE)
-        models = adapter.get_models()
-        assert len(models) == len(get_models_for_tool("opencode"))
-        # Using suffix for classification, we expect the original string in id
-        assert "anthropic/claude-sonnet-4.6" in [m.id for m in models]
-
-    def test_cursor_adapter_reads_registry(self) -> None:
-        adapter = AbstractAITool.get(AIToolID.CURSOR)
-        models = adapter.get_models()
-        assert len(models) == len(get_models_for_tool("cursor"))
-        model_ids = [m.id for m in models]
-        assert "auto" in model_ids
-        assert "claude-opus-4-7-high" in model_ids

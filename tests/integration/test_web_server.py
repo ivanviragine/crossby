@@ -32,9 +32,14 @@ TOKEN = "test-token-not-a-secret"
 
 
 @pytest.fixture
-def server(tmp_path: Path) -> Iterator[CrossbyUIServer]:
+def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[CrossbyUIServer]:
+    # Exercise the real tools endpoint without probing the developer's CLIs.
+    monkeypatch.setattr(AbstractAITool, "detect_installed", lambda: [AIToolID.CLAUDE])
     instance = serve(tmp_path, port=0, token=TOKEN)
-    thread = threading.Thread(target=instance.serve_forever, daemon=True)
+    # shutdown() waits for the next poll. The default adds 0.5s per test.
+    thread = threading.Thread(
+        target=instance.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
     thread.start()
     try:
         yield instance
@@ -228,7 +233,7 @@ class TestApiContract:
     def test_tools_payload_shape(self, server: CrossbyUIServer) -> None:
         _, body, _ = request(server, "GET", "/api/tools")
         payload = json.loads(body)
-        assert "tools" in payload
+        assert [tool["id"] for tool in payload["tools"]] == ["claude"]
         assert payload["project_root"] == str(server.project_root)
 
     def test_unknown_route_is_not_found(self, server: CrossbyUIServer) -> None:
@@ -289,7 +294,7 @@ class TestMultiplexedStream:
         status, _, _ = request(server, "GET", "/api/stream", origin="https://evil.example")
         assert status == 403
 
-    def test_stream_carries_every_session_tagged(
+    def test_stream_tags_each_session_and_releases_its_pump_on_close(
         self, server: CrossbyUIServer, stub_tool: None
     ) -> None:
         """Two sessions, one connection, frames tagged by session id."""
@@ -300,7 +305,14 @@ class TestMultiplexedStream:
                 first.write(b"echo first\n")
                 second.write(b"echo second\n")
                 seen = collect_until(stream, {first.id, second.id})
+                pumps = tuple(stream._pumps)
             assert {first.id, second.id} <= seen
+            # Both pumps delivered data. Closing the stream must release them
+            # even while their sessions remain open and idle.
+            assert len(pumps) == 2
+            for pump in pumps:
+                pump.join(timeout=2)
+                assert not pump.is_alive(), "pump thread leaked"
         finally:
             first.close()
             second.close()
@@ -316,22 +328,6 @@ class TestMultiplexedStream:
                 assert later.id in collect_until(stream, {later.id})
             finally:
                 later.close()
-
-    def test_closing_the_stream_releases_idle_pumps(
-        self, server: CrossbyUIServer, stub_tool: None
-    ) -> None:
-        """A pump parked on a silent session must not outlive its stream."""
-        session = open_session(server)
-        try:
-            before = threading.active_count()
-            stream = MultiplexedStream(server.sessions)
-            stream.__enter__()
-            time.sleep(0.4)
-            stream.close()
-            time.sleep(0.6)
-            assert threading.active_count() <= before + 1, "pump thread leaked"
-        finally:
-            session.close()
 
 
 class TestExitProvenance:

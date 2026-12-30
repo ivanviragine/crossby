@@ -54,9 +54,6 @@ class TestParseTokenCount:
     def test_empty_string(self) -> None:
         assert parse_token_count("") is None
 
-    def test_none_input(self) -> None:
-        assert parse_token_count("") is None
-
     def test_invalid(self) -> None:
         assert parse_token_count("abc") is None
 

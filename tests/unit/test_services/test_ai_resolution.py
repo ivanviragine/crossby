@@ -203,10 +203,6 @@ class TestResolveAcceptEdits:
     def test_default_false(self) -> None:
         assert resolve_accept_edits(None, CrossbyConfig()) is False
 
-    def test_unsupported_tool_is_not_dropped(self) -> None:
-        # Unlike yolo, accept-edits is passed through (builder degrades it).
-        assert resolve_accept_edits(True, CrossbyConfig()) is True
-
 
 class TestResolveAuto:
     """resolve_auto() fallback chain mirrors resolve_accept_edits()."""

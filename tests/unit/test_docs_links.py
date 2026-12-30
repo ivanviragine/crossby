@@ -8,6 +8,7 @@ link, and it is easy to create one when a section moves.
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -69,12 +70,16 @@ def test_every_relative_link_resolves(doc: Path) -> None:
     assert _broken_links(doc) == []
 
 
-def test_every_docs_page_is_linked_from_the_readme() -> None:
+def test_every_published_docs_page_is_linked_from_the_readme() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    unlinked = [
-        doc.name for doc in sorted((ROOT / "docs").glob("*.md")) if f"docs/{doc.name}" not in readme
-    ]
-    assert unlinked == []
+    # Local drafts still get link and heading checks, but don't belong in the public index.
+    if (ROOT / ".git").exists():
+        pages = subprocess.check_output(
+            ["git", "ls-files", "-z", "--", ":(glob)docs/*.md"], cwd=ROOT, text=True
+        ).split("\0")
+    else:
+        pages = [f"docs/{doc.name}" for doc in (ROOT / "docs").glob("*.md")]
+    assert [page for page in pages if page and page not in readme] == []
 
 
 @pytest.mark.parametrize("doc", sorted((ROOT / "docs").glob("*.md")), ids=lambda doc: doc.name)

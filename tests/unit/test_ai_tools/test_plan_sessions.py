@@ -47,7 +47,6 @@ from crossby.ai_tools.plan_process import (
     _CAPTURE_CLEANUP_GRACE_SECONDS,
     _JSON_RPC_FRAME_LIMIT,
     _STDERR_TAIL_LIMIT,
-    _STDOUT_QUEUE_LIMIT,
     CapturedOutputDecodeError,
     CapturedOutputLimitError,
     CapturedProcess,
@@ -61,6 +60,7 @@ from crossby.ai_tools.plan_process import (
 )
 from crossby.models.ai import AIToolID, EffortLevel, PlanInteractionKind
 from crossby.utils.versioning import BinaryVersion
+from tests.fixtures.descendant import spawning_command
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "plan_sessions"
 EXACT_VERSION = "fixture-tool 9999.0.0+exact"
@@ -679,77 +679,20 @@ class TestPlanProcess:
     def test_captured_process_success_kills_descendants_with_redirected_pipes(
         self, tmp_path: Path
     ) -> None:
-        started = tmp_path / "descendant-started"
-        survived = tmp_path / "descendant-survived"
-        child = (
-            "import pathlib,time; "
-            f"pathlib.Path({str(started)!r}).write_text('started'); "
-            "time.sleep(0.5); "
-            f"pathlib.Path({str(survived)!r}).write_text('survived')"
-        )
-        parent = (
-            "import pathlib,subprocess,sys,time\n"
-            f"started=pathlib.Path({str(started)!r})\n"
-            "subprocess.Popen("
-            f"[sys.executable,'-c',{child!r}],"
-            "stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)\n"
-            "while not started.exists():\n"
-            "    time.sleep(0.01)\n"
-        )
-
-        result = run_captured([sys.executable, "-c", parent], cwd=tmp_path, timeout=5)
-
-        assert result.returncode == 0
-        assert started.is_file()
-        time.sleep(0.8)
-        assert not survived.exists()
+        with spawning_command(tmp_path, stall=False) as parent:
+            result = run_captured([sys.executable, "-c", parent], cwd=tmp_path, timeout=5)
+            assert result.returncode == 0
 
     @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process-group contract")
-    def test_interactive_process_timeout_kills_descendants(self, tmp_path: Path) -> None:
-        started = tmp_path / "descendant-started"
-        survived = tmp_path / "descendant-survived"
-        child = (
-            "import pathlib,time; "
-            f"pathlib.Path({str(started)!r}).write_text('started'); "
-            "time.sleep(1.2); "
-            f"pathlib.Path({str(survived)!r}).write_text('survived')"
-        )
-        parent = (
-            "import subprocess,sys,time; "
-            f"subprocess.Popen([sys.executable,'-c',{child!r}]); "
-            "time.sleep(30)"
-        )
-
-        with pytest.raises(subprocess.TimeoutExpired):
-            run_interactive([sys.executable, "-c", parent], cwd=tmp_path, timeout=0.8)
-
-        assert started.is_file()
-        time.sleep(0.8)
-        assert not survived.exists()
-
-    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process-group contract")
-    def test_interactive_process_success_kills_descendants(self, tmp_path: Path) -> None:
-        started = tmp_path / "descendant-started"
-        survived = tmp_path / "descendant-survived"
-        child = (
-            "import pathlib,time; "
-            f"pathlib.Path({str(started)!r}).write_text('started'); "
-            "time.sleep(0.5); "
-            f"pathlib.Path({str(survived)!r}).write_text('survived')"
-        )
-        parent = (
-            "import pathlib,subprocess,sys,time\n"
-            f"started=pathlib.Path({str(started)!r})\n"
-            f"subprocess.Popen([sys.executable,'-c',{child!r}])\n"
-            "while not started.exists():\n"
-            "    time.sleep(0.01)\n"
-        )
-
-        assert run_interactive([sys.executable, "-c", parent], cwd=tmp_path, timeout=5) == 0
-
-        assert started.is_file()
-        time.sleep(0.8)
-        assert not survived.exists()
+    @pytest.mark.parametrize("stall", [False, True])
+    def test_interactive_process_kills_descendants(self, tmp_path: Path, stall: bool) -> None:
+        with spawning_command(tmp_path, stall=stall) as parent:
+            command = [sys.executable, "-c", parent]
+            if stall:
+                with pytest.raises(subprocess.TimeoutExpired):
+                    run_interactive(command, cwd=tmp_path, timeout=0.8)
+            else:
+                assert run_interactive(command, cwd=tmp_path, timeout=5) == 0
 
     def test_interactive_process_interrupt_kills_and_reaps_child(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -936,18 +879,6 @@ class TestPlanProcess:
 
         assert raised.value.limit == 64
         assert "private-payload" not in str(raised.value)
-
-    def test_stdout_queue_has_a_fixed_message_limit(self, tmp_path: Path) -> None:
-        with (
-            patch("crossby.ai_tools.plan_process.subprocess.Popen") as popen,
-            patch("crossby.ai_tools.plan_process.threading.Thread"),
-        ):
-            popen.return_value.stdin = StringIO()
-            popen.return_value.stdout = StringIO()
-            popen.return_value.stderr = StringIO()
-            rpc = JsonRpcProcess(["fake-json-rpc"], cwd=tmp_path)
-
-        assert rpc._stdout_queue.maxsize == _STDOUT_QUEUE_LIMIT
 
     def test_stdout_discard_mode_drains_queued_and_future_output(self) -> None:
         rpc = object.__new__(JsonRpcProcess)

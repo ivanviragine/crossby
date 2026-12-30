@@ -72,7 +72,7 @@ def _await(chunks: list[bytes], needle: str, timeout: float = 5.0) -> bool:
     while time.monotonic() < deadline:
         if needle in b"".join(chunks).decode(errors="replace"):
             return True
-        time.sleep(0.05)
+        time.sleep(0.01)
     return False
 
 
@@ -88,15 +88,15 @@ def probe(tmp_path: Path) -> PtySession:
 
 
 class TestTerminalFidelity:
-    def test_child_sees_a_tty(self, probe: PtySession) -> None:
-        assert _await(_collect(probe), "isatty True")
-
-    def test_child_acquires_a_controlling_terminal(self, probe: PtySession) -> None:
+    def test_child_starts_with_a_controlling_terminal_and_requested_size(
+        self, probe: PtySession
+    ) -> None:
         """Without TIOCSCTTY there is no ctty, so Ctrl-C and SIGWINCH go nowhere."""
-        assert _await(_collect(probe), "ctty yes")
-
-    def test_initial_window_size_is_applied(self, probe: PtySession) -> None:
-        assert _await(_collect(probe), "size 100x30")
+        chunks = _collect(probe)
+        assert _await(chunks, "size 100x30")
+        output = b"".join(chunks)
+        assert b"isatty True" in output
+        assert b"ctty yes" in output
 
     def test_term_defaults_to_a_capable_terminal(self, tmp_path: Path) -> None:
         session = PtySession(
@@ -123,22 +123,16 @@ class TestInteraction:
         assert _await(chunks, "winch 132x44")
         assert probe.size == WindowSize(cols=132, rows=44)
 
-    def test_exit_code_is_reported(self, probe: PtySession) -> None:
+    def test_exited_session_reports_status_and_ignores_late_input(self, probe: PtySession) -> None:
         chunks = _collect(probe)
         assert _await(chunks, "isatty")
         probe.write(b"quit\n")
         assert probe.wait(timeout=5) == 5
         assert not probe.running
 
-    def test_write_after_exit_is_a_noop(self, probe: PtySession) -> None:
-        probe.write(b"quit\n")
-        probe.wait(timeout=5)
         probe.write(b"ignored\n")  # must not raise
-
-    def test_resize_after_exit_is_a_noop(self, probe: PtySession) -> None:
-        probe.write(b"quit\n")
-        probe.wait(timeout=5)
         probe.resize(WindowSize(cols=80, rows=24))  # must not raise
+        assert probe.size == WindowSize(cols=100, rows=30)
 
 
 class TestSubscribers:
@@ -190,10 +184,9 @@ class TestSubscribers:
             cwd=tmp_path,
         )
         try:
-            noisy.wait(timeout=10)
-            time.sleep(0.3)
+            assert noisy.wait(timeout=10) == 0
             replayed = b"".join(noisy.subscribe())
-            assert len(replayed) <= SCROLLBACK_LIMIT
+            assert 0 < len(replayed) <= SCROLLBACK_LIMIT
         finally:
             noisy.close()
 
@@ -231,12 +224,11 @@ class TestWindowSize:
 # Enters raw mode, then drops back to cooked — the window in which a late
 # terminal reply is echoed as visible junk.
 _MODE_FLIP = r"""
-import sys, termios, time, tty
+import sys, termios, tty
 fd = sys.stdin.fileno()
 saved = termios.tcgetattr(fd)
 tty.setraw(fd)
 sys.stdout.write("RAW\r\n"); sys.stdout.flush()
-time.sleep(0.05)
 termios.tcsetattr(fd, termios.TCSANOW, saved)
 sys.stdout.write("COOKED\n"); sys.stdout.flush()
 for line in sys.stdin:
@@ -269,7 +261,9 @@ class TestTerminalReportFiltering:
     def test_reports_are_dropped_while_echo_is_on(self, cooked: PtySession, report: bytes) -> None:
         chunks = self._settled(cooked)
         cooked.write(report)
-        time.sleep(0.4)
+        # A response to the next line proves any earlier echo has arrived.
+        cooked.write(b"\nready\n")
+        assert _await(chunks, "got ready")
         rendered = b"".join(chunks)
         assert report.lstrip(b"\x1b") not in rendered
 
@@ -354,7 +348,8 @@ class TestControlMarkersSurviveAFullQueue:
 
         probe.write(b"quit\n")
         assert probe.wait(timeout=5) == 5
-        time.sleep(0.3)
+        probe._reader.join(timeout=5)
+        assert not probe._reader.is_alive()
 
         markers = [item for item in list(subscription.channel.queue) if isinstance(item, _Signal)]
         assert markers, "no terminal marker reached the saturated subscriber"
@@ -387,22 +382,16 @@ class TestProcessGroupTeardown:
     UI reported the session closed.
     """
 
-    # Leader spawns a child that ignores SIGHUP, then waits.
-    _DEAF_CHILD = (
-        "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(300)"
-    )
-    # Same, but announces itself so a test can wait until SIG_IGN is really in
-    # place — closing before that and SIGHUP simply kills it.
-    _DEAF_LEADER = (
-        "import signal, time\n"
+    # Announce readiness only after installing the handler, even in a grandchild.
+    _IGNORES_HANGUP = (
+        "import os, signal, time\n"
         "signal.signal(signal.SIGHUP, signal.SIG_IGN)\n"
-        "print('READY', flush=True)\n"
+        "print(os.getpid(), 'READY', flush=True)\n"
         "time.sleep(300)\n"
     )
     _SPAWNS_A_CHILD = (
         "import subprocess, sys, time\n"
-        f"kid = subprocess.Popen([sys.executable, '-c', {_DEAF_CHILD!r}])\n"
-        "print('PID', kid.pid, flush=True)\n"
+        f"subprocess.Popen([sys.executable, '-c', {_IGNORES_HANGUP!r}])\n"
         "time.sleep(300)\n"
     )
 
@@ -423,13 +412,9 @@ class TestProcessGroupTeardown:
     def test_descendant_ignoring_sighup_is_killed(self, tmp_path: Path) -> None:
         session = PtySession([sys.executable, "-u", "-c", self._SPAWNS_A_CHILD], cwd=tmp_path)
         chunks = _collect(session)
-        assert _await(chunks, "PID")
-        pid = int(
-            next(
-                word for word in b"".join(chunks).decode(errors="replace").split() if word.isdigit()
-            )
-        )
-        assert self._state(pid) == "S", "descendant should be running before close"
+        assert _await(chunks, "READY")
+        pid = int(b"".join(chunks).split()[0])
+        assert self._state(pid) in {"R", "S"}, "descendant should be running before close"
 
         session.close()
         time.sleep(0.6)
@@ -448,7 +433,8 @@ class TestProcessGroupTeardown:
         process could become a group leader with the recycled id and take the
         SIGKILL meant for the tool's descendants.
         """
-        session = PtySession([sys.executable, "-u", "-c", self._DEAF_LEADER], cwd=tmp_path)
+        monkeypatch.setattr(pty_runner, "TERMINATE_GRACE_SECONDS", 0.4)
+        session = PtySession([sys.executable, "-u", "-c", self._IGNORES_HANGUP], cwd=tmp_path)
         chunks = _collect(session)
         assert _await(chunks, "READY"), "leader never installed its SIGHUP handler"
 
@@ -587,7 +573,7 @@ class TestProcessGroupTeardown:
         """
         grace = 0.4
         monkeypatch.setattr(pty_runner, "TERMINATE_GRACE_SECONDS", grace)
-        session = PtySession([sys.executable, "-u", "-c", self._DEAF_LEADER], cwd=tmp_path)
+        session = PtySession([sys.executable, "-u", "-c", self._IGNORES_HANGUP], cwd=tmp_path)
         chunks = _collect(session)
         assert _await(chunks, "READY"), "leader never installed its SIGHUP handler"
 
@@ -824,8 +810,7 @@ class TestExitIsPublishedAtomically:
         """
         session = PtySession([sys.executable, "-c", "pass"], cwd=tmp_path)
         try:
-            session.wait(timeout=5)
-            time.sleep(0.3)
+            assert session.wait(timeout=5) == 0
 
             # After exit, attach() must refuse rather than hand out a channel
             # nothing will ever signal.
