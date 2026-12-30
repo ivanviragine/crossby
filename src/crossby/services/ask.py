@@ -608,7 +608,7 @@ def session_request(
     try:
         return HeadlessSessionRequest(
             prompt=prompt,
-            working_dir=workspace.path,
+            working_dir=reads.working_dir if reads else workspace.path,
             trusted_dirs=trusted_dirs,
             model=request.backend.model,
             effort=request.backend.effort,

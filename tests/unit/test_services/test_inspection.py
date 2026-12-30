@@ -182,3 +182,41 @@ def test_snapshot_mapping_lasts_for_the_session(
         assert (session.working_dir / "context").read_text() == "keep"
         assert not session.trusted_dirs
     assert not target.exists() and list(folder.iterdir()) == [folder / "context"]
+
+
+def test_snapshot_preserves_persona_and_in_workspace_reads(
+    project: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("crossby.services.reads.read_strategy", lambda tool: "copy")
+    seat = api.provision(
+        api.OwnedWorkspaceSpec(
+            path=tmp_path / "persona",
+            tool=AIToolID.OPENCODE,
+            instructions="reviewer",
+            files={"notes.txt": "notes"},
+        )
+    )
+    request = api.AskRequest(
+        backend=api.CliBackend(tool=seat.tool),
+        prompt="review",
+        workspace=seat,
+        inspection_root=project,
+    )
+    try:
+        with api.prepare_ask(request) as prepared:
+            session = session_request(prepared, timeout_seconds=10, environment={})
+            assert prepared.workspace == seat
+            assert session.minimum_version == seat.layout.verified_version
+            assert (session.working_dir / "notes.txt").read_text() == "notes"
+            assert session.working_dir != seat.path
+            assert len(list(session.working_dir.rglob("git-snapshot.txt"))) == 1
+    finally:
+        api.cleanup(seat)
+    with api.prepare_ask(request_for("opencode", project, inspection_root=project)) as prepared:
+        session = session_request(prepared, timeout_seconds=10, environment={})
+        assert (session.working_dir / "-odd path").read_text() == "uncommitted\n"
+        assert len(list(session.working_dir.rglob("git-snapshot.txt"))) == 1
+        assert str(session.working_dir) in session.prompt
+        assert not session.trusted_dirs

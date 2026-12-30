@@ -37,6 +37,7 @@ class Inspection(BaseModel):
 
     model_config = ConfigDict(frozen=True)
     root: Path | None
+    working_dir: Path
     git: Literal["native", "mcp", "snapshot", "unavailable"] = "unavailable"
     search: Literal["native", "mcp", "inventory", "unavailable"] = "unavailable"
     server: str | None = None
@@ -121,7 +122,7 @@ def _agy_workspace(
     from crossby.services.ask import ProjectWorkspace
 
     workspace = request.workspace
-    if not isinstance(workspace, ProjectWorkspace):
+    if not isinstance(workspace, ProjectWorkspace) or workspace.path.resolve() != root:
         return workspace
     # Antigravity routes by model. Keep the actual project if a new folder would
     # drop local tools, settings, skills or rules.
@@ -154,7 +155,7 @@ def _agy_workspace(
 @contextmanager
 def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
     """Keep one mapping alive across optional preflight, sizing and execution."""
-    from crossby.services.ask import AskRequestError, ProjectWorkspace, has_search_tool
+    from crossby.services.ask import AskRequestError, has_search_tool
 
     if request._inspection is not None or (
         not request.readable_dirs and request.inspection_root is None
@@ -180,7 +181,7 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
             root = None
         elif not root.is_relative_to(workspace.path.resolve()) and root not in dirs:
             dirs.append(root)
-    strategy = read_strategy(tool) if dirs else "native"
+    strategy = read_strategy(tool) if not isolated else "native"
     if strategy != "copy" and request.inspection_root is None:
         yield request.model_copy(update={"readable_dirs": tuple(dirs)})
         return
@@ -191,15 +192,18 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
     git_mode: Literal["native", "mcp", "snapshot", "unavailable"] = "unavailable"
     search_mode: Literal["native", "mcp", "inventory", "unavailable"] = "unavailable"
     with ExitStack() as stack:
-        folder = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="crossby-reads-")))
+        folder = Path(
+            stack.enter_context(tempfile.TemporaryDirectory(prefix="crossby-reads-"))
+        ).resolve()
+        staged = None
         if strategy == "copy":
             # Never add files to an already sealed persona or the user's checkout.
             staged = folder / "workspace"
             _copy_tree(workspace.path.resolve(), staged, warnings)
-            instructions = (
-                workspace.instructions if isinstance(workspace, ProjectWorkspace) else None
-            )
-            workspace = ProjectWorkspace(path=staged, instructions=instructions)
+            # Keep the original workspace and its persona metadata intact. Only
+            # the session cwd changes. The user can still verify the original.
+            if root is not None and root.is_relative_to(workspace.path.resolve()):
+                mapped[root] = staged / root.relative_to(workspace.path.resolve())
             for path in dirs:
                 target = (
                     Path(stack.enter_context(tempfile.TemporaryDirectory(dir=staged))) / path.name
@@ -210,7 +214,11 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
             dirs = []
         if root is not None:
             checkout = is_checkout(root)
-            helper = not isolated and RestrictionChannel.MCP_TOOLS not in request.require_blocked
+            helper = (
+                staged is None
+                and not isolated
+                and RestrictionChannel.MCP_TOOLS not in request.require_blocked
+            )
             if helper and tool is AIToolID.ANTIGRAVITY_CLI and not request.allow_search_commands:
                 workspace = _agy_workspace(request, root, folder, stack, warnings)
                 if isinstance(workspace, OwnedWorkspace) and workspace.mcp_servers.get(
@@ -254,10 +262,8 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
                 search_mode = "inventory"
             if git_mode == "snapshot" or search_mode == "inventory":
                 output = folder
-                if strategy == "copy":
-                    output = Path(
-                        stack.enter_context(tempfile.TemporaryDirectory(dir=workspace.path))
-                    )
+                if staged is not None:
+                    output = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=staged)))
                 if output == folder:
                     dirs.append(output)
                 if git_mode == "snapshot":
@@ -288,6 +294,7 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
         )
         prepared._inspection = Inspection(
             root=root,
+            working_dir=staged or workspace.path,
             git=git_mode,
             search=search_mode,
             server=server,

@@ -125,7 +125,8 @@ def claude_usage(
             else None
         )
         # Streaming revisions share a message ID; retain the last snapshot.
-        snapshots[message["id"]] = usage or TokenUsage()
+        if usage is not None or not plan:
+            snapshots[message["id"]] = usage or TokenUsage()
     if not snapshots or session_id is None:
         return None
     if plan:

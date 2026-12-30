@@ -90,8 +90,8 @@ def save_git(root: Path, output: TextIO, review_range: str | None) -> list[str]:
         ("git_log", {}),
     ]
     if review_range:
-        base, _, head = review_range.partition("..")
-        reads.append(("git_log", {"base": base, "revision": head or "HEAD"}))
+        base, _, head = review_range.replace("...", "..", 1).partition("..")
+        reads.append(("git_log", {"base": base or "HEAD", "revision": head or "HEAD"}))
     gaps: list[str] = []
     for name, options in reads:
         print(f"\n## {name} {options or ''}", file=output)
@@ -177,13 +177,17 @@ def _call(root: Path, folder: Path, name: str, arguments: dict[str, Any]) -> str
     # Keep the complete result readable even when an MCP client clips inline replies.
     if path.stat().st_size > 32 * 1024:
         return f"Read the complete {name} result in {path}"
-    return path.read_text(encoding="utf-8") or "No results."
+    text = path.read_text(encoding="utf-8")
+    path.unlink()
+    return text or "No results."
 
 
 def _reply(message: dict[str, Any], root: Path, folder: Path) -> dict[str, Any]:
     """The stdio MCP lifecycle and tools interface. Notifications have no reply."""
     method = message.get("method")
-    params = message.get("params", {})
+    params = message.get("params") or {}
+    if not isinstance(params, dict):
+        params = {}
     response: dict[str, Any] = {"jsonrpc": "2.0", "id": message.get("id")}
     if method == "initialize":
         response["result"] = {
