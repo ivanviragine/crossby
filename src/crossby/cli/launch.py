@@ -216,9 +216,9 @@ def launch(
             console.hint("Check .crossby.yml profiles section")
             raise typer.Exit(1)
         # Profile values serve as defaults — explicit CLI flags take precedence
-        if tool is None and prof.tool:
+        if not tool and prof.tool:
             tool = prof.tool
-        if model is None and prof.model:
+        if model is None and prof.model and (not prof.tool or prof.tool == tool):
             model = prof.model
         if effort is None and prof.effort:
             effort = prof.effort
@@ -494,7 +494,11 @@ def launch(
             if model_label is not None:
                 console.kv("Model", model_label)
             if resolved_effort:
-                console.kv("Effort", resolved_effort.value)
+                if not resolved_model and resolved_tool in ("cursor", "antigravity-cli", "grok"):
+                    console.warn(f"{resolved_tool} needs a model to apply effort.")
+                    resolved_effort = None
+                else:
+                    console.kv("Effort", resolved_effort.value)
             if plan:
                 console.kv("Plan mode", "on")
             autonomy_tiers = (

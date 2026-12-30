@@ -88,6 +88,8 @@ For Claude Code and Codex, pass `instructions=` to `launch()` or `build_launch_c
 
 Use the name your tool accepts, including aliases like `crossby launch --tool claude --model opus` or a custom provider ID. Crossby leaves model selection and validation to the tool. Family mappings still apply when syncing configurations.
 
+When you switch tools, a model saved with a different tool in defaults, a command or a profile stays with that tool. A model saved without a tool is shared. An explicit `--model` always wins.
+
 Use [Claude Code 2.1.354 or later](https://code.claude.com/docs/en/model-config) for Sonnet 5.6 and Opus 5.6. Crossby stores `claude-sonnet-5.6` and `claude-opus-5.6` and passes `claude-sonnet-5-6` and `claude-opus-5-6` to Claude Code.
 
 [OpenCode](https://opencode.ai/docs/models/) uses provider-qualified IDs. For example, use `anthropic/claude-sonnet-5-6` with Anthropic or `opencode/claude-opus-5-6` with [OpenCode Console](https://opencode.ai/docs/console/models/). Check `opencode models` for the providers connected to your project.
