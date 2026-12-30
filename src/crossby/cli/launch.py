@@ -291,23 +291,29 @@ def launch(
                 console.kv("Session ID", usage.session_id)
         raise typer.Exit(exit_code)
 
-    try:
+    def choices_for(
+        selected: str, *, strict: bool = False
+    ) -> tuple[str | None, EffortLevel | None]:
         resolved_model = resolve_model(
             model,
             config,
             command_name,
-            tool=resolved_tool,
+            tool=selected,
             complexity=complexity,
-            strict=model is not None,
+            strict=strict and model is not None,
         )
         resolved_effort = resolve_effort(
             effort,
             config,
             command_name,
-            tool=resolved_tool,
+            tool=selected,
             complexity=complexity,
-            strict=effort is not None,
+            strict=strict and effort is not None,
         )
+        return resolved_model, resolved_effort
+
+    try:
+        resolved_model, resolved_effort = choices_for(resolved_tool, strict=True)
         resolved_yolo = resolve_yolo(
             yolo,
             config,
@@ -344,6 +350,7 @@ def launch(
         resolved_tool,
         resolved_model,
         tool_explicit=bool(tool or config.get_ai_tool(command_name)),
+        choices_for=choices_for if complexity else None,
         model_explicit=resolved_model is not None,
         resolved_effort=resolved_effort,
         effort_explicit=resolved_effort is not None,

@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 
 from crossby.ai_tools import AbstractAITool
 from crossby.ai_tools.claude import ClaudeAdapter
+from crossby.ai_tools.codex import CodexAdapter
 from crossby.ai_tools.copilot import CopilotAdapter
 from crossby.ai_tools.plan_mode import PlanModeUnsupportedError
 from crossby.cli.main import app
@@ -70,6 +71,30 @@ def test_saved_launch_skips_detection_and_picker(tmp_path: Path, source: str) ->
     confirm.assert_not_called()
     assert launch.call_args.kwargs["model"] == "opus"
     assert launch.call_args.kwargs["yolo"] is False
+
+
+def test_switching_tools_uses_the_selected_tools_complexity_settings(tmp_path: Path) -> None:
+    config = {
+        "version": 1,
+        "models": {
+            "claude": {"complex": "opus", "complex_effort": "high"},
+            "codex": {"complex": "my-codex-alias", "complex_effort": "medium"},
+        },
+    }
+    (tmp_path / ".crossby.yml").write_text(yaml.safe_dump(config))
+    with (
+        patch("os.isatty", return_value=True),
+        patch("crossby.ui.prompts.is_tty", return_value=True),
+        patch("crossby.ui.prompts.select", side_effect=[1, 1, 0]),
+        patch.object(
+            AbstractAITool, "detect_installed", return_value=[AIToolID.CLAUDE, AIToolID.CODEX]
+        ),
+        patch.object(CodexAdapter, "launch", return_value=0) as launch,
+    ):
+        result = runner.invoke(app, ["launch", str(tmp_path), "--complexity", "complex"])
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert launch.call_args.kwargs["model"] == "my-codex-alias"
+    assert launch.call_args.kwargs["effort"].value == "medium"
 
 
 class TestNetworkFlag:

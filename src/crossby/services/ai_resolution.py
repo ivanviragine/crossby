@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from typing import Any
 
 import structlog
@@ -288,6 +289,7 @@ def confirm_ai_selection(
     *,
     tool_explicit: bool,
     model_explicit: bool,
+    choices_for: Callable[[str], tuple[str | None, EffortLevel | None]] | None = None,
     resolved_effort: EffortLevel | None = None,
     effort_explicit: bool = False,
     resolved_accept_edits: bool = False,
@@ -358,12 +360,15 @@ def confirm_ai_selection(
             return {"tool": current}
         caps = _caps_for(new_tool)
         updates: dict[str, Any] = {"tool": new_tool}
-        if not model_explicit:
-            updates["model"] = (
-                _prompt_model_selection(new_tool) if caps.supports_model_flag else None
-            )
-        if state.get("effort") is not None and not caps.supports_effort:
-            updates["effort"] = None
+        # Complexity defaults belong to a tool. Explicit and shared model names
+        # still pass through unchanged when the user switches tools.
+        model, effort = (
+            choices_for(new_tool) if choices_for else (resolved_model, state.get("effort"))
+        )
+        if caps.supports_model_flag and model is None and (choices_for or not model_explicit):
+            model = _prompt_model_selection(new_tool)
+        updates["model"] = model if caps.supports_model_flag else None
+        updates["effort"] = effort if caps.supports_effort else None
         # Mirror build_launch_command's autonomy cascade (yolo > auto >
         # accept-edits): collapse the highest requested tier to the highest tier
         # the new tool supports at or below it, so an unsupported request
