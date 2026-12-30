@@ -168,8 +168,6 @@ class TestCompletePlanCommands:
             "sonnet-4.6",
             "--mode",
             "plan",
-            "--sandbox",
-            "enabled",
         ]
 
     def test_copilot(self) -> None:
