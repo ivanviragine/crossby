@@ -408,7 +408,7 @@ def _granted(tmp_path: Path, tool: str) -> tuple[Path, ...]:
 def test_readable_dirs_are_granted_only_where_the_tool_needs_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("crossby.services.reads.detect_tool_version", lambda _: (3, 0, 0))
+    monkeypatch.setattr("crossby.services.reads._version", lambda *_: (3, 0, 0))
     project = tmp_path / "project"
     # These adapters grant the requested paths for the session.
     for tool in ("claude", "copilot", "opencode"):

@@ -48,8 +48,28 @@ class Inspection(BaseModel):
     warnings: tuple[str, ...] = ()
 
 
+def _version(tool: AIToolID, budget: ReadBudget) -> tuple[int, int, int] | None:
+    if budget.deadline is None:
+        return detect_tool_version(tool)
+    from crossby.ai_tools.headless import HeadlessPreflightError
+
+    budget.remaining()
+    try:
+        return (
+            AbstractAITool.get(tool)
+            ._detect_headless_version_bounded(
+                deadline=budget.deadline, cancel_event=budget.cancel, allow_below_floor=True
+            )
+            .normalized
+        )
+    except HeadlessPreflightError:
+        # A missing probe only removes the optional helper. Respect a caller stop.
+        budget.remaining()
+        return None
+
+
 def read_strategy(
-    tool: AIToolID, *, probe_build: bool = True
+    tool: AIToolID, *, probe_build: bool = True, budget: ReadBudget = ReadBudget()
 ) -> Literal["native", "grant", "copy"]:
     adapter = AbstractAITool.get(tool)
     declared = adapter.HEADLESS_READ_ONLY_RESTRICTIONS.get(
@@ -61,7 +81,7 @@ def read_strategy(
         return "grant"
     floor = adapter.HEADLESS_READ_DIRS_VERIFIED_VERSION
     if floor:
-        version = detect_tool_version(tool) if probe_build else None
+        version = _version(tool, budget) if probe_build else None
         if version is None or version >= (parse_semver(floor) or ()):
             return "grant"
     return "copy"
@@ -82,11 +102,11 @@ def inspection_server(root: Path, output: Path | None = None) -> MCPServerConfig
     )
 
 
-def _supported(tool: AIToolID) -> bool:
+def _supported(tool: AIToolID, budget: ReadBudget = ReadBudget()) -> bool:
     layout = AbstractAITool.get(tool).OWNED_WORKSPACE_LAYOUT
     if layout is None or layout.mcp_verified_version is None or not Path(sys.executable).is_file():
         return False
-    version = detect_tool_version(tool)
+    version = _version(tool, budget)
     return version is not None and version >= (parse_semver(layout.mcp_verified_version) or ())
 
 
@@ -134,6 +154,7 @@ def _agy_workspace(
     folder: Path,
     stack: ExitStack,
     warnings: list[str],
+    budget: ReadBudget,
 ) -> Workspace:
     from crossby.services.ask import ProjectWorkspace
 
@@ -146,9 +167,9 @@ def _agy_workspace(
         (workspace.path / name).exists() for name in (".agents", ".agent", ".gemini", "GEMINI.md")
     ):
         return workspace
-    servers = inspection_servers(request.backend.tool, root, {})
-    if not servers:
+    if not _supported(request.backend.tool, budget):
         return workspace
+    servers = {"crossby-inspect": inspection_server(root)}
     try:
         marker = workspace.path / "AGENTS.md"
         instructions = marker.read_text() if marker.is_file() else ""
@@ -200,7 +221,7 @@ def prepare_ask(request: AskRequest, *, budget: ReadBudget = ReadBudget()) -> It
     strategy = (
         "native"
         if isolated
-        else read_strategy(tool, probe_build=not request.allow_unverified_build)
+        else read_strategy(tool, probe_build=not request.allow_unverified_build, budget=budget)
     )
     if strategy != "copy" and request.inspection_root is None:
         yield request.model_copy(update={"readable_dirs": tuple(dirs)})
@@ -269,7 +290,7 @@ def prepare_ask(request: AskRequest, *, budget: ReadBudget = ReadBudget()) -> It
                 and RestrictionChannel.MCP_TOOLS not in request.require_blocked
             )
             if helper and tool is AIToolID.ANTIGRAVITY_CLI and not request.allow_search_commands:
-                workspace = _agy_workspace(request, root, folder, stack, warnings)
+                workspace = _agy_workspace(request, root, folder, stack, warnings, budget)
                 if isinstance(workspace, OwnedWorkspace) and workspace.mcp_servers.get(
                     "crossby-inspect"
                 ) == inspection_server(root):
@@ -278,7 +299,7 @@ def prepare_ask(request: AskRequest, *, budget: ReadBudget = ReadBudget()) -> It
                 helper
                 and tool is AIToolID.CLAUDE
                 and checkout
-                and _supported(tool)
+                and _supported(tool, budget)
                 and (
                     not isinstance(workspace, OwnedWorkspace)
                     or "crossby-inspect" not in workspace.mcp_servers

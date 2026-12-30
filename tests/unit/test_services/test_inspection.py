@@ -22,7 +22,7 @@ from crossby.services.inspection import _reply, git_read
 
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setattr("crossby.services.reads.detect_tool_version", lambda _: (3, 0, 0))
+    monkeypatch.setattr("crossby.services.reads._version", lambda *_: (3, 0, 0))
     root = tmp_path / "repo"
     root.mkdir()
 
@@ -103,6 +103,30 @@ def test_stop_during_inspection_never_launches_the_agent(
     assert result.status.value == ("cancelled" if cancelled else "timed_out")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="uses POSIX stand-in executables")
+@pytest.mark.parametrize(
+    ("tool", "cancelled"), [("claude", False), ("antigravity-cli", True), ("opencode", False)]
+)
+def test_version_probes_honor_the_ask_deadline_and_cancellation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str, cancelled: bool
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    binary = tmp_path / AbstractAITool.get(tool).capabilities().binary
+    binary.write_text("#!/bin/sh\nexec sleep 10\n")
+    binary.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    req = request_for(tool, root, inspection_root=root, timeout_seconds=2 if cancelled else 0.2)
+    event = threading.Event()
+    if cancelled:
+        threading.Timer(0.2, event.set).start()
+    start = time.monotonic()
+    result = api.ask(req, cancel=event)
+    assert time.monotonic() - start < 1.5
+    assert result.status.value == ("cancelled" if cancelled else "timed_out")
+
+
 def test_search_and_tool_dispatch(project: Path, tmp_path: Path) -> None:
     def call(name: str, **arguments: Any) -> dict[str, Any]:
         return _reply(
@@ -153,7 +177,7 @@ def test_inspection_uses_native_or_read_only_session_tools(project: Path, tool: 
 def test_older_tool_and_project_setup_keep_direct_reads(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("crossby.services.reads.detect_tool_version", lambda _: (1, 5, 5))
+    monkeypatch.setattr("crossby.services.reads._version", lambda *_: (1, 5, 5))
     request = request_for("antigravity-cli", project, inspection_root=project)
     with api.prepare_ask(request) as prepared:
         assert prepared.workspace.path == project
@@ -236,7 +260,7 @@ def test_snapshot_preserves_persona_and_in_workspace_reads(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("crossby.services.reads.detect_tool_version", lambda _: (1, 19, 5))
+    monkeypatch.setattr("crossby.services.reads._version", lambda *_: (1, 19, 5))
     assert read_grants(AIToolID.OPENCODE, [project]) == (project,)
     skill = tmp_path / "sample-skill"
     (skill / "example" / ".git").mkdir(parents=True)
