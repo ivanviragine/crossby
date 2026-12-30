@@ -12,6 +12,7 @@ from __future__ import annotations
 import _thread
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -382,6 +383,12 @@ def test_the_session_is_fresh_unattended_and_read_only(tmp_path: Path) -> None:
     assert request.environment == {DEPTH_ENV: "1"}
 
 
+def test_ask_can_omit_claude_skill(tmp_path: Path) -> None:
+    request = _claude_ask(tmp_path, allow_skills=False)
+    session = ask_service.session_request(request, timeout_seconds=30.0, environment={})
+    assert session.read_only and not session.allow_skills
+
+
 def _granted(tmp_path: Path, tool: str) -> tuple[Path, ...]:
     project = tmp_path / "project"
     project.mkdir(exist_ok=True)
@@ -398,7 +405,10 @@ def _granted(tmp_path: Path, tool: str) -> tuple[Path, ...]:
     return session.trusted_dirs
 
 
-def test_readable_dirs_are_granted_only_where_the_tool_needs_it(tmp_path: Path) -> None:
+def test_readable_dirs_are_granted_only_where_the_tool_needs_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("crossby.services.reads._version", lambda *_: (3, 0, 0))
     project = tmp_path / "project"
     # These adapters grant the requested paths for the session.
     for tool in ("claude", "copilot", "opencode"):
@@ -615,7 +625,9 @@ def test_cancelling_before_the_start_runs_nothing(tmp_path: Path) -> None:
     runner = ScriptedRunner(_session(HeadlessTerminalStatus.SUCCEEDED, final_text="A"))
     cancel = threading.Event()
     cancel.set()
-    result = ask_service.run_ask(_claude_ask(tmp_path), runner=runner, cancel=cancel)
+    result = ask_service.run_ask(
+        _claude_ask(tmp_path, readable_dirs=(tmp_path / "missing",)), runner=runner, cancel=cancel
+    )
     assert result.status is AskStatus.CANCELLED
     assert runner.requests == []
 
@@ -922,3 +934,24 @@ def test_inline_parameters_and_routing_validate_independently(model):
         companies=("invalid route",),
     )
     assert other.details.requested_model == expected and not other.details.route_companies
+
+
+def test_codex_reports_the_review_tree_independently_of_the_persona(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from crossby.api import prepare_ask
+
+    records = _folder(tmp_path, "records")
+    folder = _folder(tmp_path)
+    root = _folder(tmp_path, "review")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    _codex_cli(monkeypatch, records)
+    with prepare_ask(_ask_codex(folder, inspection_root=root)) as request:
+        report = preflight(request, resumed=True)
+        result = ask(request)
+        assert report.inspection == request.inspection == result.inspection
+        assert result.inspection is not None and result.inspection.git == "native"
+        assert result.inspection.search == "native"
+    launch = _record(records, folder)
+    assert Path(launch["cwd"]) == folder
+    assert f"git --no-optional-locks -C {root} status" in launch["stdin"]

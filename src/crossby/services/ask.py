@@ -20,13 +20,14 @@ from contextlib import suppress
 from enum import StrEnum
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, TypeVar
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Discriminator,
     Field,
+    PrivateAttr,
     Tag,
     field_validator,
     model_validator,
@@ -50,7 +51,9 @@ from crossby.models.ai import (
     TokenUsage,
 )
 from crossby.models.usage_detail import ModelUsage, UsageDetails
+from crossby.services.reads import Inspection, inspection_server, prepare_ask, read_strategy
 from crossby.services.workspaces import OwnedWorkspace
+from crossby.utils.git_worktree import ReadBudget, ReadInterruptedError
 
 if TYPE_CHECKING:
     from crossby.ai_tools.base import AbstractAITool
@@ -141,7 +144,7 @@ class AskRequest(_Frozen):
     also read, for example the project a persona folder's agent reviews. The
     session stays read-only, so they are never writable. They are left out for
     a tool whose read-only profile reads any path anyway, granted on the command
-    line of one that needs it, and refused on a tool with neither.
+    line of one that needs it, and copied for a tool with neither.
     """
 
     usage_details: bool = False
@@ -160,10 +163,19 @@ class AskRequest(_Frozen):
     # builds at or above the read-only floor, so ``require_blocked`` still refuses.
     allow_unverified_build: bool = False
     readable_dirs: tuple[Path, ...] = ()
+    inspection_root: Path | None = None
+    inspection_range: str | None = None
+    _inspection: Inspection | None = PrivateAttr(default=None)
     # Let a tool with no search tool of its own (Antigravity CLI) run search and
     # read commands. Its shell channels are then reported as not enforced: an
     # allowed command can also write. Other tools ignore it.
     allow_search_commands: bool = False
+    allow_skills: bool = True
+
+    @property
+    def inspection(self) -> Inspection | None:
+        """Read capabilities and temporary paths while inside prepare_ask()."""
+        return self._inspection
 
     @field_validator("readable_dirs")
     @classmethod
@@ -283,6 +295,7 @@ class AskResult(_Frozen):
     """The outcome of one ask, including what a failed run left behind."""
 
     schema_version: int = SCHEMA_VERSION
+    inspection: Inspection | None = None
     status: AskStatus
     output: Output | None = None
     error: str | None = None
@@ -328,6 +341,7 @@ class PreflightReport(_Frozen):
     """What an ask would run with, established without starting the agent."""
 
     schema_version: int = SCHEMA_VERSION
+    inspection: Inspection | None = None
     provenance: CliProvenance
     restrictions: tuple[Restriction, ...]
     # Required channels that are not enforced on this build; an ask with the
@@ -559,31 +573,17 @@ def read_grants(tool: AIToolID, readable_dirs: Sequence[Path]) -> tuple[Path, ..
     """The folders to grant a read-only session of ``tool`` so it can read ``readable_dirs``.
 
     Nothing for a tool verified to read any path anyway; the folders themselves for
-    one that can grant them for the session; :class:`AskUnsupportedError` otherwise.
+    one that can grant them for the session. Other tools use prepared snapshots.
     :class:`AskRequestError` when a path is not an existing folder.
     """
-    readable = tuple(readable_dirs)
+    readable = tuple(path.resolve() for path in readable_dirs)
     if not readable:
         return ()
     for path in readable:
         if not path.is_dir():
             raise AskRequestError(f"readable_dirs: {path} is not an existing folder")
-    adapter = _adapter(tool)
-    declared = adapter.HEADLESS_READ_ONLY_RESTRICTIONS.get(
-        RestrictionChannel.READS_OUTSIDE_WORKSPACE
-    )
-    if declared is not None and declared[0] is RestrictionState.NOT_ENFORCED:
-        # Verified to read any path under its read-only profile: nothing to grant.
-        return ()
-    if (
-        adapter.capabilities().supports_trusted_dirs
-        or adapter.HEADLESS_READ_DIRS_VERIFIED_VERSION is not None
-    ):
-        return readable
-    raise AskUnsupportedError(
-        f"{tool.value} has no verified way to read folders outside its "
-        "workspace in a read-only session, so readable_dirs cannot be honored."
-    )
+    # A direct session caller has no prepared workspace to hold a copy.
+    return readable if read_strategy(tool, probe_build=False) == "grant" else ()
 
 
 def session_request(
@@ -601,11 +601,16 @@ def session_request(
         prompt = render_envelope(request.prompt, workspace.instructions)
         minimum_version = None
         mcp_servers = {}
+    reads = request._inspection
+    if reads and reads.server and reads.root and request.backend.tool is AIToolID.CLAUDE:
+        mcp_servers[reads.server] = inspection_server(reads.root, reads.output_dir).model_dump(
+            mode="json"
+        )
     trusted_dirs = _read_grants(request)
     try:
         return HeadlessSessionRequest(
             prompt=prompt,
-            working_dir=workspace.path,
+            working_dir=reads.working_dir if reads else workspace.path,
             trusted_dirs=trusted_dirs,
             model=request.backend.model,
             effort=request.backend.effort,
@@ -613,6 +618,7 @@ def session_request(
             native_output=_native_output(request),
             response_schema=request.response_schema,
             read_only=True,
+            allow_skills=request.allow_skills,
             search_commands=request.allow_search_commands,
             isolated=RestrictionChannel.READS_OUTSIDE_WORKSPACE in request.require_blocked,
             mcp_servers=mcp_servers,
@@ -878,7 +884,59 @@ def _translate_preflight(exc: BaseException) -> AskError:
     return AskUnsupportedError(str(exc))
 
 
+def _cancelled(request: AskRequest, duration: float = 0.0) -> AskResult:
+    return AskResult(
+        status=AskStatus.CANCELLED,
+        error="cancelled before the session started",
+        duration_seconds=duration,
+        provenance=_provenance(request, None),
+        **_delivery(request),
+    )
+
+
 def run_ask(
+    request: AskRequest,
+    *,
+    cancel: threading.Event | None = None,
+    runner: SessionRunner | None = None,
+    clock: Callable[[], float] = monotonic,
+) -> AskResult:
+    """Run one ask; see :func:`crossby.api.ask`."""
+    if cancel is not None and cancel.is_set():
+        return _cancelled(request)
+    start = monotonic()
+    budget = ReadBudget(start + request.timeout_seconds, cancel)
+    try:
+        with prepare_ask(request, budget=budget) as prepared:
+            if prepared is not request:
+                prepared = prepared.model_copy(update={"timeout_seconds": budget.remaining()})
+            result = _run_ask(prepared, cancel=cancel, runner=runner, clock=clock)
+            return _with_inspection(result, prepared)
+    except ReadInterruptedError as exc:
+        if cancel is not None and cancel.is_set():
+            return _cancelled(request, monotonic() - start)
+        return AskResult(
+            status=AskStatus.TIMED_OUT,
+            error=str(exc),
+            duration_seconds=monotonic() - start,
+            provenance=_provenance(request, None),
+            **_delivery(request),
+        )
+
+
+_Report = TypeVar("_Report", AskResult, PreflightReport)
+
+
+def _with_inspection(result: _Report, prepared: AskRequest) -> _Report:
+    reads: Inspection | None = prepared.inspection
+    if reads is None:
+        return result
+    return result.model_copy(
+        update={"inspection": reads, "warnings": result.warnings + reads.warnings}
+    )
+
+
+def _run_ask(
     request: AskRequest,
     *,
     cancel: threading.Event | None = None,
@@ -911,13 +969,7 @@ def run_ask(
         request, timeout_seconds=request.timeout_seconds, environment=child_environment()
     )
     if cancel is not None and cancel.is_set():
-        return AskResult(
-            status=AskStatus.CANCELLED,
-            error="cancelled before the session started",
-            duration_seconds=0.0,
-            provenance=_provenance(request, None),
-            **_delivery(request),
-        )
+        return _cancelled(request)
     companies: tuple[str, ...] = ()
     if request.usage_details:
         from crossby.routes import RouteError, route
@@ -939,13 +991,7 @@ def run_ask(
         )
     except HeadlessPreflightError as exc:
         if cancel is not None and cancel.is_set():
-            return AskResult(
-                status=AskStatus.CANCELLED,
-                error="cancelled before the session started",
-                duration_seconds=clock() - started,
-                provenance=_provenance(request, None),
-                **_delivery(request),
-            )
+            return _cancelled(request, clock() - started)
         raise _translate_preflight(exc) from None
     except HeadlessTransportError as exc:
         partial = exc.partial_result
@@ -964,6 +1010,24 @@ def run_ask(
 
 
 def run_preflight(
+    request: AskRequest,
+    *,
+    runner: SessionRunner | None = None,
+    resumed: bool = False,
+) -> PreflightReport:
+    """Check an ask without starting the agent; see :func:`crossby.api.preflight`."""
+    budget = ReadBudget(monotonic() + request.timeout_seconds)
+    try:
+        with prepare_ask(request, budget=budget) as prepared:
+            if prepared is not request:
+                prepared = prepared.model_copy(update={"timeout_seconds": budget.remaining()})
+            result = _run_preflight(prepared, runner=runner, resumed=resumed)
+            return _with_inspection(result, prepared)
+    except ReadInterruptedError as exc:
+        raise AskPreflightError(str(exc), retryable=True) from None
+
+
+def _run_preflight(
     request: AskRequest,
     *,
     runner: SessionRunner | None = None,

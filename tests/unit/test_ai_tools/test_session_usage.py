@@ -424,3 +424,42 @@ def test_common_parser_preserves_full_opencode_id():
 
     usage = extract_token_usage_from_text("opencode -s ses_sanitized_123-suffix")
     assert usage.session_id == "ses_sanitized_123-suffix"
+
+
+@pytest.mark.parametrize("tool", ["claude", "codex"])
+def test_native_logs_stream_final_usage_past_16_mib(tmp_path, monkeypatch, tool):
+    from crossby.ai_tools.claude import _plan_session_usage
+
+    if tool == "claude":
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+        path = tmp_path / "projects" / "project" / f"{SESSION}.jsonl"
+        rows = [claude_row(cwd=str(tmp_path), input_tokens=n) for n in (100, 200)]
+    else:
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+        path = tmp_path / "sessions" / f"rollout-2026-{SESSION}.jsonl"
+        rows = codex_rows(cwd=str(tmp_path))
+    adapter = AbstractAITool.get(tool)
+    write_jsonl(path, rows)
+    expected = adapter.parse_transcript(path)
+    with path.open("w", encoding="utf-8-sig") as stream:
+        stream.write(json.dumps(rows[0]) + "\n")
+        block = '{"text":"' + "x" * 8180 + '🌻"}\n'
+        for _ in range(2200):
+            stream.write(block)
+        for row in rows[1:]:
+            stream.write(json.dumps(row) + "\n")
+    assert path.stat().st_size > 17 * 1024 * 1024
+    assert adapter.parse_transcript(path) == expected
+    assert adapter.read_session_usage(SESSION, working_dir=tmp_path) == expected
+    assert expected.input_tokens == 200
+    if tool == "claude":
+        assert _plan_session_usage(tmp_path, SESSION).input_tokens == 200
+
+
+def test_usage_read_failure_warns_once_without_transcript(tmp_path, caplog):
+    path = tmp_path / "broken.jsonl"
+    path.write_text(json.dumps(claude_row(input_tokens=42)) + '\n{"private message"')
+    usage = AbstractAITool.get("claude").parse_transcript(path)
+    assert usage.input_tokens is None
+    assert caplog.text.count(str(path)) == 1
+    assert "private message" not in caplog.text

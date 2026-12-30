@@ -168,6 +168,13 @@ def test_claude_read_only_is_a_closed_tool_set_that_keeps_the_folder_setup(
     assert "--restricted" not in command
 
 
+def test_claude_read_only_can_omit_skill_for_one_session(tmp_path: Path) -> None:
+    command = _command(AIToolID.CLAUDE, _request(tmp_path, read_only=True, allow_skills=False))
+    assert command[command.index("--tools") + 1] == "Read,Grep,Glob"
+    assert "--setting-sources" not in command
+    assert "--restricted" not in command
+
+
 def test_claude_read_only_rejects_a_command_policy(tmp_path: Path) -> None:
     request = _request(
         tmp_path, read_only=True, command_policy=PlanCommandPolicy(allowed_commands=("git log",))

@@ -101,6 +101,7 @@ from crossby.services.ask import (
     run_preflight,
 )
 from crossby.services.capacity import measure_capacity_charges, preview_capacity
+from crossby.services.reads import Inspection, inspection_servers, prepare_ask
 from crossby.services.terminal import TerminalSession, open_terminal, terminal_url
 from crossby.services.usage_history import (
     UsageHistoryError,
@@ -125,7 +126,7 @@ from crossby.utils.agent_process import (
     parent_program,
     under_agent,
 )
-from crossby.utils.project_files import project_files
+from crossby.utils.project_files import project_files, write_project_inventory
 from crossby.utils.pty_support import pty_supported
 
 __all__ = [
@@ -149,6 +150,7 @@ __all__ = [
     "CliProvenance",
     "EffortLevel",
     "FailureReason",
+    "Inspection",
     "InteractiveUsage",
     "JsonOutput",
     "MCPServerConfig",
@@ -191,12 +193,14 @@ __all__ = [
     "failure_hint",
     "family_of",
     "has_search_tool",
+    "inspection_servers",
     "measure_capacity_charges",
     "model_efforts",
     "nearest_agent",
     "open_terminal",
     "parent_program",
     "preflight",
+    "prepare_ask",
     "preview_capacity",
     "project_files",
     "provision",
@@ -213,6 +217,7 @@ __all__ = [
     "tool_display_name",
     "under_agent",
     "verify_workspace",
+    "write_project_inventory",
 ]
 
 

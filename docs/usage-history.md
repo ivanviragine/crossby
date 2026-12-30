@@ -161,7 +161,9 @@ Pass a fresh `api.InteractiveUsage()` as `usage_capture` to a foreground
 launch and inspect its `usage` afterwards. Claude uses a new session UUID.
 For Codex, have an existing SessionStart hook forward the native session ID,
 cwd and source to `api.record_codex_start`. Crossby installs no hooks.
-Missing or ambiguous evidence yields no reading. These snapshots are cumulative
+Crossby streams the full Claude and Codex JSONL logs. It counts the last snapshot per
+Claude message or the last cumulative Codex total. A read error logs the path without
+transcript content. Missing or ambiguous evidence yields no reading. These snapshots are cumulative
 and must be recorded with session scope.
 
 ## Check an owner subtotal against local history

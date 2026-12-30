@@ -29,7 +29,9 @@ import subprocess
 import threading
 import time
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 import structlog
 
@@ -43,7 +45,66 @@ _GIT_TERMINATE_GRACE_SECONDS = 0.2
 # Env vars that redirect git's notion of where metadata lives. Left in place they
 # would let an ambient value (e.g. wade's own worktree, a parent repo) skew the
 # resolution of the *launch target*, so they are scrubbed for the probe.
-_CONTAMINATING_GIT_ENV = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+_CONTAMINATING_GIT_ENV = (
+    "GIT_DIR",
+    "GIT_COMMON_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+)
+
+
+def git_environment() -> dict[str, str]:
+    """Keep the requested checkout and index even when invoked from a Git hook."""
+    return {k: v for k, v in os.environ.items() if k not in _CONTAMINATING_GIT_ENV}
+
+
+class ReadInterruptedError(Exception):
+    """The caller stopped project inspection or its ask expired."""
+
+
+@dataclass(frozen=True)
+class ReadBudget:
+    """Use the caller's ask deadline and cancellation event for preparatory reads."""
+
+    deadline: float | None = None
+    cancel: threading.Event | None = None
+
+    def remaining(self) -> float | None:
+        if self.cancel is not None and self.cancel.is_set():
+            raise ReadInterruptedError("Inspection cancelled")
+        if self.deadline is None:
+            return None
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise ReadInterruptedError("Inspection timed out")
+        return left
+
+    def run(self, command: list[str], *, output: BinaryIO | None = None) -> bytes:
+        self.remaining()
+        with subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=output or subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=git_environment(),
+        ) as proc:
+            try:
+                while True:
+                    wait = self.remaining()
+                    if self.cancel is not None:
+                        wait = min(_GIT_POLL_SECONDS, wait or _GIT_POLL_SECONDS)
+                    try:
+                        data, error = proc.communicate(timeout=wait)
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+            except BaseException:
+                proc.kill()
+                raise
+            if proc.returncode:
+                raise ValueError(error.decode(errors="replace").strip() or "Git read failed")
+            return data or b""
 
 
 def git_common_directory(working_dir: Path) -> Path | None:
@@ -151,7 +212,7 @@ def _run_git(
     git-mutating env vars in :data:`_CONTAMINATING_GIT_ENV` are scrubbed so they
     cannot steer the result.
     """
-    env = {k: v for k, v in os.environ.items() if k not in _CONTAMINATING_GIT_ENV}
+    env = git_environment()
     git_deadline = time.monotonic() + _GIT_TIMEOUT_S
     if deadline is not None:
         git_deadline = min(git_deadline, deadline)

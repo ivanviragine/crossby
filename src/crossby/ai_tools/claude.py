@@ -83,8 +83,7 @@ def _encode_claude_path(path: Path) -> str:
 
 def _plan_session_usage(working_dir: Path, session_id: str) -> TokenUsage | None:
     """Read accounting only from the exact fresh session launched by this collector."""
-    from crossby.ai_tools.headless_cli import usage_from
-    from crossby.ai_tools.plan_process import read_text_bounded
+    from crossby.ai_tools.session_usage import read_native_log
 
     config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     try:
@@ -93,44 +92,12 @@ def _plan_session_usage(working_dir: Path, session_id: str) -> TokenUsage | None
         paths = list((config_dir / "projects").glob(f"*/{session_id}.jsonl"))
         if len(paths) != 1:
             return None
-        path = paths[0]
-        text = read_text_bounded(path, limit=16 * 1024 * 1024)
-        snapshots: dict[str, TokenUsage] = {}
-        for line in text.splitlines():
-            if not line.strip():
-                continue
-            event = json.loads(line)
-            if not isinstance(event, dict) or event.get("type") != "assistant":
-                continue
-            if event.get("sessionId") != session_id or event.get("isSidechain") is True:
-                continue
-            if event.get("cwd") != str(working_dir):
-                continue
-            message = event.get("message")
-            if not isinstance(message, dict):
-                continue
-            usage = usage_from(
-                message.get("usage"),
-                total="total_tokens",
-                input_tokens="input_tokens",
-                output_tokens="output_tokens",
-                cached="cache_read_input_tokens",
-                session_id=session_id,
-            )
-            message_id = message.get("id")
-            if usage is not None and isinstance(message_id, str) and message_id:
-                snapshots[message_id] = usage
-    except (OSError, UnicodeError, ValueError):
-        # Accounting is optional, including when persistence is disabled.
+    except OSError:
+        logger.warning("Could not look up usage in %s", config_dir / "projects")
         return None
-    if not snapshots:
-        return None
-    counts = {}
-    for field in ("total_tokens", "input_tokens", "output_tokens", "cached_tokens"):
-        values = [getattr(usage, field) for usage in snapshots.values()]
-        reported = [value for value in values if value is not None]
-        counts[field] = sum(reported) if reported else None
-    return TokenUsage(**counts, session_id=session_id)
+    return read_native_log(
+        paths[0], AIToolID.CLAUDE, session_id=session_id, working_dir=working_dir, plan=True
+    )
 
 
 def _open_posix_directory(path: Path) -> int:
@@ -175,7 +142,7 @@ _PLACEHOLDER_MCP_CONFIG = Path("/tmp/crossby-claude-mcp-00000000/mcp.json")
 # tools are absent rather than denied, whatever the ambient allow rules say.
 # ``--restricted`` was rejected: on 2.1.317 it also stops the folder's
 # CLAUDE.md from loading, and a responder must keep its folder's instructions.
-_READ_ONLY_TOOLS = "Read,Grep,Glob,Skill"
+_READ_ONLY_TOOLS = "Read,Grep,Glob"
 # Hooks run commands outside the tool set, so a read-only session disables them.
 _READ_ONLY_SETTINGS = '{"disableAllHooks":true}'
 # An isolated one also makes the file tools refuse paths outside the working
@@ -221,7 +188,7 @@ class ClaudeAdapter(AbstractAITool):
     ] = {
         RestrictionChannel.FILE_EDITS: (
             RestrictionState.ENFORCED,
-            "closed --tools set (Read, Grep, Glob, Skill) has no write or edit tool",
+            "closed --tools set (Read, Grep, Glob and optional Skill) has no write or edit tool",
         ),
         RestrictionChannel.SHELL_COMMANDS: (
             RestrictionState.ENFORCED,
@@ -563,7 +530,8 @@ class ClaudeAdapter(AbstractAITool):
             # folder's CLAUDE.md and skills still load. Unlike --setting-sources
             # or --restricted, it keeps the folder's own setup.
             settings = _ISOLATED_SETTINGS if request.isolated else _READ_ONLY_SETTINGS
-            command.extend(("--tools", _READ_ONLY_TOOLS, "--settings", settings))
+            tools = _READ_ONLY_TOOLS + (",Skill" if request.allow_skills else "")
+            command.extend(("--tools", tools, "--settings", settings))
             if request.isolated:
                 # The user's own MCP servers (claude.ai's Drive or Gmail, say) would
                 # otherwise load, and a server reads whatever it can reach.
