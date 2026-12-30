@@ -236,7 +236,8 @@ def launch(
         transcript = work_dir / transcript
 
     # Resolve AI selection
-    resolved_tool = resolve_ai_tool(tool, config, command or "default")
+    command_name = command or "default"
+    resolved_tool = resolve_ai_tool(tool, config, command_name)
     if not resolved_tool:
         console.error("No AI tool specified or detected.")
         console.hint("Install an AI tool or specify --tool")
@@ -294,7 +295,7 @@ def launch(
         resolved_model = resolve_model(
             model,
             config,
-            command or "default",
+            command_name,
             tool=resolved_tool,
             complexity=complexity,
             strict=model is not None,
@@ -302,7 +303,7 @@ def launch(
         resolved_effort = resolve_effort(
             effort,
             config,
-            command or "default",
+            command_name,
             tool=resolved_tool,
             complexity=complexity,
             strict=effort is not None,
@@ -310,17 +311,28 @@ def launch(
         resolved_yolo = resolve_yolo(
             yolo,
             config,
-            command or "default",
+            command_name,
             tool=resolved_tool,
             strict=yolo is not None,
         )
-        resolved_accept_edits = resolve_accept_edits(accept_edits, config, command or "default")
-        resolved_auto = resolve_auto(auto, config, command or "default")
+        resolved_accept_edits = resolve_accept_edits(accept_edits, config, command_name)
+        resolved_auto = resolve_auto(auto, config, command_name)
     except ValueError as e:
         console.error(str(e))
         raise typer.Exit(1) from e
 
-    # Interactive confirmation
+    # The three switches select one autonomy mode. A saved false is a choice too.
+    autonomy_set = any(
+        value is not None
+        for value in (
+            yolo,
+            auto,
+            accept_edits,
+            config.get_yolo(command_name),
+            config.get_auto(command_name),
+            config.get_accept_edits(command_name),
+        )
+    )
     (
         resolved_tool,
         resolved_model,
@@ -331,16 +343,16 @@ def launch(
     ) = confirm_ai_selection(
         resolved_tool,
         resolved_model,
-        tool_explicit=tool is not None,
-        model_explicit=model is not None,
+        tool_explicit=bool(tool or config.get_ai_tool(command_name)),
+        model_explicit=resolved_model is not None,
         resolved_effort=resolved_effort,
-        effort_explicit=effort is not None,
+        effort_explicit=resolved_effort is not None,
         resolved_accept_edits=resolved_accept_edits,
-        accept_edits_explicit=accept_edits is not None,
+        accept_edits_explicit=autonomy_set,
         resolved_auto=resolved_auto,
-        auto_explicit=auto is not None,
+        auto_explicit=autonomy_set,
         resolved_yolo=resolved_yolo,
-        yolo_explicit=yolo is not None,
+        yolo_explicit=autonomy_set,
     )
 
     if not resolved_tool:

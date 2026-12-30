@@ -38,6 +38,40 @@ def _mock_adapter() -> MagicMock:
     return mock
 
 
+@pytest.mark.parametrize("source", ["global", "command", "profile"])
+def test_saved_launch_skips_detection_and_picker(tmp_path: Path, source: str) -> None:
+    choices = {"tool": "claude", "model": "opus", "effort": "high", "yolo": False}
+    args = ["launch", str(tmp_path)]
+    if source == "profile":
+        config = {"profiles": {"saved": choices}}
+        args += ["--profile", "saved"]
+    elif source == "command":
+        config = {"ai": {"commands": {"saved": choices}}}
+        args += ["--command", "saved"]
+    else:
+        config = {
+            "ai": {
+                "default_tool": "claude",
+                "default_model": "opus",
+                "effort": "high",
+                "yolo": False,
+            }
+        }
+    (tmp_path / ".crossby.yml").write_text(yaml.safe_dump({"version": 1, **config}))
+    with (
+        patch("os.isatty", return_value=True),
+        patch.object(AbstractAITool, "detect_installed") as detect,
+        patch("crossby.services.confirm.confirm_defaults") as confirm,
+        patch.object(ClaudeAdapter, "launch", return_value=0) as launch,
+    ):
+        result = runner.invoke(app, args)
+    assert result.exit_code == 0, (result.output, result.exception)
+    detect.assert_not_called()
+    confirm.assert_not_called()
+    assert launch.call_args.kwargs["model"] == "opus"
+    assert launch.call_args.kwargs["yolo"] is False
+
+
 class TestNetworkFlag:
     """--network is capability-gated: forwarded to Codex, warned+ignored elsewhere."""
 

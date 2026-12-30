@@ -208,12 +208,11 @@ class TestConfirmAiSelectionToolSwitch:
         # Scripted prompts.select answers, in call order:
         #   1 -> confirm menu: "Change AI tool"
         #   1 -> tool picker:  codex (index 1 of [claude, codex])
-        #   0 -> model picker: first codex model
         #   0 -> confirm menu: "Proceed"
-        answers = iter([1, 1, 0, 0])
+        answers = iter([1, 1, 0])
         monkeypatch.setattr("crossby.ui.prompts.select", lambda *_a, **_k: next(answers))
 
-        tool, _model, _effort, accept_edits, auto, _yolo = confirm_ai_selection(
+        tool, model, _effort, accept_edits, auto, _yolo = confirm_ai_selection(
             "claude",
             "claude-sonnet-4-5",
             tool_explicit=False,
@@ -228,6 +227,7 @@ class TestConfirmAiSelectionToolSwitch:
             yolo_explicit=True,
         )
 
+        assert model == "claude-sonnet-4-5"
         # Codex lacks classifier auto but supports accept-edits: an enabled auto
         # request must downgrade to accept-edits, not silently drop to default
         # prompting.

@@ -8,7 +8,7 @@ from typing import Any
 import structlog
 
 from crossby.ai_tools.base import AbstractAITool
-from crossby.models.ai import AIToolID, EffortLevel
+from crossby.models.ai import AIToolCapabilities, EffortLevel
 from crossby.models.config import CommandConfig, CrossbyConfig
 
 logger = structlog.get_logger()
@@ -336,24 +336,18 @@ def confirm_ai_selection(
     ):
         return _result
 
-    installed = AbstractAITool.detect_installed()
+    try:
+        initial_caps = AbstractAITool.get(resolved_tool).capabilities()
+    except (ValueError, KeyError):
+        # Let the caller report an unknown tool.
+        return _result
 
-    def _caps_for(tool_value: str | None) -> tuple[bool, bool, bool, bool]:
-        """Return ``(supports_effort, supports_yolo, supports_accept_edits,
-        supports_auto)`` for *tool_value*."""
-        if not tool_value:
-            return False, False, False, False
-        try:
-            adapter = AbstractAITool.get(AIToolID(tool_value))
-        except (ValueError, KeyError):
-            return False, False, False, False
-        caps = adapter.capabilities()
-        return (
-            caps.supports_effort,
-            caps.supports_yolo,
-            caps.supports_accept_edits,
-            caps.supports_auto,
-        )
+    installed = [] if tool_explicit else AbstractAITool.detect_installed()
+
+    def _caps_for(tool_value: str) -> AIToolCapabilities:
+        if tool_value == resolved_tool:
+            return initial_caps
+        return AbstractAITool.get(tool_value).capabilities()
 
     def _tool_change(current: Any, state: dict[str, Any]) -> dict[str, Any]:
         tool_names = [str(t) for t in installed]
@@ -362,10 +356,13 @@ def confirm_ai_selection(
         new_tool = tool_names[new_idx]
         if new_tool == current:
             return {"tool": current}
-        new_model = _prompt_model_selection(new_tool)
-        supports_effort, supports_yolo, supports_accept_edits, supports_auto = _caps_for(new_tool)
-        updates: dict[str, Any] = {"tool": new_tool, "model": new_model}
-        if state.get("effort") is not None and not supports_effort:
+        caps = _caps_for(new_tool)
+        updates: dict[str, Any] = {"tool": new_tool}
+        if not model_explicit:
+            updates["model"] = (
+                _prompt_model_selection(new_tool) if caps.supports_model_flag else None
+            )
+        if state.get("effort") is not None and not caps.supports_effort:
             updates["effort"] = None
         # Mirror build_launch_command's autonomy cascade (yolo > auto >
         # accept-edits): collapse the highest requested tier to the highest tier
@@ -379,9 +376,9 @@ def confirm_ai_selection(
             effective = _downgrade_autonomy_tier(
                 requested,
                 {
-                    "yolo": supports_yolo,
-                    "auto": supports_auto,
-                    "accept_edits": supports_accept_edits,
+                    "yolo": caps.supports_yolo,
+                    "auto": caps.supports_auto,
+                    "accept_edits": caps.supports_accept_edits,
                 },
             )
             updates["yolo"] = effective == "yolo"
@@ -419,6 +416,7 @@ def confirm_ai_selection(
             current_value=resolved_model,
             explicit=model_explicit,
             change_fn=_model_change,
+            visible_when=lambda state: _caps_for(state["tool"]).supports_model_flag,
         ),
         ConfirmField(
             name="effort",
@@ -426,7 +424,7 @@ def confirm_ai_selection(
             current_value=resolved_effort,
             explicit=effort_explicit,
             change_fn=_effort_change,
-            visible_when=lambda state: _caps_for(state.get("tool"))[0],
+            visible_when=lambda state: _caps_for(state["tool"]).supports_effort,
             render_value=lambda v: v.value if v else None,
         ),
         ConfirmField(
@@ -435,7 +433,7 @@ def confirm_ai_selection(
             current_value=resolved_accept_edits,
             explicit=accept_edits_explicit,
             change_fn=_accept_edits_change,
-            visible_when=lambda state: _caps_for(state.get("tool"))[2],
+            visible_when=lambda state: _caps_for(state["tool"]).supports_accept_edits,
             render_value=lambda v: "on" if v else None,
             menu_label=lambda v: "Turn off accept-edits mode" if v else "Turn on accept-edits mode",
         ),
@@ -445,7 +443,7 @@ def confirm_ai_selection(
             current_value=resolved_auto,
             explicit=auto_explicit,
             change_fn=_auto_change,
-            visible_when=lambda state: _caps_for(state.get("tool"))[3],
+            visible_when=lambda state: _caps_for(state["tool"]).supports_auto,
             render_value=lambda v: "on" if v else None,
             menu_label=lambda v: "Turn off auto mode" if v else "Turn on auto mode",
         ),
@@ -455,7 +453,7 @@ def confirm_ai_selection(
             current_value=resolved_yolo,
             explicit=yolo_explicit,
             change_fn=_yolo_change,
-            visible_when=lambda state: _caps_for(state.get("tool"))[1],
+            visible_when=lambda state: _caps_for(state["tool"]).supports_yolo,
             render_value=lambda v: "on" if v else None,
             menu_label=lambda v: "Turn off YOLO mode" if v else "Turn on YOLO mode",
         ),
