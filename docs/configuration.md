@@ -44,7 +44,7 @@ crossby stats /path/to/transcript.txt                        # parse a transcrip
 crossby convert "Bash(myapp:*)" --from claude --to cursor    # translate one allowlist pattern
 ```
 
-Launch asks only about unresolved choices. A saved tool and model form a pair. When you switch tools, Crossby uses the new tool’s default unless you also choose a model or have a model setting without a paired tool. Explicit names and aliases always go to the selected tool.
+Launch asks only about unresolved choices. Changing `--tool` keeps your saved model name. Use `--model` for a different model or set per-tool defaults under `models` for complexity-based selection.
 
 ## Optional: `.crossby.yml`
 

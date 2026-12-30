@@ -71,18 +71,15 @@ def resolve_model(
     # 2. Command-specific config
     if not resolved:
         cmd_config = config.ai.commands.get(command) if command else None
-        if isinstance(cmd_config, CommandConfig) and (
-            not tool or not cmd_config.tool or cmd_config.tool == tool
-        ):
+        if isinstance(cmd_config, CommandConfig) and cmd_config.model:
             resolved = cmd_config.model
 
     # 3. Complexity-based mapping
     if not resolved and tool and complexity:
         resolved = config.get_complexity_model(tool, complexity)
 
-    # A saved tool/model pair belongs to that tool. Never infer a tool from the
-    # spelling of a model, including aliases or private provider names.
-    if not resolved and (not tool or not config.ai.default_tool or config.ai.default_tool == tool):
+    # 4. Global default
+    if not resolved:
         resolved = config.ai.default_model
 
     if (

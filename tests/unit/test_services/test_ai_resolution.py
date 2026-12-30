@@ -29,21 +29,19 @@ class TestResolveModelStrict:
     def test_resolves_literal_name(self, model: str, strict: bool) -> None:
         assert resolve_model(model, CrossbyConfig(), tool="claude", strict=strict) == model
 
-    def test_switching_tools_keeps_saved_pairs_together(self) -> None:
+    def test_saved_alias_follows_config_precedence_when_switching_tools(self) -> None:
         config = CrossbyConfig.model_validate(
             {
                 "ai": {
                     "default_tool": "claude",
-                    "default_model": "opus",
-                    "commands": {"plan": {"tool": "claude", "model": "sonnet"}},
+                    "default_model": "shared-model",
+                    "commands": {"plan": {"tool": "claude", "model": "shared-planner"}},
                 }
             }
         )
-        assert resolve_model(None, config, tool="codex") is None
-        assert resolve_model(None, config, tool="claude") == "sonnet"
-        assert resolve_model("sonnet", config, tool="codex", strict=True) == "sonnet"
-        config.ai.default_tool = None
-        assert resolve_model(None, config, tool="codex") == "opus"
+        for command in ("plan", "default"):
+            assert resolve_model(None, config, command, tool="codex") == config.get_model(command)
+        assert resolve_model("opus", config, tool="codex", strict=True) == "opus"
 
     def test_strict_compatible_returns_model(self) -> None:
         config = CrossbyConfig()
