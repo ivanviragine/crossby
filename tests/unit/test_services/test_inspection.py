@@ -13,7 +13,7 @@ from crossby import api
 from crossby.ai_tools import AbstractAITool
 from crossby.models.ai import AIToolID, RestrictionChannel
 from crossby.models.config import MCPServerConfig
-from crossby.services.ask import session_request
+from crossby.services.ask import read_grants, session_request
 from crossby.services.inspection import _reply, git_read
 
 
@@ -61,6 +61,21 @@ def test_git_reads_are_literal_and_leave_the_index_untouched(project: Path) -> N
     assert not (project / "bad").exists()
     assert before == (index.read_bytes(), index.stat().st_mtime_ns)
     assert (project / "-odd path").read_text() == "uncommitted\n"
+
+
+def test_reads_follow_the_selected_checkout_inside_git_hooks(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from crossby.utils.project_files import iter_project_files
+
+    other = tmp_path / "other"
+    subprocess.run(["git", "init", "-q", str(other)], check=True)
+    (other / "unrelated").touch()
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(other))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(other / ".git/index"))
+    assert "staged version" in git_read(project, "git_diff", staged=True)
+    assert list(iter_project_files(project, [])) == ["-odd path"]
 
 
 def test_search_and_tool_dispatch(project: Path, tmp_path: Path) -> None:
@@ -189,7 +204,8 @@ def test_snapshot_preserves_persona_and_in_workspace_reads(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("crossby.services.reads.read_strategy", lambda tool: "copy")
+    monkeypatch.setattr("crossby.services.reads.detect_tool_version", lambda _: (1, 19, 5))
+    assert read_grants(AIToolID.OPENCODE, [project]) == (project,)
     seat = api.provision(
         api.OwnedWorkspaceSpec(
             path=tmp_path / "persona",

@@ -7,10 +7,13 @@ commands puts this in the prompt; ``ask`` sends a prompt exactly as written.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
+
+from crossby.utils.git_worktree import git_environment
 
 __all__ = ["iter_project_files", "project_files", "write_project_inventory"]
 
@@ -95,7 +98,9 @@ def iter_project_files(root: Path, gaps: list[str]) -> Iterator[str]:
     ]
     started = False
     try:
-        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+        with subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=git_environment()
+        ) as proc:
             stream = proc.stdout
             assert stream is not None
             pending = b""
@@ -122,7 +127,9 @@ def iter_project_files(root: Path, gaps: list[str]) -> Iterator[str]:
                 yield (Path(folder) / name).relative_to(root).as_posix()
 
 
-def write_project_inventory(root: Path, destination: Path) -> int:
+def write_project_inventory(
+    root: Path, destination: Path, *, warnings: list[str] | None = None
+) -> int:
     """Write every path and any gaps, returning the number of listed files."""
     gaps: list[str] = []
     count = 0
@@ -132,8 +139,10 @@ def write_project_inventory(root: Path, destination: Path) -> int:
             file=output,
         )
         for name in iter_project_files(root, gaps):
-            print(name, file=output)
+            print(json.dumps(name) if "\n" in name or "\r" in name else name, file=output)
             count += 1
         for gap in gaps:
             print(gap, file=output)
+    if warnings is not None:
+        warnings.extend(gaps)
     return count

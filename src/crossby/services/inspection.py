@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, TextIO
 
+from crossby.utils.git_worktree import git_environment
 from crossby.utils.project_files import iter_project_files, write_project_inventory
 
 
@@ -30,7 +31,9 @@ def git(root: Path, *args: str) -> str:
         str(root),
         *args,
     ]
-    result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    result = subprocess.run(
+        command, stdin=subprocess.DEVNULL, capture_output=True, check=False, env=git_environment()
+    )
     if result.returncode:
         raise ValueError(result.stderr.decode(errors="replace").strip() or "Git read failed")
     return result.stdout.decode(errors="replace")
@@ -73,7 +76,13 @@ def git_read(
     elif operation == "git_log":
         args = ["log", *display, "--oneline"]
         if base:
-            args.extend(["-p", _commit(root, base) + ".." + _commit(root, revision or "HEAD")])
+            args.extend(
+                [
+                    "-p",
+                    "--diff-merges=first-parent",
+                    _commit(root, base) + ".." + _commit(root, revision or "HEAD"),
+                ]
+            )
         elif revision:
             args.append(_commit(root, revision))
     else:

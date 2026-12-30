@@ -1623,6 +1623,7 @@ class TestClaudeCollector:
                     json.dumps(event)
                     for event in [
                         record("msg-1"),
+                        None,
                         record("msg-1"),
                         record("wrong-session", sessionId="other"),
                         record("wrong-cwd", cwd=str(cwd / "other")),

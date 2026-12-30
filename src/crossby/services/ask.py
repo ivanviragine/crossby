@@ -581,7 +581,8 @@ def read_grants(tool: AIToolID, readable_dirs: Sequence[Path]) -> tuple[Path, ..
     for path in readable:
         if not path.is_dir():
             raise AskRequestError(f"readable_dirs: {path} is not an existing folder")
-    return readable if read_strategy(tool) == "grant" else ()
+    # A direct session caller has no prepared workspace to hold a copy.
+    return readable if read_strategy(tool, probe_build=False) == "grant" else ()
 
 
 def session_request(
@@ -882,6 +883,16 @@ def _translate_preflight(exc: BaseException) -> AskError:
     return AskUnsupportedError(str(exc))
 
 
+def _cancelled(request: AskRequest, duration: float = 0.0) -> AskResult:
+    return AskResult(
+        status=AskStatus.CANCELLED,
+        error="cancelled before the session started",
+        duration_seconds=duration,
+        provenance=_provenance(request, None),
+        **_delivery(request),
+    )
+
+
 def run_ask(
     request: AskRequest,
     *,
@@ -890,6 +901,8 @@ def run_ask(
     clock: Callable[[], float] = monotonic,
 ) -> AskResult:
     """Run one ask; see :func:`crossby.api.ask`."""
+    if cancel is not None and cancel.is_set():
+        return _cancelled(request)
     with prepare_ask(request) as prepared:
         result = _run_ask(prepared, cancel=cancel, runner=runner, clock=clock)
         reads = prepared._inspection
@@ -933,13 +946,7 @@ def _run_ask(
         request, timeout_seconds=request.timeout_seconds, environment=child_environment()
     )
     if cancel is not None and cancel.is_set():
-        return AskResult(
-            status=AskStatus.CANCELLED,
-            error="cancelled before the session started",
-            duration_seconds=0.0,
-            provenance=_provenance(request, None),
-            **_delivery(request),
-        )
+        return _cancelled(request)
     companies: tuple[str, ...] = ()
     if request.usage_details:
         from crossby.routes import RouteError, route
@@ -961,13 +968,7 @@ def _run_ask(
         )
     except HeadlessPreflightError as exc:
         if cancel is not None and cancel.is_set():
-            return AskResult(
-                status=AskStatus.CANCELLED,
-                error="cancelled before the session started",
-                duration_seconds=clock() - started,
-                provenance=_provenance(request, None),
-                **_delivery(request),
-            )
+            return _cancelled(request, clock() - started)
         raise _translate_preflight(exc) from None
     except HeadlessTransportError as exc:
         partial = exc.partial_result

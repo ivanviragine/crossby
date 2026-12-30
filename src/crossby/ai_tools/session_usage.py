@@ -79,11 +79,15 @@ def _sum_usage(usages: list[TokenUsage], session_id: str) -> TokenUsage | None:
     return TokenUsage(**metrics, session_id=session_id)
 
 
-def _jsonl(lines: str | Iterable[str]) -> Iterator[dict[str, Any]]:
+def _jsonl(
+    lines: str | Iterable[str], *, skip_non_objects: bool = False
+) -> Iterator[dict[str, Any]]:
     for line in StringIO(lines) if isinstance(lines, str) else lines:
         if line.strip():
             record = json.loads(line)
             if not isinstance(record, dict):
+                if skip_non_objects:
+                    continue
                 raise ValueError("Expected native JSONL objects")
             yield record
 
@@ -97,7 +101,7 @@ def claude_usage(
 ) -> TokenUsage | None:
     supplied_id = session_id is not None
     snapshots: dict[str, TokenUsage] = {}
-    for row in _jsonl(text):
+    for row in _jsonl(text, skip_non_objects=plan):
         if row.get("type") != "assistant" or row.get("isSidechain") is True:
             continue
         identity = row.get("sessionId")

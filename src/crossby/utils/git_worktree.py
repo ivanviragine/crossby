@@ -46,6 +46,11 @@ _GIT_TERMINATE_GRACE_SECONDS = 0.2
 _CONTAMINATING_GIT_ENV = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 
 
+def git_environment() -> dict[str, str]:
+    """Keep the requested checkout and index even when invoked from a Git hook."""
+    return {k: v for k, v in os.environ.items() if k not in _CONTAMINATING_GIT_ENV}
+
+
 def git_common_directory(working_dir: Path) -> Path | None:
     """Return the canonical metadata directory shared by a repo's worktrees."""
     lines = _run_git(working_dir, "--path-format=absolute", "--git-common-dir")
@@ -151,7 +156,7 @@ def _run_git(
     git-mutating env vars in :data:`_CONTAMINATING_GIT_ENV` are scrubbed so they
     cannot steer the result.
     """
-    env = {k: v for k, v in os.environ.items() if k not in _CONTAMINATING_GIT_ENV}
+    env = git_environment()
     git_deadline = time.monotonic() + _GIT_TIMEOUT_S
     if deadline is not None:
         git_deadline = min(git_deadline, deadline)

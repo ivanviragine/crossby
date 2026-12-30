@@ -405,7 +405,10 @@ def _granted(tmp_path: Path, tool: str) -> tuple[Path, ...]:
     return session.trusted_dirs
 
 
-def test_readable_dirs_are_granted_only_where_the_tool_needs_it(tmp_path: Path) -> None:
+def test_readable_dirs_are_granted_only_where_the_tool_needs_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("crossby.services.reads.detect_tool_version", lambda _: (3, 0, 0))
     project = tmp_path / "project"
     # These adapters grant the requested paths for the session.
     for tool in ("claude", "copilot", "opencode"):
@@ -622,7 +625,9 @@ def test_cancelling_before_the_start_runs_nothing(tmp_path: Path) -> None:
     runner = ScriptedRunner(_session(HeadlessTerminalStatus.SUCCEEDED, final_text="A"))
     cancel = threading.Event()
     cancel.set()
-    result = ask_service.run_ask(_claude_ask(tmp_path), runner=runner, cancel=cancel)
+    result = ask_service.run_ask(
+        _claude_ask(tmp_path, readable_dirs=(tmp_path / "missing",)), runner=runner, cancel=cancel
+    )
     assert result.status is AskStatus.CANCELLED
     assert runner.requests == []
 

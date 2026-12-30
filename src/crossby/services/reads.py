@@ -24,6 +24,7 @@ from crossby.services.workspaces import (
     WorkspaceError,
     cleanup,
     provision,
+    workspace_unchanged,
 )
 from crossby.utils.project_files import write_project_inventory
 from crossby.utils.versioning import parse_semver
@@ -46,7 +47,9 @@ class Inspection(BaseModel):
     warnings: tuple[str, ...] = ()
 
 
-def read_strategy(tool: AIToolID) -> Literal["native", "grant", "copy"]:
+def read_strategy(
+    tool: AIToolID, *, probe_build: bool = True
+) -> Literal["native", "grant", "copy"]:
     adapter = AbstractAITool.get(tool)
     declared = adapter.HEADLESS_READ_ONLY_RESTRICTIONS.get(
         RestrictionChannel.READS_OUTSIDE_WORKSPACE
@@ -57,18 +60,18 @@ def read_strategy(tool: AIToolID) -> Literal["native", "grant", "copy"]:
         return "grant"
     floor = adapter.HEADLESS_READ_DIRS_VERIFIED_VERSION
     if floor:
-        version = detect_tool_version(tool)
+        version = detect_tool_version(tool) if probe_build else None
         if version is None or version >= (parse_semver(floor) or ()):
             return "grant"
     return "copy"
 
 
 def inspection_server(root: Path, output: Path | None = None) -> MCPServerConfig:
-    # -I keeps a checkout's modules off the helper's Python import path.
+    # -P keeps the checkout off the import path while retaining user installations.
     return MCPServerConfig(
         command=sys.executable,
         args=[
-            "-I",
+            "-P",
             "-m",
             "crossby.services.inspection",
             str(root.resolve()),
@@ -185,7 +188,7 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
     if strategy != "copy" and request.inspection_root is None:
         yield request.model_copy(update={"readable_dirs": tuple(dirs)})
         return
-    mapped = {path: path for path in dirs}
+    mapped = {} if strategy == "copy" else {path: path for path in dirs}
     notes: list[str] = []
     server = None
     output_dir = None
@@ -200,6 +203,22 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
             # Never add files to an already sealed persona or the user's checkout.
             staged = folder / "workspace"
             _copy_tree(workspace.path.resolve(), staged, warnings)
+            incomplete = isinstance(workspace, OwnedWorkspace) and not workspace_unchanged(
+                workspace.model_copy(update={"path": staged})
+            )
+            if incomplete:
+                warnings.append("The copied persona was incomplete. Using the original workspace.")
+            if incomplete or not staged.is_dir():
+                # Keep the original workspace available if the optional copy failed.
+                prepared = request.model_copy(update={"readable_dirs": ()})
+                prepared._inspection = Inspection(
+                    root=root, working_dir=workspace.path, warnings=tuple(warnings)
+                )
+                yield prepared
+                return
+            # copytree preserves an original read-only mode. Make only our
+            # disposable root writable for adding the extra readable folders.
+            staged.chmod(staged.stat().st_mode | 0o700)
             # Keep the original workspace and its persona metadata intact. Only
             # the session cwd changes. The user can still verify the original.
             if root is not None and root.is_relative_to(workspace.path.resolve()):
@@ -209,8 +228,9 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
                     Path(stack.enter_context(tempfile.TemporaryDirectory(dir=staged))) / path.name
                 )
                 _copy_tree(path, target, warnings)
-                mapped[path] = target
-                notes.append(f"Read-only snapshot of {path} at {target}.")
+                if target.is_dir():
+                    mapped[path] = target
+                    notes.append(f"Read-only snapshot of {path} at {target}.")
             dirs = []
         if root is not None:
             checkout = is_checkout(root)
@@ -278,7 +298,7 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
                 if search_mode == "inventory":
                     path = output / "inventory.txt"
                     try:
-                        write_project_inventory(root, path)
+                        write_project_inventory(root, path, warnings=warnings)
                         notes.append(
                             f"Read the complete inventory at {path}, then open files directly."
                         )
