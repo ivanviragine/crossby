@@ -164,6 +164,7 @@ class AskRequest(_Frozen):
     # read commands. Its shell channels are then reported as not enforced: an
     # allowed command can also write. Other tools ignore it.
     allow_search_commands: bool = False
+    allow_skills: bool = True
 
     @field_validator("readable_dirs")
     @classmethod
@@ -613,6 +614,7 @@ def session_request(
             native_output=_native_output(request),
             response_schema=request.response_schema,
             read_only=True,
+            allow_skills=request.allow_skills,
             search_commands=request.allow_search_commands,
             isolated=RestrictionChannel.READS_OUTSIDE_WORKSPACE in request.require_blocked,
             mcp_servers=mcp_servers,

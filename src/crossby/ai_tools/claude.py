@@ -142,7 +142,7 @@ _PLACEHOLDER_MCP_CONFIG = Path("/tmp/crossby-claude-mcp-00000000/mcp.json")
 # tools are absent rather than denied, whatever the ambient allow rules say.
 # ``--restricted`` was rejected: on 2.1.317 it also stops the folder's
 # CLAUDE.md from loading, and a responder must keep its folder's instructions.
-_READ_ONLY_TOOLS = "Read,Grep,Glob,Skill"
+_READ_ONLY_TOOLS = "Read,Grep,Glob"
 # Hooks run commands outside the tool set, so a read-only session disables them.
 _READ_ONLY_SETTINGS = '{"disableAllHooks":true}'
 # An isolated one also makes the file tools refuse paths outside the working
@@ -188,7 +188,7 @@ class ClaudeAdapter(AbstractAITool):
     ] = {
         RestrictionChannel.FILE_EDITS: (
             RestrictionState.ENFORCED,
-            "closed --tools set (Read, Grep, Glob, Skill) has no write or edit tool",
+            "closed --tools set (Read, Grep, Glob and optional Skill) has no write or edit tool",
         ),
         RestrictionChannel.SHELL_COMMANDS: (
             RestrictionState.ENFORCED,
@@ -530,7 +530,8 @@ class ClaudeAdapter(AbstractAITool):
             # folder's CLAUDE.md and skills still load. Unlike --setting-sources
             # or --restricted, it keeps the folder's own setup.
             settings = _ISOLATED_SETTINGS if request.isolated else _READ_ONLY_SETTINGS
-            command.extend(("--tools", _READ_ONLY_TOOLS, "--settings", settings))
+            tools = _READ_ONLY_TOOLS + (",Skill" if request.allow_skills else "")
+            command.extend(("--tools", tools, "--settings", settings))
             if request.isolated:
                 # The user's own MCP servers (claude.ai's Drive or Gmail, say) would
                 # otherwise load, and a server reads whatever it can reach.

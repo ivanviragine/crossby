@@ -382,6 +382,12 @@ def test_the_session_is_fresh_unattended_and_read_only(tmp_path: Path) -> None:
     assert request.environment == {DEPTH_ENV: "1"}
 
 
+def test_ask_can_omit_claude_skill(tmp_path: Path) -> None:
+    request = _claude_ask(tmp_path, allow_skills=False)
+    session = ask_service.session_request(request, timeout_seconds=30.0, environment={})
+    assert session.read_only and not session.allow_skills
+
+
 def _granted(tmp_path: Path, tool: str) -> tuple[Path, ...]:
     project = tmp_path / "project"
     project.mkdir(exist_ok=True)
