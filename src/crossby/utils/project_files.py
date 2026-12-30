@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import os
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
-__all__ = ["project_files"]
+__all__ = ["iter_project_files", "project_files", "write_project_inventory"]
 
 _GIT_TIMEOUT_SECONDS = 20.0
 _SKIPPED_DIRS = frozenset({"node_modules", "__pycache__", "venv", "dist", "build", "target"})
@@ -75,3 +76,64 @@ def _walked_files(root: Path, cap: int) -> list[str]:
             if len(found) > cap:
                 return found
     return found
+
+
+def iter_project_files(root: Path, gaps: list[str]) -> Iterator[str]:
+    """Stream the complete inventory, including hidden files, without refreshing the index."""
+    command = [
+        "git",
+        "--no-optional-locks",
+        "-c",
+        "core.fsmonitor=false",
+        "-C",
+        str(root),
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ]
+    started = False
+    try:
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+            stream = proc.stdout
+            assert stream is not None
+            pending = b""
+            for chunk in iter(lambda: stream.read(65536), b""):
+                *names, pending = (pending + chunk).split(b"\0")
+                for encoded in names:
+                    name = os.fsdecode(encoded)
+                    if name and _is_a_file(root / name):
+                        started = True
+                        yield name
+            if proc.wait() == 0:
+                return
+    except OSError:
+        pass
+    if started:
+        gaps.append("Git stopped before returning the complete file list.")
+        return
+    skipped = _SKIPPED_DIRS | {".git"}
+    gaps.append("Filesystem walk excludes " + ", ".join(sorted(skipped)) + ".")
+    for folder, subdirs, files in os.walk(root, onerror=lambda error: gaps.append(str(error))):
+        subdirs[:] = [name for name in subdirs if name not in skipped]
+        for name in files:
+            if name != ".git":
+                yield (Path(folder) / name).relative_to(root).as_posix()
+
+
+def write_project_inventory(root: Path, destination: Path) -> int:
+    """Write every path and any gaps, returning the number of listed files."""
+    gaps: list[str] = []
+    count = 0
+    with destination.open("w", encoding="utf-8", errors="backslashreplace") as output:
+        print(
+            f"Paths relative to {root}. Git ignores untracked files excluded by its rules.",
+            file=output,
+        )
+        for name in iter_project_files(root, gaps):
+            print(name, file=output)
+            count += 1
+        for gap in gaps:
+            print(gap, file=output)
+    return count

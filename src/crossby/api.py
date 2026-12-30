@@ -125,7 +125,7 @@ from crossby.utils.agent_process import (
     parent_program,
     under_agent,
 )
-from crossby.utils.project_files import project_files
+from crossby.utils.project_files import project_files, write_project_inventory
 from crossby.utils.pty_support import pty_supported
 
 __all__ = [
@@ -213,6 +213,7 @@ __all__ = [
     "tool_display_name",
     "under_agent",
     "verify_workspace",
+    "write_project_inventory",
 ]
 
 

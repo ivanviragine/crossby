@@ -169,3 +169,18 @@ def test_the_walk_stops_after_fifty_files_per_wanted_path(tmp_path: Path) -> Non
     files, total = project_files(tmp_path, limit=1)
     assert len(files) == 1
     assert total == 51
+
+
+def test_complete_inventory_includes_late_and_hidden_files(tmp_path: Path) -> None:
+    from crossby.api import write_project_inventory
+
+    root = tmp_path / "files"
+    root.mkdir()
+    (root / ".dot").write_text("hidden")
+    for i in range(306):
+        (root / f"file-{i}").touch()
+    inventory = tmp_path / "inventory"
+    assert write_project_inventory(root, inventory) == 307
+    paths = inventory.read_text().splitlines()
+    assert ".dot" in paths and "file-305" in paths
+    assert "excludes" in paths[-1]
