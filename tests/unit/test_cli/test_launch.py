@@ -73,6 +73,40 @@ def test_saved_launch_skips_detection_and_picker(tmp_path: Path, source: str) ->
     assert launch.call_args.kwargs["yolo"] is False
 
 
+@pytest.mark.parametrize("override", [[], ["--command", "saved"], ["--profile", "saved"]])
+def test_overriding_the_tool_skips_only_paired_models(tmp_path: Path, override: list[str]) -> None:
+    pair = {"tool": "claude", "model": "opus"}
+    config = {
+        "version": 1,
+        "ai": {
+            "default_tool": "claude",
+            "default_model": "claude-sonnet-4.6",
+            "commands": {"saved": pair},
+        },
+        "profiles": {"saved": pair},
+    }
+    (tmp_path / ".crossby.yml").write_text(yaml.safe_dump(config))
+    args = ["launch", str(tmp_path), "--tool", "codex", *override]
+    with patch.object(CodexAdapter, "launch", return_value=0) as launch:
+        assert runner.invoke(app, args).exit_code == 0
+        assert launch.call_args.kwargs["model"] is None
+        assert runner.invoke(app, [*args, "--model", "opus"]).exit_code == 0
+        assert launch.call_args.kwargs["model"] == "opus"
+
+
+@pytest.mark.parametrize("tool", ["cursor", "antigravity-cli", "grok"])
+def test_tool_switch_without_a_model_reports_native_effort(tmp_path: Path, tool: str) -> None:
+    config = {"version": 1, "ai": {"default_tool": "claude", "default_model": "opus"}}
+    (tmp_path / ".crossby.yml").write_text(yaml.safe_dump(config))
+    args = ["launch", str(tmp_path), "--tool", tool, "--effort", "high"]
+    with patch.object(type(AbstractAITool.get(tool)), "launch", return_value=0) as launch:
+        result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert launch.call_args.kwargs["model"] is None
+    assert launch.call_args.kwargs["effort"] is None
+    assert "needs a model to apply effort" in result.output
+
+
 def test_switching_tools_uses_the_selected_tools_complexity_settings(tmp_path: Path) -> None:
     config = {
         "version": 1,

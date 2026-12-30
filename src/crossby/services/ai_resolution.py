@@ -10,7 +10,7 @@ import structlog
 
 from crossby.ai_tools.base import AbstractAITool
 from crossby.models.ai import AIToolCapabilities, EffortLevel
-from crossby.models.config import CommandConfig, CrossbyConfig
+from crossby.models.config import CrossbyConfig
 
 logger = structlog.get_logger()
 
@@ -64,24 +64,12 @@ def resolve_model(
       3. Complexity-based mapping (``models.<tool>.<complexity>``)
       4. Global default (``ai.default_model``)
 
-    The tool resolves its own model names and aliases. Strict mode checks
+    A model saved with a specific tool follows only that tool. Names and
+    aliases without a paired tool are shared. Strict mode checks
     whether the tool accepts a model flag.
     """
-    resolved: str | None = model
-
-    # 2. Command-specific config
-    if not resolved:
-        cmd_config = config.ai.commands.get(command) if command else None
-        if isinstance(cmd_config, CommandConfig) and cmd_config.model:
-            resolved = cmd_config.model
-
-    # 3. Complexity-based mapping
-    if not resolved and tool and complexity:
-        resolved = config.get_complexity_model(tool, complexity)
-
-    # 4. Global default
-    if not resolved:
-        resolved = config.ai.default_model
+    tool = tool or config.get_ai_tool(command)
+    resolved = model or config.get_model(command, tool=tool, complexity=complexity)
 
     if (
         resolved

@@ -44,7 +44,7 @@ crossby stats /path/to/transcript.txt                        # parse a transcrip
 crossby convert "Bash(myapp:*)" --from claude --to cursor    # translate one allowlist pattern
 ```
 
-Launch asks only about unresolved choices. Changing `--tool` keeps your saved model name. Use `--model` for a different model or set per-tool defaults under `models` for complexity-based selection.
+Launch asks only about unresolved choices. A saved model paired with a tool applies only to that tool. Keep `ai.default_tool: claude` and use `crossby launch --tool codex --model my-alias` to override both for one launch. Omitting `ai.default_tool` shares `ai.default_model` across tools and leaves the tool choice open. Set per-tool defaults under `models` for complexity-based selection.
 
 ## Optional: `.crossby.yml`
 
