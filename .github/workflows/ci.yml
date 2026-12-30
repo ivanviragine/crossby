@@ -3,7 +3,7 @@ run-name: "CI #${{ github.event.pull_request.number || 'manual' }} at ${{ github
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, crossby-limits-cleanup]
   workflow_dispatch:
 
 permissions:

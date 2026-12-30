@@ -86,16 +86,6 @@ CodeRabbit and Codex for PR review. Personal tool preferences
 can override these defaults; external GitHub review services keep their own
 model settings.
 
-For autonomous backlog work, stop review/fix cycles when reviewers find no
-impactful issues or only cosmetic nits. Allow up to 10 cycles across planning,
-implementation, and PR feedback; if impactful findings remain at cycle 10,
-allow at most 5 more, then report the remaining blockers. The configured
-`implementation_review.max_rounds: 10` is Wade's local implementation-review ceiling,
-not an enforcement mechanism for the whole cross-phase budget. The session
-owner tracks the total and may raise that local ceiling to 15 only for the
-conditional extension. A timeout, missing review, or exhausted budget is not
-a clean result and must not authorize merging unresolved impactful findings.
-
 ## Architecture
 
 ### Directory Layout
