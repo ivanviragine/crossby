@@ -385,10 +385,10 @@ Codex merges a `-c mcp_servers.<name>…` override into a server of the same
 name in its own `config.toml`, field by field. With `[mcp_servers.probe]`
 there carrying `enabled = false` and other arguments, neither per-field
 overrides nor a whole-table override (`-c 'mcp_servers.probe={…}'`) loaded
-the session's server. So a session server whose name Codex already uses is
-refused before the session starts. Every place Codex may read is checked:
-`/etc/codex/config.toml`, `$CODEX_HOME/config.toml`, and a
-`.codex/config.toml` in the folder or any folder above it.
+the session's server. Crossby now accepts a matching effective definition
+and reports a conflict for a disabled or different server. It checks the layers
+in order from `/etc/codex/config.toml` through `$CODEX_HOME/config.toml`
+and ancestor `.codex/config.toml` files to the session folder.
 
 Claude Code replaces rather than merges. With a project `.mcp.json` server
 named `probe` (enabled through `enableAllProjectMcpServers`) answering

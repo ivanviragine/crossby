@@ -143,7 +143,7 @@ def _interactive_main_menu(ctx: typer.Context) -> None:
             force=False,
             resume=None,
             trusted_dirs=None,
-            network=False,
+            network=None,
             plan_output_dir=None,
         )
     elif label == "Sync":

@@ -25,7 +25,9 @@ def launch(
     tool: str | None = typer.Option(
         None, "--tool", "-t", help="AI tool to use (grok for Grok Build, cursor for legacy Cursor)."
     ),
-    model: str | None = typer.Option(None, "--model", "-m", help="Model to use."),
+    model: str | None = typer.Option(
+        None, "--model", "-m", help="Model name or alias to pass to the tool."
+    ),
     effort: str | None = typer.Option(None, "--effort", "-e", help="Effort level."),
     yolo: bool | None = typer.Option(None, "--yolo", help="Skip permission prompts."),
     plan: bool = typer.Option(
@@ -90,11 +92,11 @@ def launch(
     trusted_dirs: list[str] | None = typer.Option(
         None, "--trusted-dir", help="Pre-authorize a directory (repeatable)."
     ),
-    network: bool = typer.Option(
-        False,
+    network: bool | None = typer.Option(
+        None,
         "--network",
         help=(
-            "Allow network access inside the tool's sandbox (Codex only). "
+            "Allow network access inside the Codex sandbox. Defaults to your Codex setting. "
             "Security-sensitive: lets sandboxed commands reach the network. "
             "Warned and ignored on tools without a sandbox network opt-in."
         ),
@@ -234,7 +236,8 @@ def launch(
         transcript = work_dir / transcript
 
     # Resolve AI selection
-    resolved_tool = resolve_ai_tool(tool, config, command or "default")
+    command_name = command or "default"
+    resolved_tool = resolve_ai_tool(tool, config, command_name)
     if not resolved_tool:
         console.error("No AI tool specified or detected.")
         console.hint("Install an AI tool or specify --tool")
@@ -288,37 +291,54 @@ def launch(
                 console.kv("Session ID", usage.session_id)
         raise typer.Exit(exit_code)
 
-    try:
+    def choices_for(
+        selected: str, *, strict: bool = False
+    ) -> tuple[str | None, EffortLevel | None]:
         resolved_model = resolve_model(
             model,
             config,
-            command or "default",
-            tool=resolved_tool,
+            command_name,
+            tool=selected,
             complexity=complexity,
-            strict=model is not None,
+            strict=strict and model is not None,
         )
         resolved_effort = resolve_effort(
             effort,
             config,
-            command or "default",
-            tool=resolved_tool,
+            command_name,
+            tool=selected,
             complexity=complexity,
-            strict=effort is not None,
+            strict=strict and effort is not None,
         )
+        return resolved_model, resolved_effort
+
+    try:
+        resolved_model, resolved_effort = choices_for(resolved_tool, strict=True)
         resolved_yolo = resolve_yolo(
             yolo,
             config,
-            command or "default",
+            command_name,
             tool=resolved_tool,
             strict=yolo is not None,
         )
-        resolved_accept_edits = resolve_accept_edits(accept_edits, config, command or "default")
-        resolved_auto = resolve_auto(auto, config, command or "default")
+        resolved_accept_edits = resolve_accept_edits(accept_edits, config, command_name)
+        resolved_auto = resolve_auto(auto, config, command_name)
     except ValueError as e:
         console.error(str(e))
         raise typer.Exit(1) from e
 
-    # Interactive confirmation
+    # The three switches select one autonomy mode. A saved false is a choice too.
+    autonomy_set = any(
+        value is not None
+        for value in (
+            yolo,
+            auto,
+            accept_edits,
+            config.get_yolo(command_name),
+            config.get_auto(command_name),
+            config.get_accept_edits(command_name),
+        )
+    )
     (
         resolved_tool,
         resolved_model,
@@ -329,16 +349,17 @@ def launch(
     ) = confirm_ai_selection(
         resolved_tool,
         resolved_model,
-        tool_explicit=tool is not None,
-        model_explicit=model is not None,
+        tool_explicit=bool(tool or config.get_ai_tool(command_name)),
+        choices_for=choices_for if complexity else None,
+        model_explicit=resolved_model is not None,
         resolved_effort=resolved_effort,
-        effort_explicit=effort is not None,
+        effort_explicit=resolved_effort is not None,
         resolved_accept_edits=resolved_accept_edits,
-        accept_edits_explicit=accept_edits is not None,
+        accept_edits_explicit=autonomy_set,
         resolved_auto=resolved_auto,
-        auto_explicit=auto is not None,
+        auto_explicit=autonomy_set,
         resolved_yolo=resolved_yolo,
-        yolo_explicit=yolo is not None,
+        yolo_explicit=autonomy_set,
     )
 
     if not resolved_tool:
@@ -357,7 +378,7 @@ def launch(
     try:
         model_label = (
             _launched_model_label(adapter, resolved_model, resolved_effort)
-            if resolved_model
+            if resolved_model and caps.supports_model_flag
             else None
         )
         adapter.validate_plan_mode_request(
@@ -603,7 +624,7 @@ def launch(
             console.kv("Retained worktree", str(retained))
 
 
-def _resolve_network_access(requested: bool, caps: AIToolCapabilities) -> bool:
+def _resolve_network_access(requested: bool | None, caps: AIToolCapabilities) -> bool | None:
     """Return the effective ``--network`` value for *caps*.
 
     ``--network`` is CLI-only (no ``.crossby.yml`` field). On a tool without a
@@ -614,7 +635,7 @@ def _resolve_network_access(requested: bool, caps: AIToolCapabilities) -> bool:
     """
     if requested and not caps.supports_network_access:
         console.warn(f"{caps.display_name} does not support --network; ignoring.")
-        return False
+        return None
     return requested
 
 

@@ -11,6 +11,8 @@ crossby ask claude "Would you buy this?" --instructions-file persona.md --requir
 
 `crossby ask` options: `--model`, `--effort`, `--timeout`, `--path`, `--instructions-file FILE` (sent in the [instructions envelope](python-api.md#python-api)), `--require-blocked CHANNEL` (repeatable: refuse to start unless that channel is verified blocked on the installed build), and `--allow-unverified-build` (run on an older CLI build with a warning). `--json` adds which build ran, the usage it reported and every channel's restriction state to the `tool`, `status`, `answer`, `error` and `duration_seconds` keys.
 
+When a session supplies a Codex MCP server, Crossby accepts an installed server with the same name and effective settings. A disabled server or different inherited arguments, environment or URL still cause a conflict.
+
 ## Read-only profiles
 
 Crossby applies the tool's native read-only profile. The result reports each channel as `enforced`, `not_enforced`, or `unknown`. Pass `--require-blocked CHANNEL` to refuse a session unless the installed build enforces that channel. [Restriction reference](python-api.md#what-each-read-only-profile-blocks)

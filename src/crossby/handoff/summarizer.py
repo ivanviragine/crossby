@@ -128,7 +128,7 @@ class HandoffSummarizer:
         timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
         model: str | None = None,
         working_dir: Path | None = None,
-        network_access: bool = False,
+        network_access: bool | None = None,
     ) -> None:
         self.summarizer_tool = summarizer_tool
         self.prompt_template = prompt_template
@@ -138,8 +138,7 @@ class HandoffSummarizer:
         # Sandbox context for the summarizer subprocess. ``working_dir`` doubles
         # as the process cwd and the worktree the sandbox composer inspects, so a
         # Codex summarizer run inside a linked worktree gets the git-metadata
-        # writable roots it needs. Handoff summarization does not need the
-        # network, so ``network_access`` defaults off.
+        # writable roots it needs. Inherit network access unless explicitly set.
         self.working_dir = working_dir
         self.network_access = network_access
 

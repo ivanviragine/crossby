@@ -374,7 +374,7 @@ class ClaudeAdapter(AbstractAITool):
         session_id: str,
         *,
         working_dir: Path | None = None,
-        network_access: bool = False,
+        network_access: bool | None = None,
         sandbox: bool = True,
     ) -> list[str] | None:
         """Resume a Claude session: ``claude --resume <session_id>``.
@@ -389,6 +389,9 @@ class ClaudeAdapter(AbstractAITool):
 
     def read_session(self, ref: SessionRef) -> ConversationTranscript:
         return claude_reader.read_session(ref)
+
+    def session_instruction_args(self, instructions: str) -> list[str]:
+        return ["--append-system-prompt", instructions]
 
     def initial_message_args(self, prompt: str) -> list[str]:
         """Claude accepts the initial message as a positional argument."""

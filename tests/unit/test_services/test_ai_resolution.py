@@ -24,15 +24,24 @@ from crossby.services.ai_resolution import (
 class TestResolveModelStrict:
     """Tests for resolve_model() strict mode."""
 
-    def test_strict_incompatible_raises(self) -> None:
-        config = CrossbyConfig()
-        with pytest.raises(ValueError, match="not compatible with claude"):
-            resolve_model("gpt-4o", config, tool="claude", strict=True)
+    @pytest.mark.parametrize("model", ["opus", "private/model", "gpt-4o"])
+    @pytest.mark.parametrize("strict", [True, False])
+    def test_resolves_literal_name(self, model: str, strict: bool) -> None:
+        assert resolve_model(model, CrossbyConfig(), tool="claude", strict=strict) == model
 
-    def test_nonstrict_incompatible_returns_none(self) -> None:
-        config = CrossbyConfig()
-        result = resolve_model("gpt-4o", config, tool="claude", strict=False)
-        assert result is None
+    def test_saved_alias_follows_config_precedence_when_switching_tools(self) -> None:
+        config = CrossbyConfig.model_validate(
+            {
+                "ai": {
+                    "default_tool": "claude",
+                    "default_model": "shared-model",
+                    "commands": {"plan": {"tool": "claude", "model": "shared-planner"}},
+                }
+            }
+        )
+        for command in ("plan", "default"):
+            assert resolve_model(None, config, command, tool="codex") == config.get_model(command)
+        assert resolve_model("opus", config, tool="codex", strict=True) == "opus"
 
     def test_strict_compatible_returns_model(self) -> None:
         config = CrossbyConfig()
@@ -213,12 +222,11 @@ class TestConfirmAiSelectionToolSwitch:
         # Scripted prompts.select answers, in call order:
         #   1 -> confirm menu: "Change AI tool"
         #   1 -> tool picker:  codex (index 1 of [claude, codex])
-        #   0 -> model picker: first codex model
         #   0 -> confirm menu: "Proceed"
-        answers = iter([1, 1, 0, 0])
+        answers = iter([1, 1, 0])
         monkeypatch.setattr("crossby.ui.prompts.select", lambda *_a, **_k: next(answers))
 
-        tool, _model, _effort, accept_edits, auto, _yolo = confirm_ai_selection(
+        tool, model, _effort, accept_edits, auto, _yolo = confirm_ai_selection(
             "claude",
             "claude-sonnet-4-5",
             tool_explicit=False,
@@ -233,6 +241,7 @@ class TestConfirmAiSelectionToolSwitch:
             yolo_explicit=True,
         )
 
+        assert model == "claude-sonnet-4-5"
         # Codex lacks classifier auto but supports accept-edits: an enabled auto
         # request must downgrade to accept-edits, not silently drop to default
         # prompting.

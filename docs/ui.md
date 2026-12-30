@@ -45,7 +45,9 @@ still running).
 The form is generated from each adapter's declared capabilities, so a tool only
 ever offers what it actually supports — no effort selector on Copilot, no YOLO
 rung on OpenCode, no plan mode on Codex, and the sandbox and network controls
-only where a tool honours them.
+only where a tool honours them. Leave the sandbox and network selectors at
+their defaults to keep Cursor’s sandbox choice and Codex’s network setting.
+Select an explicit value to override it for the launch.
 
 **Autonomy** is one choice rather than a row of checkboxes, matching
 `crossby launch`: plan mode is exclusive, and the rest form a ladder.

@@ -99,7 +99,7 @@ class TestAcceptEditsComposition:
 
     def test_codex(self) -> None:
         # accept-edits (non-worktree): approval flag + a single
-        # ``--sandbox workspace-write`` + an explicit network-off pin. No
+        # ``--sandbox workspace-write`` with inherited network. No
         # writable_roots without a worktree working_dir. Codex CLI 0.152
         # rejects ``-a untrusted``; accept-edits now uses ``-a on-request``.
         cmd = AbstractAITool.get("codex").build_launch_command(accept_edits=True)
@@ -109,8 +109,6 @@ class TestAcceptEditsComposition:
             "on-request",
             "--sandbox",
             "workspace-write",
-            "-c",
-            "sandbox_workspace_write.network_access=false",
         ]
         assert "untrusted" not in cmd
         assert "--approve-for-me" not in cmd

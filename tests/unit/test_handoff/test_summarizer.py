@@ -418,7 +418,7 @@ def test_codex_summarizer_in_worktree_gets_writable_roots_and_cwd(tmp_path: Path
     # Metadata dirs granted additively via --add-dir (the common .git dir here).
     assert "--add-dir" in launched_cmd
     assert str((repo / ".git").resolve()) in launched_cmd
-    assert "sandbox_workspace_write.network_access=false" in launched_cmd
+    assert not any("network_access=" in arg for arg in launched_cmd)
     # The subprocess cwd matches the worktree whose metadata it granted writable.
     assert codex_call.kwargs["cwd"] == wt
 
@@ -839,7 +839,12 @@ def test_codex_stdin_argv_vector_preserves_model_exec_ordering() -> None:
 
     cmd = run.call_args.args[0]
     # Codex has no structured-output flags, so schema is absent; exec is last.
-    assert cmd == ["codex", "--model", "gpt-5-codex", "exec"]
+    assert cmd == [
+        "codex",
+        "--model",
+        "gpt-5-codex",
+        "exec",
+    ]
     piped = run.call_args.kwargs["input"]
     assert marker in piped
     assert all(marker not in a for a in cmd)
