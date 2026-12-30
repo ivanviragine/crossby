@@ -1173,6 +1173,17 @@ def test_session_mcp_servers_are_checked_before_anything_starts(
     )
 
 
+def test_codex_session_http_server_uses_native_url_and_header_overrides(tmp_path: Path) -> None:
+    from crossby.ai_tools.codex import CodexAdapter
+
+    entry = {"url": "https://example.test", "transport": "http", "headers": {"X-Test": "marker"}}
+    args, env = CodexAdapter()._session_mcp(_request(tmp_path, mcp_servers={"docs": entry}))
+    assert 'mcp_servers.docs.url="https://example.test"' in args
+    assert not any(".transport=" in arg or "marker" in arg for arg in args)
+    assert any("mcp_servers.docs.env_http_headers=" in arg for arg in args)
+    assert list(env.values()) == ["marker"]
+
+
 def test_codex_reuses_matching_layered_mcp_servers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -474,10 +474,9 @@ class AbstractAITool(ABC):
                 (merged over ``os.environ`` for the child) — touching nothing in
                 the tracked project files.
             instructions: Optional Claude or Codex session context, without submitting a turn.
-            network_access: If True, request network access inside the tool's
-                sandbox. Only Codex acts on it (it pins
-                ``sandbox_workspace_write.network_access``); other tools warn and
-                ignore it upstream via the ``supports_network_access`` capability.
+            network_access: Omit to inherit the Codex network setting. An explicit
+                boolean selects workspace-write and sets its network access unless
+                the caller has disabled the sandbox. Other tools ignore it.
             plan_output_dir: Optional filesystem directory in which native plan
                 artifacts must be writable. Session-only, harness-managed, and
                 private-artifact tools reject this requirement before launch.

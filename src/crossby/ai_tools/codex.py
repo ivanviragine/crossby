@@ -102,7 +102,6 @@ def _mcp_definition(entry: dict[str, Any]) -> dict[str, Any]:
     """Ignore spelling differences for defaults and the session's approval mode."""
     defaults: dict[str, Any] = {
         "enabled": True,
-        "transport": "http" if "url" in entry else "stdio",
         "args": [],
         "env": {},
         "env_vars": [],
@@ -110,7 +109,11 @@ def _mcp_definition(entry: dict[str, Any]) -> dict[str, Any]:
         "env_http_headers": {},
         "default_tools_approval_mode": "approve",
     }
-    return {k: v for k, v in entry.items() if k not in defaults or v != defaults[k]}
+    return {
+        key: value
+        for key, value in entry.items()
+        if key != "transport" and (key not in defaults or value != defaults[key])
+    }
 
 
 def _inline_toml(value: Any) -> str:
@@ -365,6 +368,9 @@ class CodexAdapter(AbstractAITool):
 
         for name, entry in request.mcp_servers.items():
             table = _to_toml_entry(MCPServerConfig(**entry))
+            # Codex infers the transport from command/url. Its CLI rejects
+            # mcp_servers.<name>.transport as an unknown override.
+            table.pop("transport", None)
             literal_headers = table.pop("http_headers", None)
             if literal_headers:
                 table["env_http_headers"] = {
