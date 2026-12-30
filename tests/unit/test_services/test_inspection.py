@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from crossby.services.inspection import git_read
 
 from crossby import api
-from crossby.models.ai import RestrictionChannel
+from crossby.ai_tools import AbstractAITool
+from crossby.models.ai import AIToolID, RestrictionChannel
+from crossby.models.config import MCPServerConfig
 from crossby.services.ask import session_request
+from crossby.services.inspection import _reply, git_read
 
 
 @pytest.fixture
@@ -60,6 +63,53 @@ def test_git_reads_are_literal_and_leave_the_index_untouched(project: Path) -> N
     assert (project / "-odd path").read_text() == "uncommitted\n"
 
 
+def test_search_and_tool_dispatch(project: Path, tmp_path: Path) -> None:
+    def call(name: str, **arguments: Any) -> dict[str, Any]:
+        return _reply(
+            {"id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}},
+            project,
+            tmp_path,
+        )["result"]
+
+    for number in range(305):
+        (project / str(number)).touch()
+    (project / "zzz").write_text("first\nneedle.*\n")
+    assert "zzz" in call("list_files")["content"][0]["text"]
+    assert "zzz:2:needle.*" in call("search", query="needle.*")["content"][0]["text"]
+    assert call("git_add", paths=["zzz"])["isError"]
+    assert call("git_diff", output="bad")["isError"]
+    assert "initial" in call("git_show", revision="HEAD")["content"][0]["text"]
+
+
+@pytest.mark.parametrize("tool", ["codex", "claude", "antigravity-cli"])
+def test_inspection_uses_native_or_read_only_session_tools(project: Path, tool: str) -> None:
+    request = request_for(tool, project, inspection_root=project)
+    (project / "AGENTS.md").write_text("read project instructions")
+    with api.prepare_ask(request) as prepared:
+        session = session_request(prepared, timeout_seconds=10, environment={})
+        assert session.read_only and not session.search_commands
+        assert str(project) in session.prompt
+        adapter = AbstractAITool.get(tool)
+        if tool == "codex":
+            assert "--no-optional-locks" in session.prompt
+            assert not session.mcp_servers
+        else:
+            assert set(session.mcp_servers) == {"crossby-inspect"}
+            states = {
+                item.channel: item for item in adapter.headless_restrictions(session, "3.0.0")
+            }
+            assert states[RestrictionChannel.SHELL_WRITES].enforced
+            assert not states[RestrictionChannel.MCP_TOOLS].enforced
+        if tool == "antigravity-cli":
+            assert session.working_dir != project
+            assert "read project instructions" in (session.working_dir / "AGENTS.md").read_text()
+            data = json.loads((session.working_dir / ".agents/mcp_config.json").read_text())
+            assert "crossby-inspect" in data["mcpServers"]
+    assert not (project / ".agents").exists()
+    if tool == "antigravity-cli":
+        assert not session.working_dir.exists()
+
+
 def test_older_tool_and_project_setup_keep_direct_reads(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -73,6 +123,32 @@ def test_older_tool_and_project_setup_keep_direct_reads(
         assert "-odd path" in (folder / "inventory.txt").read_text()
         assert "+uncommitted" in (folder / "git-snapshot.txt").read_text()
     assert not folder.exists()
+
+
+def test_persona_server_collision_falls_back(project: Path, tmp_path: Path) -> None:
+    tool = AIToolID.ANTIGRAVITY_CLI
+    servers = {"crossby-inspect": MCPServerConfig(command="my-server")}
+    persona = api.provision(
+        api.OwnedWorkspaceSpec(
+            path=tmp_path / "seat",
+            tool=tool,
+            mcp_servers=api.inspection_servers(tool, project, servers),
+        )
+    )
+    request = api.AskRequest(
+        backend=api.CliBackend(tool=tool),
+        prompt="inspect",
+        workspace=persona,
+        inspection_root=project,
+    )
+    try:
+        with api.prepare_ask(request) as prepared:
+            session = session_request(prepared, timeout_seconds=10, environment={})
+            assert session.mcp_servers["crossby-inspect"]["command"] == "my-server"
+            assert "complete inventory" in session.prompt
+            assert "Saved Git snapshot" in session.prompt
+    finally:
+        api.cleanup(persona)
 
 
 def test_no_optional_server_when_isolated(project: Path) -> None:

@@ -84,6 +84,11 @@ verified read-only profile, or refuses the request; it is never approximated
 with prompt text. The ask guide lists the read-only profiles by tool
 and build. [Read-only profiles](ask.md#read-only-profiles)
 
+Claude keeps Skill by default. Set `allow_skills=False` on an AskRequest or a
+read-only HeadlessSessionRequest to keep Read, Grep, Glob and project instructions
+without Skill. For optional Git, file listing and search, see
+[project inspection](ask.md#inspecting-a-project-from-python).
+
 The runtime evidence covers both read-only profiles and native resume.
 [Unattended verification](unattended-headless-verification.md)
 

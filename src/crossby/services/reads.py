@@ -4,23 +4,32 @@ from __future__ import annotations
 
 import shlex
 import shutil
+import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from crossby.services.inspection import is_checkout, save_git
 from pydantic import BaseModel, ConfigDict, Field
 
 from crossby.ai_tools.base import AbstractAITool
 from crossby.models.ai import AIToolID, RestrictionChannel, RestrictionState
+from crossby.models.config import MCPServerConfig
 from crossby.scenes.versioning import detect_tool_version
+from crossby.services.inspection import is_checkout, save_git
+from crossby.services.workspaces import (
+    OwnedWorkspace,
+    OwnedWorkspaceSpec,
+    WorkspaceError,
+    cleanup,
+    provision,
+)
 from crossby.utils.project_files import write_project_inventory
 from crossby.utils.versioning import parse_semver
 
 if TYPE_CHECKING:
-    from crossby.services.ask import AskRequest
+    from crossby.services.ask import AskRequest, Workspace
 
 
 class Inspection(BaseModel):
@@ -53,6 +62,40 @@ def read_strategy(tool: AIToolID) -> Literal["native", "grant", "copy"]:
     return "copy"
 
 
+def inspection_server(root: Path, output: Path | None = None) -> MCPServerConfig:
+    # -I keeps a checkout's modules off the helper's Python import path.
+    return MCPServerConfig(
+        command=sys.executable,
+        args=[
+            "-I",
+            "-m",
+            "crossby.services.inspection",
+            str(root.resolve()),
+            *([str(output)] if output else []),
+        ],
+    )
+
+
+def _supported(tool: AIToolID) -> bool:
+    layout = AbstractAITool.get(tool).OWNED_WORKSPACE_LAYOUT
+    if layout is None or layout.mcp_verified_version is None or not Path(sys.executable).is_file():
+        return False
+    version = detect_tool_version(tool)
+    return version is not None and version >= (parse_semver(layout.mcp_verified_version) or ())
+
+
+def inspection_servers(
+    tool: AIToolID,
+    root: Path,
+    servers: Mapping[str, MCPServerConfig],
+) -> dict[str, MCPServerConfig]:
+    """Include the helper before provisioning an Antigravity persona, preserving user servers."""
+    result = dict(servers)
+    if tool is AIToolID.ANTIGRAVITY_CLI and root.is_dir() and _supported(tool):
+        result.setdefault("crossby-inspect", inspection_server(root))
+    return result
+
+
 def _copy_tree(source: Path, target: Path, warnings: list[str]) -> None:
     """Copy into a disposable session, retaining files that can be read."""
 
@@ -66,6 +109,46 @@ def _copy_tree(source: Path, target: Path, warnings: list[str]) -> None:
         warnings.extend(f"Skipped {path}: {reason}" for path, _, reason in error.args[0])
     except OSError as error:
         warnings.append(f"Could not copy {source}: {error}")
+
+
+def _agy_workspace(
+    request: AskRequest,
+    root: Path,
+    folder: Path,
+    stack: ExitStack,
+    warnings: list[str],
+) -> Workspace:
+    from crossby.services.ask import ProjectWorkspace
+
+    workspace = request.workspace
+    if not isinstance(workspace, ProjectWorkspace):
+        return workspace
+    # Antigravity routes by model. Keep the actual project if a new folder would
+    # drop local tools, settings, skills or rules.
+    if any(
+        (workspace.path / name).exists() for name in (".agents", ".agent", ".gemini", "GEMINI.md")
+    ):
+        return workspace
+    servers = inspection_servers(request.backend.tool, root, {})
+    if not servers:
+        return workspace
+    try:
+        marker = workspace.path / "AGENTS.md"
+        instructions = marker.read_text() if marker.is_file() else ""
+        instructions = "\n\n".join(filter(None, (instructions, workspace.instructions)))
+        staged = provision(
+            OwnedWorkspaceSpec(
+                path=folder / "agent",
+                tool=request.backend.tool,
+                instructions=instructions.strip() or None,
+                mcp_servers=servers,
+            )
+        )
+    except (OSError, ValueError, WorkspaceError) as error:
+        warnings.append(f"Using the project inventory instead of live search: {error}")
+        return workspace
+    stack.callback(cleanup, staged)
+    return staged
 
 
 @contextmanager
@@ -127,20 +210,46 @@ def prepare_ask(request: AskRequest) -> Iterator[AskRequest]:
             dirs = []
         if root is not None:
             checkout = is_checkout(root)
+            helper = not isolated and RestrictionChannel.MCP_TOOLS not in request.require_blocked
+            if helper and tool is AIToolID.ANTIGRAVITY_CLI and not request.allow_search_commands:
+                workspace = _agy_workspace(request, root, folder, stack, warnings)
+                if isinstance(workspace, OwnedWorkspace) and workspace.mcp_servers.get(
+                    "crossby-inspect"
+                ) == inspection_server(root):
+                    server = "crossby-inspect"
+            if (
+                helper
+                and tool is AIToolID.CLAUDE
+                and checkout
+                and _supported(tool)
+                and (
+                    not isinstance(workspace, OwnedWorkspace)
+                    or "crossby-inspect" not in workspace.mcp_servers
+                )
+            ):
+                server = "crossby-inspect"
+                output_dir = folder
+                dirs.append(folder)
             visible = mapped.get(root, root)
             notes.append(f"Inspect the project at {visible}.")
             if request.inspection_range:
                 notes.append(f"Review range: {request.inspection_range}.")
+            if server:
+                notes.append(f"Use {server} for read-only inspection.")
             if checkout and tool is AIToolID.CODEX:
                 git_mode = "native"
                 notes.append(
                     f"Use git --no-optional-locks -C {shlex.quote(str(visible))} status"
                     ", diff, log and show."
                 )
+            elif checkout and server:
+                git_mode = "mcp"
             elif checkout and not isolated:
                 git_mode = "snapshot"
             if has_search_tool(tool, search_commands=request.allow_search_commands):
                 search_mode = "native"
+            elif server:
+                search_mode = "mcp"
             elif not isolated:
                 search_mode = "inventory"
             if git_mode == "snapshot" or search_mode == "inventory":

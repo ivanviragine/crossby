@@ -22,7 +22,6 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
 
-from crossby.services.reads import Inspection, prepare_ask, read_strategy
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -52,6 +51,7 @@ from crossby.models.ai import (
     TokenUsage,
 )
 from crossby.models.usage_detail import ModelUsage, UsageDetails
+from crossby.services.reads import Inspection, inspection_server, prepare_ask, read_strategy
 from crossby.services.workspaces import OwnedWorkspace
 
 if TYPE_CHECKING:
@@ -599,6 +599,11 @@ def session_request(
         prompt = render_envelope(request.prompt, workspace.instructions)
         minimum_version = None
         mcp_servers = {}
+    reads = request._inspection
+    if reads and reads.server and reads.root and request.backend.tool is AIToolID.CLAUDE:
+        mcp_servers[reads.server] = inspection_server(reads.root, reads.output_dir).model_dump(
+            mode="json"
+        )
     trusted_dirs = _read_grants(request)
     try:
         return HeadlessSessionRequest(
