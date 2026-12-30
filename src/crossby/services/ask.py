@@ -22,11 +22,13 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
 
+from crossby.services.reads import Inspection, prepare_ask, read_strategy
 from pydantic import (
     BaseModel,
     ConfigDict,
     Discriminator,
     Field,
+    PrivateAttr,
     Tag,
     field_validator,
     model_validator,
@@ -141,7 +143,7 @@ class AskRequest(_Frozen):
     also read, for example the project a persona folder's agent reviews. The
     session stays read-only, so they are never writable. They are left out for
     a tool whose read-only profile reads any path anyway, granted on the command
-    line of one that needs it, and refused on a tool with neither.
+    line of one that needs it, and copied for a tool with neither.
     """
 
     usage_details: bool = False
@@ -160,11 +162,19 @@ class AskRequest(_Frozen):
     # builds at or above the read-only floor, so ``require_blocked`` still refuses.
     allow_unverified_build: bool = False
     readable_dirs: tuple[Path, ...] = ()
+    inspection_root: Path | None = None
+    inspection_range: str | None = None
+    _inspection: Inspection | None = PrivateAttr(default=None)
     # Let a tool with no search tool of its own (Antigravity CLI) run search and
     # read commands. Its shell channels are then reported as not enforced: an
     # allowed command can also write. Other tools ignore it.
     allow_search_commands: bool = False
     allow_skills: bool = True
+
+    @property
+    def inspection(self) -> Inspection | None:
+        """Read capabilities and temporary paths while inside prepare_ask()."""
+        return self._inspection
 
     @field_validator("readable_dirs")
     @classmethod
@@ -284,6 +294,7 @@ class AskResult(_Frozen):
     """The outcome of one ask, including what a failed run left behind."""
 
     schema_version: int = SCHEMA_VERSION
+    inspection: Inspection | None = None
     status: AskStatus
     output: Output | None = None
     error: str | None = None
@@ -329,6 +340,7 @@ class PreflightReport(_Frozen):
     """What an ask would run with, established without starting the agent."""
 
     schema_version: int = SCHEMA_VERSION
+    inspection: Inspection | None = None
     provenance: CliProvenance
     restrictions: tuple[Restriction, ...]
     # Required channels that are not enforced on this build; an ask with the
@@ -560,31 +572,16 @@ def read_grants(tool: AIToolID, readable_dirs: Sequence[Path]) -> tuple[Path, ..
     """The folders to grant a read-only session of ``tool`` so it can read ``readable_dirs``.
 
     Nothing for a tool verified to read any path anyway; the folders themselves for
-    one that can grant them for the session; :class:`AskUnsupportedError` otherwise.
+    one that can grant them for the session. Other tools use prepared snapshots.
     :class:`AskRequestError` when a path is not an existing folder.
     """
-    readable = tuple(readable_dirs)
+    readable = tuple(path.resolve() for path in readable_dirs)
     if not readable:
         return ()
     for path in readable:
         if not path.is_dir():
             raise AskRequestError(f"readable_dirs: {path} is not an existing folder")
-    adapter = _adapter(tool)
-    declared = adapter.HEADLESS_READ_ONLY_RESTRICTIONS.get(
-        RestrictionChannel.READS_OUTSIDE_WORKSPACE
-    )
-    if declared is not None and declared[0] is RestrictionState.NOT_ENFORCED:
-        # Verified to read any path under its read-only profile: nothing to grant.
-        return ()
-    if (
-        adapter.capabilities().supports_trusted_dirs
-        or adapter.HEADLESS_READ_DIRS_VERIFIED_VERSION is not None
-    ):
-        return readable
-    raise AskUnsupportedError(
-        f"{tool.value} has no verified way to read folders outside its "
-        "workspace in a read-only session, so readable_dirs cannot be honored."
-    )
+    return readable if read_strategy(tool) == "grant" else ()
 
 
 def session_request(
@@ -888,6 +885,24 @@ def run_ask(
     clock: Callable[[], float] = monotonic,
 ) -> AskResult:
     """Run one ask; see :func:`crossby.api.ask`."""
+    with prepare_ask(request) as prepared:
+        result = _run_ask(prepared, cancel=cancel, runner=runner, clock=clock)
+        reads = prepared._inspection
+        if reads is None:
+            return result
+        return result.model_copy(
+            update={"inspection": reads, "warnings": (*result.warnings, *reads.warnings)}
+        )
+
+
+def _run_ask(
+    request: AskRequest,
+    *,
+    cancel: threading.Event | None = None,
+    runner: SessionRunner | None = None,
+    clock: Callable[[], float] = monotonic,
+) -> AskResult:
+    """Run one ask; see :func:`crossby.api.ask`."""
     from crossby.ai_tools.headless import (
         HeadlessAdapterContractError,
         HeadlessPreflightError,
@@ -966,6 +981,23 @@ def run_ask(
 
 
 def run_preflight(
+    request: AskRequest,
+    *,
+    runner: SessionRunner | None = None,
+    resumed: bool = False,
+) -> PreflightReport:
+    """Check an ask without starting the agent; see :func:`crossby.api.preflight`."""
+    with prepare_ask(request) as prepared:
+        result = _run_preflight(prepared, runner=runner, resumed=resumed)
+        reads = prepared._inspection
+        if reads is None:
+            return result
+        return result.model_copy(
+            update={"inspection": reads, "warnings": (*result.warnings, *reads.warnings)}
+        )
+
+
+def _run_preflight(
     request: AskRequest,
     *,
     runner: SessionRunner | None = None,

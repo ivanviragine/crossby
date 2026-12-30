@@ -12,6 +12,7 @@ from __future__ import annotations
 import _thread
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -928,3 +929,24 @@ def test_inline_parameters_and_routing_validate_independently(model):
         companies=("invalid route",),
     )
     assert other.details.requested_model == expected and not other.details.route_companies
+
+
+def test_codex_reports_the_review_tree_independently_of_the_persona(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from crossby.api import prepare_ask
+
+    records = _folder(tmp_path, "records")
+    folder = _folder(tmp_path)
+    root = _folder(tmp_path, "review")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    _codex_cli(monkeypatch, records)
+    with prepare_ask(_ask_codex(folder, inspection_root=root)) as request:
+        report = preflight(request, resumed=True)
+        result = ask(request)
+        assert report.inspection == request.inspection == result.inspection
+        assert result.inspection is not None and result.inspection.git == "native"
+        assert result.inspection.search == "native"
+    launch = _record(records, folder)
+    assert Path(launch["cwd"]) == folder
+    assert f"git --no-optional-locks -C {root} status" in launch["stdin"]

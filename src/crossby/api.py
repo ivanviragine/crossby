@@ -101,6 +101,7 @@ from crossby.services.ask import (
     run_preflight,
 )
 from crossby.services.capacity import measure_capacity_charges, preview_capacity
+from crossby.services.reads import Inspection, prepare_ask
 from crossby.services.terminal import TerminalSession, open_terminal, terminal_url
 from crossby.services.usage_history import (
     UsageHistoryError,
@@ -149,6 +150,7 @@ __all__ = [
     "CliProvenance",
     "EffortLevel",
     "FailureReason",
+    "Inspection",
     "InteractiveUsage",
     "JsonOutput",
     "MCPServerConfig",
@@ -197,6 +199,7 @@ __all__ = [
     "open_terminal",
     "parent_program",
     "preflight",
+    "prepare_ask",
     "preview_capacity",
     "project_files",
     "provision",
