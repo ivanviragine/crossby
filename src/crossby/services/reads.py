@@ -102,13 +102,19 @@ def inspection_servers(
     return result
 
 
-def _copy_tree(source: Path, target: Path, warnings: list[str], budget: ReadBudget) -> None:
+def _copy_tree(
+    source: Path, target: Path, warnings: list[str], budget: ReadBudget, *, persona: bool = False
+) -> None:
     """Copy into a disposable session, retaining files that can be read."""
 
     def skip(folder: str, names: list[str]) -> set[str]:
         budget.remaining()
         # A user can select a parent of the temporary workspace.
-        return {name for name in names if name == ".git" or Path(folder) / name == target}
+        return {
+            name
+            for name in names
+            if (name == ".git" and not persona) or Path(folder) / name == target
+        }
 
     def copy_file(src: str, dst: str) -> str:
         budget.remaining()
@@ -213,7 +219,13 @@ def prepare_ask(request: AskRequest, *, budget: ReadBudget = ReadBudget()) -> It
         if strategy == "copy":
             # Never add files to an already sealed persona or the user's checkout.
             staged = folder / "workspace"
-            _copy_tree(workspace.path.resolve(), staged, warnings, budget)
+            _copy_tree(
+                workspace.path.resolve(),
+                staged,
+                warnings,
+                budget,
+                persona=isinstance(workspace, OwnedWorkspace),
+            )
             incomplete = isinstance(workspace, OwnedWorkspace) and not workspace_unchanged(
                 workspace.model_copy(update={"path": staged})
             )

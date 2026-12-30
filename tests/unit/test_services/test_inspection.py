@@ -238,11 +238,16 @@ def test_snapshot_preserves_persona_and_in_workspace_reads(
 ) -> None:
     monkeypatch.setattr("crossby.services.reads.detect_tool_version", lambda _: (1, 19, 5))
     assert read_grants(AIToolID.OPENCODE, [project]) == (project,)
+    skill = tmp_path / "sample-skill"
+    (skill / "example" / ".git").mkdir(parents=True)
+    (skill / "example" / ".git" / "sample").write_text("fixture")
+    (skill / "SKILL.md").write_text("Review instructions")
     seat = api.provision(
         api.OwnedWorkspaceSpec(
             path=tmp_path / "persona",
             tool=AIToolID.OPENCODE,
             instructions="reviewer",
+            skills=(skill,),
             files={"notes.txt": "notes"},
         )
     )
