@@ -16,12 +16,21 @@ uv sync --all-extras --locked
 
 | Command                | What it does                                 |
 | ---------------------- | -------------------------------------------- |
+| `./scripts/test.sh --fast` | Skip worktree launch, nested Codex terminal, Claude SDK and Copilot SDK tests |
 | `./scripts/test.sh`    | Run the full test suite                      |
 | `./scripts/check.sh`   | Lint (ruff) + type check (mypy strict)       |
 | `./scripts/fmt.sh`     | Auto-format with ruff                        |
 | `./scripts/check-all.sh` | Tests + lint + format check + type check  |
 
-Run `./scripts/check-all.sh` before opening a PR.
+The default and `--fast` runs use up to four pytest workers. Passing pytest
+arguments directly keeps the run serial, which is useful for debugging.
+Use `./scripts/test.sh tests/unit/test_services/test_ask.py` for one file or
+`./scripts/test.sh tests/` for the full serial suite. Run
+`./scripts/check-all.sh` before opening a PR.
+
+Keep input variations in unit tests. Use a real process, socket or worktree
+when the behavior depends on it. Wait for observable output or completion
+with a timeout so a successful test can finish immediately.
 
 To refresh the model catalog, follow the [update-models skill](.agents/skills/update-models/SKILL.md)
 and run `uv run python scripts/probe_models.py` with network access and
@@ -34,7 +43,7 @@ Google's retirement parser accepts HTML and Markdoc tables. Keep models that
 are merely not returned, apply provider-confirmed retirements, and preserve the
 existing exclusion of Claude models older than 4.6 (except Haiku 4.5).
 
-`tomli-w` is a base dependency (required for Codex MCP sync), so a plain `uv sync` pulls in everything the test suite needs.
+Use `uv sync --all-extras --locked` to include the optional SDKs in the test environment.
 
 MCP discovery normalizes native Codex fields in `sync/mcp_codex.py` before model validation. Keep the reader matched to the Codex writer in `sync/mcp.py`: environment references must remain references, never resolved secrets. Codex `env` and `http_headers` values are literal, so a `${...}` literal cannot safely enter Crossby's interpolation-shaped canonical maps. Unrepresentable entries are excluded as a whole, with field-name-only diagnostics carried through `SyncData.mcp_warnings` to reports, including explicit `--to`, dry-run, and wizard paths; retain source precedence and ledger ownership rules.
 
@@ -85,16 +94,6 @@ The project keeps a ten-round implementation review limit and requests
 CodeRabbit and Codex for PR review. Personal tool preferences
 can override these defaults; external GitHub review services keep their own
 model settings.
-
-For autonomous backlog work, stop review/fix cycles when reviewers find no
-impactful issues or only cosmetic nits. Allow up to 10 cycles across planning,
-implementation, and PR feedback; if impactful findings remain at cycle 10,
-allow at most 5 more, then report the remaining blockers. The configured
-`implementation_review.max_rounds: 10` is Wade's local implementation-review ceiling,
-not an enforcement mechanism for the whole cross-phase budget. The session
-owner tracks the total and may raise that local ceiling to 15 only for the
-conditional extension. A timeout, missing review, or exhausted budget is not
-a clean result and must not authorize merging unresolved impactful findings.
 
 ## Architecture
 
@@ -158,7 +157,7 @@ CLI command
 - **Canonical agent IR** lives in `subagents/` (PR #46): `SubagentIR` plus one parser and one emitter per tool. `sync.agents._sync_translate` / `CodexAgentsWriter` delegate to `subagents.api.convert` for cross-tool translation; `ConversionWarning`s with `severity=lossy|dropped` are turned into `<!-- crossby:manual-fix -->` blocks by `_ir_body_with_manual_fix` before emit so the lossy edge surfaces inside the artifact, not just on the terminal.
 - **Canonical skill model** (`sync/agent_models.py`) — `SkillDefinition` is a tool-neutral dataclass plus `parse_markdown_skill` / `render_markdown_skill` / `translate_skill_for_target`. Skills use the same on-disk SKILL.md shape across every tool today, so the canonical layer exists only to attach manual-fix notes for fields the target tool doesn't honour (Claude `allowed-tools` on non-Claude targets).
 - **Manual-fix block** (`sync/manual_fix.py`) — when a writer can't faithfully translate a source field, it embeds a stable `<!-- crossby:manual-fix:start --> ... <!-- crossby:manual-fix:end -->` block in the rendered file. The block survives markdown rendering, sits inside TOML multi-line strings without escaping, and is replaced 1:1 on re-runs (`strip_manual_fix_blocks` + `append_manual_fix_block` + `find_manual_fix_blocks`).
-- **Cross-provider mappings** (`sync/translation.py`) — Claude↔Codex family table for `model`, family-aware `effort` bias, and `permissionMode` ↔ `sandbox_mode`. Used by both the agents writer and `crossby launch`'s `build_launch_command` for cross-provider model translation.
+- **Cross-provider mappings** (`sync/translation.py`) — Claude↔Codex family table for `model`, family-aware `effort` bias, and `permissionMode` ↔ `sandbox_mode`. The agents writer translates models during sync. Launch passes the selected model directly to the tool.
 - **Pre-write inspection** (`sync/plan.py`, `sync/validate.py`) — `--plan` summarizes a dry-run by concern + manual-fix count; `--doctor` adds validation findings and a coarse `high`/`medium`/`low` readiness rating; `--validate-target` re-parses every synced file (TOML / JSON parseability, agent required fields, skill frontmatter, MCP `command` on PATH, instruction file size).
 - **Persistent reports** (`sync/report.py`) — every real (non-dry-run) sync writes `.crossby/sync-report.md` with a portable `| Status | Item | Notes |` table. Statuses: `Added`, `Check before using`, `Not Added` — driven by `(action, file_path)` rather than message-substring matching.
 - **`.crossby.yml`** is loaded by `config/loader.py` into Pydantic v2 models. **Sync does not depend on it** — it reads each tool's native config directly from standard paths. The config is consulted by `crossby launch` for defaults and by `crossby scene` for the `scenes:` definitions it activates.

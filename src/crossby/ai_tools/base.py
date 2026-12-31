@@ -431,11 +431,12 @@ class AbstractAITool(ABC):
         accept_edits: bool = False,
         auto: bool = False,
         scene: SceneLaunchContext | None = None,
-        network_access: bool = False,
+        network_access: bool | None = None,
         plan_output_dir: Path | None = None,
         allow_tools: list[str] | None = None,
         *,
-        sandbox: bool = True,
+        sandbox: bool | None = None,
+        instructions: str | None = None,
         on_event: InteractiveLaunchHandler | None = None,
         owned_process: bool = False,
         usage_capture: InteractiveUsage | None = None,
@@ -472,10 +473,10 @@ class AbstractAITool(ABC):
                 contributes extra argv (appended to the launch command) and env
                 (merged over ``os.environ`` for the child) — touching nothing in
                 the tracked project files.
-            network_access: If True, request network access inside the tool's
-                sandbox. Only Codex acts on it (it pins
-                ``sandbox_workspace_write.network_access``); other tools warn and
-                ignore it upstream via the ``supports_network_access`` capability.
+            instructions: Optional Claude or Codex session context, without submitting a turn.
+            network_access: Omit to inherit the Codex network setting. An explicit
+                boolean selects workspace-write and sets its network access unless
+                the caller has disabled the sandbox. Other tools ignore it.
             plan_output_dir: Optional filesystem directory in which native plan
                 artifacts must be writable. Session-only, harness-managed, and
                 private-artifact tools reject this requirement before launch.
@@ -544,6 +545,8 @@ class AbstractAITool(ABC):
         # pre-toggle overrides, which do not accept the new keyword.
         if self.capabilities().supports_sandbox_toggle:
             command_kwargs["sandbox"] = sandbox
+        if instructions:
+            command_kwargs["instructions"] = instructions
         cmd = self.build_launch_command(**command_kwargs)
         # Native profile approvals intentionally compose *around* the public
         # command-builder hook. This preserves legacy/custom builders while
@@ -794,12 +797,10 @@ class AbstractAITool(ABC):
             version, self.HEADLESS_READ_ONLY_VERIFIED_VERSION or profile.verified_version
         )
 
-    def _ambient_mcp_servers(self, working_dir: Path) -> set[str]:
-        """Names of the tool's own MCP servers a session server must not reuse.
-
-        Empty unless the tool merges a session server into a configured one of
-        the same name field by field instead of replacing it.
-        """
+    def _session_mcp_conflicts(
+        self, working_dir: Path, request: HeadlessSessionRequest
+    ) -> set[str]:
+        """Session servers that would mix with a different installed definition."""
         return set()
 
     def _session_mcp_file_entry(self, entry: Mapping[str, Any]) -> dict[str, Any]:
@@ -1106,9 +1107,7 @@ class AbstractAITool(ABC):
                 capability=capability,
             )
         clashes = sorted(
-            self._ambient_mcp_servers(working_dir) & set(request.mcp_servers)
-            if request.mcp_servers
-            else ()
+            self._session_mcp_conflicts(working_dir, request) if request.mcp_servers else ()
         )
         if clashes:
             raise HeadlessRequestError(
@@ -1998,6 +1997,10 @@ class AbstractAITool(ABC):
         """
         raise NotImplementedError(f"{self.TOOL_ID} does not support session handoff")
 
+    def session_instruction_args(self, instructions: str) -> list[str]:
+        """Session context that leaves the terminal idle until a question arrives."""
+        return []
+
     def initial_message_args(self, prompt: str) -> list[str]:
         """Get CLI args to pass an initial message for an interactive session.
 
@@ -2178,8 +2181,8 @@ class AbstractAITool(ABC):
         autonomy_args: list[str],
         trusted_dirs: list[str] | None,
         working_dir: Path | None,
-        network_access: bool,
-        sandbox: bool = True,
+        network_access: bool | None,
+        sandbox: bool | None = None,
     ) -> list[str]:
         """Compose the sandbox / writable-root / network args for a launch.
 
@@ -2357,7 +2360,7 @@ class AbstractAITool(ABC):
         session_id: str,
         *,
         working_dir: Path | None = None,
-        network_access: bool = False,
+        network_access: bool | None = None,
         sandbox: bool = True,
     ) -> list[str] | None:
         """Build a command to resume a previous session.
@@ -2539,10 +2542,11 @@ class AbstractAITool(ABC):
         auto: bool = False,
         scene: SceneLaunchArgs | None = None,
         working_dir: Path | None = None,
-        network_access: bool = False,
+        network_access: bool | None = None,
         plan_output_dir: Path | None = None,
         *,
-        sandbox: bool = True,
+        sandbox: bool | None = None,
+        instructions: str | None = None,
         _skip_plan_version_check: bool = False,
     ) -> list[str]:
         """Build the command line for launching this tool.
@@ -2579,37 +2583,14 @@ class AbstractAITool(ABC):
         if initial_message and not terminal_plan:
             cmd.extend(self.initial_message_args(initial_message))
 
+        if instructions:
+            cmd.extend(self.session_instruction_args(instructions))
+
         # Resolve effort-based model variant before applying model flag. Called
         # for every model (effort may be None): tools that bake effort into the
         # ID (Cursor, antigravity-cli) need to translate even when no separate
         # effort is passed — e.g. a bare agy Gemini model requires a baked effort.
         effective_model = self.resolve_effort_model(model, effort)
-
-        # Cross-provider translation: if the user passed a model id that
-        # belongs to another provider's family (Claude → Codex or Codex →
-        # Claude), try to translate via the canonical family mappings rather
-        # than handing the tool an id it will reject. Other tools that
-        # accept arbitrary model ids (Cursor, Copilot, OpenCode) skip this
-        # branch via is_model_compatible() returning True.
-        if effective_model and not self.is_model_compatible(effective_model):
-            translated = _maybe_translate_cross_provider(effective_model, self.TOOL_ID, effort)
-            if translated is not None:
-                translated_model, translated_effort = translated
-                effort_note = (
-                    f" (effort {effort.value} → {translated_effort.value})"
-                    if effort and translated_effort and translated_effort != effort
-                    else ""
-                )
-                warnings.warn(
-                    f"Translating model {effective_model!r} → {translated_model!r} "
-                    f"for {caps.display_name}{effort_note}; "
-                    f"pass --model with a native id to skip this translation.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-                effective_model = translated_model
-                if translated_effort is not None:
-                    effort = translated_effort
 
         if effective_model and caps.supports_model_flag:
             cmd.extend([caps.model_flag, self.normalize_model_format(effective_model)])
@@ -2652,6 +2633,8 @@ class AbstractAITool(ABC):
         # so the mode is emitted once, before any --add-dir. Default reproduces
         # the old trusted-dir emission; capability-enabled adapters override it.
         if caps.supports_sandbox_toggle:
+            if sandbox is None and self.TOOL_ID is not AIToolID.CURSOR:
+                sandbox = True
             sandbox_args = self.sandbox_config_args(
                 autonomy_args=autonomy_args,
                 trusted_dirs=effective_trusted_dirs or None,
@@ -2691,43 +2674,6 @@ class AbstractAITool(ABC):
     def _finalize_launch_command(self, cmd: list[str]) -> list[str]:
         """Let an adapter reconcile arguments that must form one logical source."""
         return cmd
-
-
-def _maybe_translate_cross_provider(
-    model: str,
-    tool_id: AIToolID,
-    effort: EffortLevel | None,
-) -> tuple[str, EffortLevel | None] | None:
-    """Apply Claude↔Codex family mapping when ``model`` isn't native to
-    ``tool_id``.
-
-    Returns ``(translated_model, translated_effort)`` when a translation is
-    known, ``None`` otherwise. Effort is family-biased (Sonnet shifts up
-    one tier on the way to Codex, reverse picks the lowest source tier).
-
-    Imports the translation helpers lazily to avoid a circular dependency
-    via ``crossby.sync`` package init.
-    """
-    from crossby.sync.translation import (
-        find_claude_family,
-        map_effort_claude_to_codex,
-        map_effort_codex_to_claude,
-        map_model_claude_to_codex,
-        map_model_codex_to_claude,
-    )
-
-    # Claude model → Codex family
-    if tool_id == AIToolID.CODEX and find_claude_family(model) is not None:
-        translated_effort = map_effort_claude_to_codex(model, effort) if effort else None
-        return map_model_claude_to_codex(model), translated_effort
-
-    # Codex/GPT model → Claude family
-    if tool_id == AIToolID.CLAUDE and model.startswith("gpt-"):
-        target = map_model_codex_to_claude(model)
-        translated_effort = map_effort_codex_to_claude(model, target, effort) if effort else None
-        return target, translated_effort
-
-    return None
 
 
 def pick_best_model(models: list[AIModel]) -> AIModel | None:

@@ -282,12 +282,12 @@ class TestBuildLaunchCommand:
     def test_cursor_basic_launch(self) -> None:
         adapter = AbstractAITool.get("cursor")
         cmd = adapter.build_launch_command(model="opus-4.6")
-        assert cmd == ["agent", "--model", "opus-4.6", "--sandbox", "enabled"]
+        assert cmd == ["agent", "--model", "opus-4.6"]
 
     def test_cursor_with_initial_message(self) -> None:
         adapter = AbstractAITool.get("cursor")
         cmd = adapter.build_launch_command(initial_message="Implement feature X")
-        assert cmd == ["agent", "Implement feature X", "--sandbox", "enabled"]
+        assert cmd == ["agent", "Implement feature X"]
 
     def test_cursor_plan_mode_launch(self) -> None:
         """Cursor plan mode uses --mode plan."""
@@ -305,15 +305,13 @@ class TestBuildLaunchCommand:
             "sonnet-4.6",
             "--mode",
             "plan",
-            "--sandbox",
-            "enabled",
         ]
 
     def test_cursor_model_passthrough(self) -> None:
         """Cursor uses its own model namespace — IDs pass through unchanged."""
         adapter = AbstractAITool.get("cursor")
         cmd = adapter.build_launch_command(model="gpt-5.3-codex")
-        assert cmd == ["agent", "--model", "gpt-5.3-codex", "--sandbox", "enabled"]
+        assert cmd == ["agent", "--model", "gpt-5.3-codex"]
 
     @pytest.mark.parametrize(
         ("tool_id", "model"),
@@ -575,49 +573,20 @@ class TestNormalizeModelFormat:
         assert adapter.normalize_model_format("gpt-5.3-codex") == "gpt-5.3-codex"
 
 
-class TestCrossProviderModelTranslation:
-    """build_launch_command translates cross-provider model ids when the
-    target tool wouldn't accept the source family natively."""
-
-    def test_claude_model_translated_for_codex(self) -> None:
-        adapter = AbstractAITool.get("codex")
-        with pytest.warns(UserWarning, match="Translating model"):
-            cmd = adapter.build_launch_command(model="claude-sonnet-4.6")
-        assert "--model" in cmd
-        idx = cmd.index("--model")
-        # Sonnet maps to gpt-6-luna per family mapping.
-        assert cmd[idx + 1] == "gpt-6-luna"
-
-    def test_claude_opus_to_codex(self) -> None:
-        adapter = AbstractAITool.get("codex")
-        with pytest.warns(UserWarning, match="Translating model"):
-            cmd = adapter.build_launch_command(model="claude-opus-4.6")
-        idx = cmd.index("--model")
-        assert cmd[idx + 1] == "gpt-6-sol"
-
-    def test_effort_biased_when_translating_to_codex(self) -> None:
+class TestLaunchModelNames:
+    @pytest.mark.parametrize(
+        ("tool", "model"),
+        [("claude", "opus"), ("claude", "gpt-6-sol"), ("codex", "claude-sonnet-4.6")],
+    )
+    def test_passes_model_and_effort_to_tool(self, tool: str, model: str) -> None:
         from crossby.models.ai import EffortLevel
 
-        adapter = AbstractAITool.get("codex")
-        # Sonnet HIGH should bump to XHIGH on the Codex side per family
-        # bias. The bumped value flows through to the model_reasoning_effort
-        # config arg.
-        with pytest.warns(UserWarning, match=r"effort high → xhigh"):
-            cmd = adapter.build_launch_command(
-                model="claude-sonnet-4.6",
-                effort=EffortLevel.HIGH,
-            )
-        joined = " ".join(cmd)
-        assert "xhigh" in joined
-
-    def test_codex_model_translated_for_claude(self) -> None:
-        adapter = AbstractAITool.get("claude")
-        with pytest.warns(UserWarning, match="Translating model"):
-            cmd = adapter.build_launch_command(model="gpt-6-sol")
-        idx = cmd.index("--model")
-        # gpt-6-sol reverse-maps to claude-opus-5.6, which
-        # normalize_model_format dashes for the Claude CLI.
-        assert cmd[idx + 1] == "claude-opus-5-6"
+        cmd = AbstractAITool.get(tool).build_launch_command(model=model, effort=EffortLevel.HIGH)
+        assert cmd[cmd.index("--model") + 1] == model
+        if tool == "codex":
+            assert 'model_reasoning_effort="high"' in cmd
+        else:
+            assert cmd[cmd.index("--effort") + 1] == "high"
 
     @pytest.mark.parametrize(
         ("model", "cli_id"),
@@ -671,3 +640,23 @@ class TestCrossProviderModelTranslation:
             cmd = adapter.build_launch_command(model="o1-mini")
         idx = cmd.index("--model")
         assert cmd[idx + 1] == "o1-mini"
+
+
+@pytest.mark.parametrize("tool", ["claude", "codex"])
+@pytest.mark.parametrize("question", [None, "where am I?"])
+def test_session_context_does_not_submit_a_turn(tool: str, question: str | None) -> None:
+    import tomllib
+
+    context = 'Read "here"\nCurrent folder 📁'
+    command = AbstractAITool.get(tool).build_launch_command(
+        instructions=context, initial_message=question
+    )
+    assert command.pop(0) == tool
+    if question:
+        assert command.pop(0) == question
+    flag, value = command
+    if tool == "claude":
+        assert (flag, value) == ("--append-system-prompt", context)
+    else:
+        assert flag == "-c"
+        assert tomllib.loads(value) == {"developer_instructions": context}

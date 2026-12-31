@@ -13,6 +13,7 @@ import pytest
 
 from crossby.ai_tools.base import AbstractAITool
 from crossby.ai_tools.headless import (
+    HeadlessAdapterContractError,
     HeadlessCleanupHooks,
     HeadlessPreflightError,
     HeadlessRequestError,
@@ -270,11 +271,14 @@ def test_success_dispatches_ordered_events_and_one_terminal(tmp_path: Path) -> N
     def run(context: HeadlessRuntimeContext) -> HeadlessSessionResult:
         context.emit(HeadlessEventKind.STARTED)
         context.emit(HeadlessEventKind.PROGRESS, message="working")
-        return context.complete(
+        result = context.complete(
             final_text="done",
             exit_code=0,
             session_id="session-1",
         )
+        with pytest.raises(HeadlessAdapterContractError):
+            context.complete(final_text="late result")
+        return result
 
     result = FakeHeadlessAdapter(run).run_headless_session(
         _request(tmp_path),

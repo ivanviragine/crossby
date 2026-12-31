@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
 
 from crossby.utils import versioning
+from tests.fixtures.descendant import spawning_command
 
 
 class TestParseSemver:
@@ -132,67 +132,18 @@ class TestDetectBinaryVersion:
         assert versioning.detect_binary_version_info("x") is None
 
     @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process-group contract")
-    def test_successful_probe_kills_detached_helper(self, tmp_path: Path) -> None:
-        marker = tmp_path / "helper-survived"
+    @pytest.mark.parametrize("stall", [False, True])
+    def test_probe_kills_detached_helper(self, tmp_path: Path, stall: bool) -> None:
         probe = tmp_path / "version-probe"
-        child_code = (
-            "import pathlib,time; "
-            "time.sleep(0.5); "
-            f"pathlib.Path({str(marker)!r}).write_text('alive', encoding='utf-8')"
-        )
-        probe.write_text(
-            "\n".join(
-                [
-                    f"#!{sys.executable}",
-                    "import subprocess, sys",
-                    "subprocess.Popen(",
-                    f"    [sys.executable, '-c', {child_code!r}],",
-                    "    stdin=subprocess.DEVNULL,",
-                    "    stdout=subprocess.DEVNULL,",
-                    "    stderr=subprocess.DEVNULL,",
-                    ")",
-                    "print('probe 1.2.3')",
-                ]
-            ),
-            encoding="utf-8",
-        )
-        probe.chmod(0o755)
-
-        assert versioning.detect_binary_version(str(probe)) == (1, 2, 3)
-        time.sleep(0.8)
-        assert not marker.exists()
-
-    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process-group contract")
-    def test_timed_out_probe_kills_detached_helper(self, tmp_path: Path) -> None:
-        marker = tmp_path / "timeout-helper-survived"
-        probe = tmp_path / "slow-version-probe"
-        child_code = (
-            "import pathlib,time; "
-            "time.sleep(0.5); "
-            f"pathlib.Path({str(marker)!r}).write_text('alive', encoding='utf-8')"
-        )
-        probe.write_text(
-            "\n".join(
-                [
-                    f"#!{sys.executable}",
-                    "import subprocess, sys, time",
-                    "subprocess.Popen(",
-                    f"    [sys.executable, '-c', {child_code!r}],",
-                    "    stdin=subprocess.DEVNULL,",
-                    "    stdout=subprocess.DEVNULL,",
-                    "    stderr=subprocess.DEVNULL,",
-                    ")",
-                    "print('probe 1.2.3', flush=True)",
-                    "time.sleep(30)",
-                ]
-            ),
-            encoding="utf-8",
-        )
-        probe.chmod(0o755)
-
-        assert versioning.detect_binary_version_info(str(probe), timeout_seconds=0.1) is None
-        time.sleep(0.8)
-        assert not marker.exists()
+        with spawning_command(tmp_path, stall=stall) as program:
+            probe.write_text(program, encoding="utf-8")
+            probe.chmod(0o755)
+            if stall:
+                assert (
+                    versioning.detect_binary_version_info(str(probe), timeout_seconds=0.5) is None
+                )
+            else:
+                assert versioning.detect_binary_version(str(probe)) == (1, 2, 3)
 
 
 class TestProbeBinaryVersion:

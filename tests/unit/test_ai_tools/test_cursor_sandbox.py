@@ -21,10 +21,10 @@ def test_default_sandbox_mapping(sandbox: bool, value: str) -> None:
     ]
 
 
-@pytest.mark.parametrize("sandbox", [True, False])
-def test_sandbox_is_orthogonal_to_autonomy(sandbox: bool) -> None:
+@pytest.mark.parametrize("sandbox", [None, True, False])
+def test_sandbox_is_orthogonal_to_autonomy(sandbox: bool | None) -> None:
     adapter = CursorAdapter()
-    suffix = ["--sandbox", "enabled" if sandbox else "disabled"]
+    suffix = [] if sandbox is None else ["--sandbox", "enabled" if sandbox else "disabled"]
 
     assert adapter.build_launch_command(accept_edits=True, sandbox=sandbox) == ["agent", *suffix]
     with patch("crossby.utils.versioning.detect_binary_version", return_value=(2026, 9, 2)):

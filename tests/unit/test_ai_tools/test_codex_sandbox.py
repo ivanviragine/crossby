@@ -135,8 +135,6 @@ class TestWorktreeLaunch:
             "--sandbox",
             "workspace-write",
             *wt.metadata_add_dir_args,
-            "-c",
-            "sandbox_workspace_write.network_access=false",
         ]
 
     def test_single_sandbox_before_add_dir(self, wt: Worktree) -> None:
@@ -159,6 +157,7 @@ class TestWorktreeLaunch:
         assert "--sandbox" in cmd
         assert "--add-dir" in cmd
         assert str(wt.common.resolve()) in cmd
+        assert not any("network_access=" in arg for arg in cmd)
 
     @pytest.mark.parametrize("network", [True, False])
     def test_network_pin_reflects_flag(self, wt: Worktree, network: bool) -> None:
@@ -183,19 +182,20 @@ class TestWorktreeLaunch:
 
 
 class TestNetworkForcesWorkspaceWrite:
-    def test_network_non_worktree_forces_sandbox(self) -> None:
-        cmd = CodexAdapter().build_launch_command(network_access=True)
+    @pytest.mark.parametrize("network", [True, False])
+    def test_network_non_worktree_forces_sandbox(self, network: bool) -> None:
+        cmd = CodexAdapter().build_launch_command(network_access=network)
         assert cmd == [
             "codex",
             "--sandbox",
             "workspace-write",
             "-c",
-            "sandbox_workspace_write.network_access=true",
+            f"sandbox_workspace_write.network_access={str(network).lower()}",
         ]
 
-    def test_trusted_dir_non_worktree_pins_network_off(self) -> None:
+    def test_trusted_dir_non_worktree_inherits_network(self) -> None:
         cmd = CodexAdapter().build_launch_command(trusted_dirs=["/tmp/plan"])
-        assert "sandbox_workspace_write.network_access=false" in cmd
+        assert not any("network_access=" in arg for arg in cmd)
 
 
 class TestResume:
@@ -212,12 +212,12 @@ class TestResume:
     def test_worktree_resume_grants_roots_approval_neutral(self, wt: Worktree) -> None:
         cmd = CodexAdapter().build_resume_command("sid", working_dir=wt.path)
         assert cmd is not None
-        # Sandbox + --add-dir metadata + network pin, but NO injected approval flag.
+        # The metadata grant preserves the network and approval settings.
         assert cmd[:3] == ["codex", "resume", "sid"]
         assert "--sandbox" in cmd
         assert "--add-dir" in cmd
         assert str(wt.common.resolve()) in cmd
-        assert "sandbox_workspace_write.network_access=false" in cmd
+        assert not any("network_access=" in arg for arg in cmd)
         assert "-a" not in cmd
         assert "never" not in cmd
 

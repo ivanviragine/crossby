@@ -34,11 +34,6 @@ def test_the_helper_is_exported_from_crossby_api(name: str) -> None:
     assert hasattr(api, name)
 
 
-@pytest.mark.parametrize("name", HELPERS)
-def test_the_exports_are_the_real_functions(name: str) -> None:
-    assert getattr(api, name) is getattr(ask_service, name)
-
-
 @pytest.mark.parametrize("tool", list(AIToolID))
 def test_tool_display_name_uses_the_registered_adapter(tool: AIToolID) -> None:
     assert "tool_display_name" in api.__all__

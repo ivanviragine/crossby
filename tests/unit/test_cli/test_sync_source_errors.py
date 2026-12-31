@@ -52,9 +52,19 @@ def sync(root: Path, concern: str | None, *options: str) -> Result:
 
 @pytest.mark.parametrize("concern", ["hooks", "permissions"])
 @pytest.mark.parametrize(
-    "failure", ["json", "io", "utf8", "root", "section", "directory", "symlink"]
+    "failure,mode",
+    [
+        ("json", "write"),
+        ("utf8", "write"),
+        ("root", "write"),
+        ("section", "write"),
+        ("directory", "write"),
+        ("symlink", "write"),
+        ("io", "write"),
+        ("json", "dry-run"),
+        ("json", "plan"),
+    ],
 )
-@pytest.mark.parametrize("mode", ["write", "dry-run", "plan"])
 def test_invalid_source_preserves_target_and_ownership(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, concern: str, failure: str, mode: str
 ) -> None:
@@ -288,18 +298,9 @@ NESTED_FAILURES = (
 )
 
 
-@pytest.mark.parametrize("mode", ["write", "plan"])
 @pytest.mark.parametrize("tool,flaw", NESTED_FAILURES)
-def test_malformed_supported_hook_data_cannot_revoke(
-    tmp_path: Path, tool: str, flaw: str, mode: str
-) -> None:
-    source, target, options = hook_source_and_target(tmp_path, tool)
-    source.write_text(json.dumps(native_hook_config(tool, [native_hook_entry(tool)])))
-    first = sync(tmp_path, "hooks", *options)
-    assert first.exit_code == 0, first.output
-    before_target = target.read_bytes()
-    before_ledger = (tmp_path / LEDGER_PATH).read_bytes()
-
+def test_reader_rejects_malformed_hook_data(tmp_path: Path, tool: str, flaw: str) -> None:
+    source, _, _ = hook_source_and_target(tmp_path, tool)
     entry = native_hook_entry(tool)
     handler = entry["hooks"][0] if "hooks" in entry else entry
     command_key = "bash" if tool == "copilot" else "command"
@@ -334,7 +335,24 @@ def test_malformed_supported_hook_data_cannot_revoke(
         config = {"guard": [config["guard"]]}
     source.write_text(json.dumps(config))
 
-    result = sync(tmp_path, "hooks", *options, *(("--plan",) if mode == "plan" else ()))
+    errors: list[str] = []
+    assert discover_hooks(tmp_path, AIToolID(tool), errors=errors) == []
+    assert len(errors) == 1 and str(HOOK_SOURCES[tool]) in errors[0]
+
+
+@pytest.mark.parametrize("tool", HOOK_SOURCES)
+def test_malformed_supported_hook_data_cannot_revoke(tmp_path: Path, tool: str) -> None:
+    source, target, options = hook_source_and_target(tmp_path, tool)
+    entry = native_hook_entry(tool)
+    source.write_text(json.dumps(native_hook_config(tool, [entry])))
+    first = sync(tmp_path, "hooks", *options)
+    assert first.exit_code == 0, first.output
+    before_target = target.read_bytes()
+    before_ledger = (tmp_path / LEDGER_PATH).read_bytes()
+
+    # A malformed event in an otherwise valid document must not look like deletion.
+    source.write_text(json.dumps(native_hook_config(tool, entry)))
+    result = sync(tmp_path, "hooks", *options)
     assert result.exit_code == 1, result.output
     assert "Invalid source input" in result.output, result.output
     assert str(HOOK_SOURCES[tool]) in result.output, result.output

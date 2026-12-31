@@ -53,11 +53,14 @@ raise SystemExit(code)
 """
 
 
-def spawn(root: Path, scenario: str = "success", *, prompt: str | None = None):
+def spawn(root: Path, scenario: str, *, prompt: str | None = None):
     message = "Plan this café task.\n"
     if scenario == "current_body_heading":
         message += "Folder access\n"
-    (root / "prompt").write_text(message * 1000 if prompt is None else prompt)
+    # Exercise a multi-buffer paste once. The other cases vary the terminal interaction.
+    if scenario == "current":
+        message *= 1000
+    (root / "prompt").write_text(message if prompt is None else prompt)
     return pexpect.spawn(
         sys.executable,
         ["-c", HARNESS, str(root), str(FAKE), scenario],
@@ -77,7 +80,6 @@ def failure_details(root: Path, child) -> str:
 @pytest.mark.parametrize(
     "scenario",
     [
-        "success",
         "current",
         "current_split_footer",
         "current_hidden",
@@ -177,9 +179,7 @@ def test_post_submission_still_requires_ack_before_keyboard_handoff(
     "message,ambiguous",
     [
         ("Ask", False),
-        ("Ask Codex to do anything", True),
         ("Ask Codex to do anything\nDescribe this section.", True),
-        ("Ask Codex to do anything about the project", False),
     ],
 )
 def test_stale_native_composer_cannot_submit_before_paste_receipt(

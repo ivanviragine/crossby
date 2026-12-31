@@ -20,6 +20,3 @@ recipes:
   defaults:
     implementation_review: {runner: wade, max_rounds: 10}
     pr_review: {runner: github, bots: [coderabbit, codex]}
-knowledge:
-  enabled: true
-  path: KNOWLEDGE.md

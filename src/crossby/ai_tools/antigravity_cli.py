@@ -1186,7 +1186,7 @@ class AntigravityCLIAdapter(AbstractAITool):
         session_id: str,
         *,
         working_dir: Path | None = None,
-        network_access: bool = False,
+        network_access: bool | None = None,
         sandbox: bool = True,
     ) -> list[str] | None:
         """Resume a specific Antigravity CLI conversation by ID.

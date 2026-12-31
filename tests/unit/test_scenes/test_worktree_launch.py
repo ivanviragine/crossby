@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -29,8 +30,10 @@ def git(root: Path, *args: str) -> str:
     return subprocess.check_output(["git", "-C", str(root), *args], env=env, text=True).strip()
 
 
-@pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+@pytest.fixture(scope="module")
+def seed_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Create the initial commit once. Each test gets its own files and Git metadata."""
+    tmp_path = tmp_path_factory.mktemp("seed")
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q")
@@ -55,7 +58,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
         "scenes": {
             "review": {
                 "isolation": "worktree",
-                "inject": {"skills": {"review": str(source)}},
+                "inject": {"skills": {"review": "../review-source"}},
                 "mcp": {"include": ["keep"]},
             }
         },
@@ -63,6 +66,13 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     (repo / ".crossby.yml").write_text(yaml.safe_dump(config))
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "fixture")
+    return tmp_path
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seed_project: Path) -> dict[str, Path]:
+    repo = shutil.copytree(seed_project / "repo", tmp_path / "repo", symlinks=True)
+    source = shutil.copytree(seed_project / "review-source", tmp_path / "review-source")
     binaries = tmp_path / "bin"
     binaries.mkdir()
     stub = binaries / "claude"

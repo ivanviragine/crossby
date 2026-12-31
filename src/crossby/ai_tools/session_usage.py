@@ -7,21 +7,23 @@ invocation. No reader selects a recent session or estimates usage from context.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from io import StringIO
 from itertools import islice
 from pathlib import Path
 from typing import Any, TypeGuard
 from uuid import UUID
 
 from crossby.ai_tools.headless_cli import optional_int
-from crossby.ai_tools.plan_process import read_text_bounded, run_captured
+from crossby.ai_tools.plan_process import run_captured
 from crossby.models.ai import AIToolID, TokenUsage
 
-_LIMIT = 16 * 1024 * 1024
+logger = logging.getLogger(__name__)
 _FIELDS = ("total_tokens", "input_tokens", "output_tokens", "cached_tokens")
 
 
@@ -77,34 +79,40 @@ def _sum_usage(usages: list[TokenUsage], session_id: str) -> TokenUsage | None:
     return TokenUsage(**metrics, session_id=session_id)
 
 
-def _jsonl(text: str) -> list[dict[str, Any]]:
-    result = []
-    for line in text.splitlines():
+def _jsonl(
+    lines: str | Iterable[str], *, skip_non_objects: bool = False
+) -> Iterator[dict[str, Any]]:
+    for line in StringIO(lines) if isinstance(lines, str) else lines:
         if line.strip():
             record = json.loads(line)
             if not isinstance(record, dict):
+                if skip_non_objects:
+                    continue
                 raise ValueError("Expected native JSONL objects")
-            result.append(record)
-    return result
+            yield record
 
 
 def claude_usage(
-    text: str, *, session_id: str | None = None, working_dir: Path | None = None
+    text: str | Iterable[str],
+    *,
+    session_id: str | None = None,
+    working_dir: Path | None = None,
+    plan: bool = False,
 ) -> TokenUsage | None:
-    rows = [
-        row
-        for row in _jsonl(text)
-        if row.get("type") == "assistant" and row.get("isSidechain") is not True
-    ]
-    identities = {row.get("sessionId") for row in rows if _uuid(row.get("sessionId"))}
-    if session_id is None:
-        if len(identities) != 1:
-            return None
-        session_id = identities.pop()
+    supplied_id = session_id is not None
     snapshots: dict[str, TokenUsage] = {}
-    for row in rows:
-        if row.get("sessionId") != session_id:
+    for row in _jsonl(text, skip_non_objects=plan):
+        if row.get("type") != "assistant" or row.get("isSidechain") is True:
             continue
+        identity = row.get("sessionId")
+        if not _uuid(identity):
+            continue
+        if session_id is None:
+            session_id = identity
+        if identity != session_id:
+            if supplied_id:
+                continue
+            return None
         if working_dir is not None and not _same_directory(row.get("cwd"), working_dir):
             continue
         message = row.get("message")
@@ -121,32 +129,40 @@ def claude_usage(
             else None
         )
         # Streaming revisions share a message ID; retain the last snapshot.
-        snapshots[message["id"]] = usage or TokenUsage()
-    assert session_id is not None
+        if usage is not None or not plan:
+            snapshots[message["id"]] = usage or TokenUsage()
+    if not snapshots or session_id is None:
+        return None
+    if plan:
+        # Plan accounting historically reports each available metric independently.
+        counts = {}
+        for field in _FIELDS:
+            values = [getattr(item, field) for item in snapshots.values()]
+            reported = [value for value in values if value is not None]
+            counts[field] = sum(reported) if reported else None
+        return TokenUsage(**counts, session_id=session_id)
     return _sum_usage(list(snapshots.values()), session_id)
 
 
 def codex_usage(
-    text: str, *, session_id: str | None = None, working_dir: Path | None = None
+    text: str | Iterable[str], *, session_id: str | None = None, working_dir: Path | None = None
 ) -> TokenUsage | None:
-    rows = _jsonl(text)
-    candidates = [row.get("payload") for row in rows if row.get("type") == "session_meta"]
-    metadata = [meta for meta in candidates if isinstance(meta, dict)]
-    if not metadata or len(metadata) != len(candidates):
-        return None
-    identities = {meta.get("id") for meta in metadata if isinstance(meta, dict)}
-    if len(identities) != 1:
-        return None
-    identity = next(iter(identities))
-    if not _uuid(identity) or (session_id is not None and identity != session_id):
-        return None
-    if working_dir is not None and any(
-        not _same_directory(meta.get("cwd"), working_dir) for meta in metadata
-    ):
-        return None
+    identity = None
     latest = None
-    for row in rows:
+    for row in _jsonl(text):
         payload = row.get("payload")
+        if row.get("type") == "session_meta":
+            if not isinstance(payload, dict):
+                return None
+            current = payload.get("id")
+            if not _uuid(current) or (session_id is not None and session_id != current):
+                return None
+            if identity is not None and identity != current:
+                return None
+            if working_dir is not None and not _same_directory(payload.get("cwd"), working_dir):
+                return None
+            identity = current
+            continue
         if row.get("type") != "event_msg" or not isinstance(payload, dict):
             continue
         info = payload.get("info")
@@ -157,6 +173,8 @@ def codex_usage(
             latest = _reported(
                 values, ("total_tokens", "input_tokens", "output_tokens", "cached_input_tokens")
             )
+    if identity is None:
+        return None
     if latest is not None:
         latest.session_id = identity
     return latest
@@ -224,6 +242,29 @@ def grok_usage(text: str, *, session_id: str | None = None) -> TokenUsage | None
     return usage
 
 
+def read_native_log(
+    path: Path,
+    tool: AIToolID,
+    *,
+    session_id: str | None = None,
+    working_dir: Path | None = None,
+    plan: bool = False,
+) -> TokenUsage | None:
+    """Stream one native JSONL file, never including transcript data in warnings."""
+    try:
+        if not path.is_file():
+            raise OSError("not a file")
+        with path.open(encoding="utf-8-sig") as lines:
+            if tool is AIToolID.CLAUDE:
+                return claude_usage(
+                    lines, session_id=session_id, working_dir=working_dir, plan=plan
+                )
+            return codex_usage(lines, session_id=session_id, working_dir=working_dir)
+    except (OSError, ValueError, TypeError):
+        logger.warning("Could not read usage from %s", path)
+        return None
+
+
 def read_session_usage(
     tool: AIToolID, binary: str, session_id: str, working_dir: Path
 ) -> TokenUsage:
@@ -260,17 +301,14 @@ def read_session_usage(
             if not root.is_absolute():
                 return empty
             paths = list(islice((root / "projects").glob(f"*/{session_id}.jsonl"), 2))
-            reader = claude_usage
         else:
             root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
             if not root.is_absolute():
                 return empty
             paths = list(islice((root / "sessions").rglob(f"rollout-*-{session_id}.jsonl"), 2))
-            reader = codex_usage
         if len(paths) != 1:
             return empty
-        text = read_text_bounded(paths[0], limit=_LIMIT)
-        usage = reader(text, session_id=session_id, working_dir=cwd)
+        usage = read_native_log(paths[0], tool, session_id=session_id, working_dir=cwd)
         if usage is not None:
             usage.raw_transcript_path = paths[0]
         return usage or empty
@@ -291,19 +329,16 @@ def parse_provider_transcript(path: Path, tool: AIToolID) -> TokenUsage:
     usage = None
     try:
         if not path.is_file():
-            return TokenUsage(raw_transcript_path=path)
+            raise OSError("not a file")
         with path.open("rb") as stream:
             prefix = stream.read(4096).decode("utf-8-sig", errors="replace")
         if prefix.lstrip().startswith("{"):
-            text = read_text_bounded(path, limit=_LIMIT).lstrip("\ufeff")
-            if tool is AIToolID.CLAUDE:
-                usage = claude_usage(text)
-            elif tool is AIToolID.CODEX:
-                usage = codex_usage(text)
+            if tool in (AIToolID.CLAUDE, AIToolID.CODEX):
+                usage = read_native_log(path, tool)
             elif tool is AIToolID.GROK:
-                usage = grok_usage(text)
+                usage = grok_usage(path.read_text(encoding="utf-8-sig"))
             elif tool is AIToolID.OPENCODE:
-                usage = opencode_usage(text)
+                usage = opencode_usage(path.read_text(encoding="utf-8-sig"))
         else:
             text = read_transcript_excerpt(path)
             if tool is AIToolID.CLAUDE:
@@ -325,7 +360,7 @@ def parse_provider_transcript(path: Path, tool: AIToolID) -> TokenUsage:
             if usage is not None:
                 usage.session_id = _extract_session_id(text)
     except (OSError, UnicodeError, ValueError, TypeError):
-        pass
+        logger.warning("Could not read usage from %s", path)
     usage = usage or TokenUsage()
     usage.raw_transcript_path = path
     return usage

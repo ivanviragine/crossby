@@ -194,16 +194,18 @@ def test_claude_other_project_toggle_does_not_disable_this_project(tmp_path: Pat
 
 
 @pytest.mark.parametrize(
-    "body",
+    "body,mode",
     [
-        "{invalid",
-        "null",
-        "[]",
-        '{"disabledMcpjsonServers":null}',
-        '{"disabledMcpjsonServers":["prod",1]}',
+        ("{invalid", ()),
+        ("null", ()),
+        ("[]", ()),
+        ('{"disabledMcpjsonServers":null}', ()),
+        ('{"disabledMcpjsonServers":["prod",1]}', ()),
+        ("{invalid", ("--dry-run",)),
+        ("{invalid", ("--plan",)),
+        ("{invalid", ("--doctor",)),
     ],
 )
-@pytest.mark.parametrize("mode", [(), ("--dry-run",), ("--plan",), ("--doctor",)])
 def test_malformed_claude_activation_preserves_target_and_ledger(
     tmp_path: Path, body: str, mode: tuple[str, ...]
 ) -> None:

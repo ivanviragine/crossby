@@ -360,22 +360,29 @@ class CrossbyConfig(BaseModel):
                 return cmd_config.tool
         return self.ai.default_tool
 
-    def get_model(self, command: str | None = None) -> str | None:
-        """Get the model for a command, with fallback chain.
-
-        Fallback: command-specific model → ai.default_model → None.
-        """
-        if command and command in self.ai.commands:
-            cmd_config = self.ai.commands[command]
-            if cmd_config.model:
-                return cmd_config.model
+    def get_model(
+        self,
+        command: str | None = None,
+        *,
+        tool: str | None = None,
+        complexity: str | None = None,
+    ) -> str | None:
+        """Resolve the command, tier and default for the tool that will run."""
+        tool = tool or self.get_ai_tool(command)
+        choice = self.ai.commands.get(command) if command else None
+        if choice and choice.model and (not choice.tool or choice.tool == tool):
+            return choice.model
+        if tool and complexity and (model := self.get_complexity_model(tool, complexity)):
+            return model
+        if self.ai.default_tool and self.ai.default_tool != tool:
+            return None
         return self.ai.default_model
 
     def get_complexity_model(self, tool: str, complexity: str) -> str | None:
         """Get model ID for a tool + complexity combination."""
         mapping = self.models.get(tool)
-        if mapping:
-            return getattr(mapping, complexity, None)
+        if mapping and not complexity.endswith("_effort"):
+            return mapping.model_dump().get(complexity)
         return None
 
     def get_complexity_effort(self, tool: str, complexity: str) -> str | None:

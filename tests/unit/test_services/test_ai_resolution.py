@@ -24,15 +24,53 @@ from crossby.services.ai_resolution import (
 class TestResolveModelStrict:
     """Tests for resolve_model() strict mode."""
 
-    def test_strict_incompatible_raises(self) -> None:
-        config = CrossbyConfig()
-        with pytest.raises(ValueError, match="not compatible with claude"):
-            resolve_model("gpt-4o", config, tool="claude", strict=True)
+    @pytest.mark.parametrize("model", ["opus", "private/model", "gpt-4o"])
+    @pytest.mark.parametrize("strict", [True, False])
+    def test_resolves_literal_name(self, model: str, strict: bool) -> None:
+        assert resolve_model(model, CrossbyConfig(), tool="claude", strict=strict) == model
 
-    def test_nonstrict_incompatible_returns_none(self) -> None:
-        config = CrossbyConfig()
-        result = resolve_model("gpt-4o", config, tool="claude", strict=False)
-        assert result is None
+    @pytest.mark.parametrize("paired", [True, False])
+    def test_only_shared_aliases_follow_tool_switch(self, paired: bool) -> None:
+        tool = "claude" if paired else None
+        config = CrossbyConfig.model_validate(
+            {
+                "ai": {
+                    "default_tool": tool,
+                    "default_model": "custom-model",
+                    "commands": {"plan": {"tool": tool, "model": "custom-planner"}},
+                }
+            }
+        )
+        for command in ("plan", "default"):
+            expected = None if paired else config.get_model(command)
+            assert resolve_model(None, config, command, tool="codex") == expected
+            assert resolve_model(None, config, command, tool="claude") == config.get_model(command)
+        assert resolve_model("opus", config, tool="codex", strict=True) == "opus"
+
+    def test_command_tool_uses_only_matching_or_shared_fallback(self) -> None:
+        config = CrossbyConfig.model_validate(
+            {
+                "ai": {
+                    "default_tool": "claude",
+                    "default_model": "opus",
+                    "commands": {"plan": {"tool": "codex"}},
+                }
+            }
+        )
+        assert config.get_model("plan") is None
+        assert resolve_model(None, config, "plan") is None
+        config.ai.default_tool = None
+        assert resolve_model(None, config, "plan") == "opus"
+
+    def test_effort_is_not_a_model_after_switching_tools(self) -> None:
+        config = CrossbyConfig.model_validate(
+            {
+                "ai": {"commands": {"plan": {"tool": "claude", "model": "opus"}}},
+                "models": {"codex": {"complex": "private", "complex_effort": "high"}},
+            }
+        )
+        assert resolve_model(None, config, tool="codex", complexity="complex_effort") is None
+        assert resolve_model(None, config, tool="codex", complexity="complex") == "private"
 
     def test_strict_compatible_returns_model(self) -> None:
         config = CrossbyConfig()
@@ -165,10 +203,6 @@ class TestResolveAcceptEdits:
     def test_default_false(self) -> None:
         assert resolve_accept_edits(None, CrossbyConfig()) is False
 
-    def test_unsupported_tool_is_not_dropped(self) -> None:
-        # Unlike yolo, accept-edits is passed through (builder degrades it).
-        assert resolve_accept_edits(True, CrossbyConfig()) is True
-
 
 class TestResolveAuto:
     """resolve_auto() fallback chain mirrors resolve_accept_edits()."""
@@ -213,12 +247,11 @@ class TestConfirmAiSelectionToolSwitch:
         # Scripted prompts.select answers, in call order:
         #   1 -> confirm menu: "Change AI tool"
         #   1 -> tool picker:  codex (index 1 of [claude, codex])
-        #   0 -> model picker: first codex model
         #   0 -> confirm menu: "Proceed"
-        answers = iter([1, 1, 0, 0])
+        answers = iter([1, 1, 0])
         monkeypatch.setattr("crossby.ui.prompts.select", lambda *_a, **_k: next(answers))
 
-        tool, _model, _effort, accept_edits, auto, _yolo = confirm_ai_selection(
+        tool, model, _effort, accept_edits, auto, _yolo = confirm_ai_selection(
             "claude",
             "claude-sonnet-4-5",
             tool_explicit=False,
@@ -233,6 +266,7 @@ class TestConfirmAiSelectionToolSwitch:
             yolo_explicit=True,
         )
 
+        assert model == "claude-sonnet-4-5"
         # Codex lacks classifier auto but supports accept-edits: an enabled auto
         # request must downgrade to accept-edits, not silently drop to default
         # prompting.

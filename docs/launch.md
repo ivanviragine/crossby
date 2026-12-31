@@ -4,6 +4,8 @@
 autonomy options may degrade when a tool lacks an exact equivalent; native plan
 mode is stricter and fails before launch when Crossby cannot guarantee it.
 
+On a terminal, Crossby asks only about missing choices the tool supports. Save a tool, model, effort and autonomy mode in a profile or in your AI settings to launch directly. A saved `false` counts as a choice.
+
 ## Grok Build and legacy Cursor
 
 Interactive usage is separate from launch/resume. See the [accounting coverage
@@ -39,16 +41,15 @@ for the files Crossby reads and writes under the `cursor` ID.
 
 Library consumers can choose sandbox confinement independently from autonomy by passing the keyword-only `sandbox=` argument to an adapter's `launch()`, `build_launch_command()`, or `build_resume_command()` method. This is an adapter API only; there is no `crossby launch` CLI flag or persisted config field for it.
 
-| Adapter | `sandbox=True` (default) | `sandbox=False` |
-| --- | --- | --- |
-| Codex | Preserves the existing conditional `workspace-write` composition described below | `--sandbox danger-full-access` |
-| Grok Build / legacy Cursor | `--sandbox enabled` | `--sandbox disabled` |
-| All others | No sandbox-selection flag | No sandbox-selection flag |
+| Adapter | Omitted | `sandbox=True` | `sandbox=False` |
+| --- | --- | --- | --- |
+| Codex | Conditional `workspace-write` as described below | Same as omitted | `--sandbox danger-full-access` |
+| Grok Build | Enabled | `--sandbox enabled` | `--sandbox disabled` |
+| Legacy Cursor | Your Cursor setting | `--sandbox enabled` | `--sandbox disabled` |
+| All others | No flag | No flag | No flag |
 
-Sandbox selection and tool approvals are independent. Grok Build and legacy
-Cursor both receive an explicit sandbox setting. The `sandboxes_writes`
-capability describes the adapter's usual confinement. Check the selected
-setting for any individual invocation.
+Sandbox selection and tool approvals are independent. Managed reviews and
+plan collectors still use their own explicit settings.
 
 ## Autonomy modes
 
@@ -79,39 +80,25 @@ Per-tool mappings include Grok Build 2.0.9 and the legacy Cursor CLI.
 
 > Codex's old `--approval-mode auto-edit` was **removed** in the Rust CLI — crossby never emits it. Codex CLI 0.152 also removed the per-command `untrusted` approval policy, so Codex accept-edits maps to `-a on-request` (Codex's native "Auto" posture): the agent runs edits **and** commands freely inside the `workspace-write` sandbox and prompts you only before an action that would **escape** it (network, writes outside the workspace). Unlike the other tools, Codex's safety boundary here is the OS sandbox, not a per-command prompt — see the "Codex sandbox: linked worktrees & `--network`" section below. `--approve-for-me` is deliberately avoided (it would route even those escapes through automatic review with no prompt at all). Note Cursor CLI's default *is* accept-edits (the inverse of the Cursor IDE default), so `--accept-edits` is honored with no extra flag and no warning.
 
-## Cross-provider model translation
+## Starting an idle terminal
 
-`crossby launch` translates model ids across families when the target tool wouldn't accept the source family natively:
+For Claude Code and Codex, pass `instructions=` to `launch()` or `build_launch_command()` to provide session context without submitting a question. This appends to Claude’s system prompt or sets Codex’s `developer_instructions` for this launch. Project instruction files still load. Add `prompt=` to `launch()` or `initial_message=` to the command builder to send one first question.
 
-```bash
-# Pass a Claude model id to Codex — translated to gpt-6-luna under the hood
-crossby launch --tool codex --model claude-sonnet-5.6 --effort high
-# → codex --model gpt-6-luna -c model_reasoning_effort=xhigh
-```
+## Model names and aliases
 
-Sonnet shifts effort up one tier (low→medium, medium→high, high→xhigh). When translating back to Sonnet, Crossby picks the lowest effort that maps to the given Codex tier. Crossby emits a `UserWarning` for translations. Pass a native model ID to avoid the warning.
+Use the name your tool accepts, including aliases like `crossby launch --tool claude --model opus` or a custom provider ID. Crossby leaves model selection and validation to the tool. Family mappings still apply when syncing configurations.
+
+When you switch tools, a model saved with a different tool in defaults, a command or a profile stays with that tool. A model saved without a tool is shared. An explicit `--model` always wins.
 
 Use [Claude Code 2.1.354 or later](https://code.claude.com/docs/en/model-config) for Sonnet 5.6 and Opus 5.6. Crossby stores `claude-sonnet-5.6` and `claude-opus-5.6` and passes `claude-sonnet-5-6` and `claude-opus-5-6` to Claude Code.
 
 [OpenCode](https://opencode.ai/docs/models/) uses provider-qualified IDs. For example, use `anthropic/claude-sonnet-5-6` with Anthropic or `opencode/claude-opus-5-6` with [OpenCode Console](https://opencode.ai/docs/console/models/). Check `opencode models` for the providers connected to your project.
 
-The GPT-6 targets need a current Codex CLI: with ChatGPT sign-in, Codex 0.154 rejects `gpt-6-sol` as unsupported, while 0.156.1 accepts it. Run `npm i -g @openai/codex@latest` if a translated launch fails that way.
-
-When launching Claude Code with a Codex model, Crossby uses the following defaults.
-
-| Codex model | Claude Code model |
-| --- | --- |
-| `gpt-6.1-terra`, `gpt-6-luna`, `gpt-5.6-luna` | `claude-sonnet-5.6` |
-| `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6-sol` | `claude-opus-5.6` |
-| `gpt-6.3-astra`, `gpt-6.2-astra` | `claude-fable-5.2` |
-| `gpt-6-astra` | `claude-fable-5.1` |
-
-The balanced model `gpt-6.1-terra` requires Codex CLI 0.159.0 or later. Use `gpt-6.3-astra` only when it appears in your plan's `/model` list. After [Codex retired GPT-5.6 Sol and Terra](https://learn.chatgpt.com/docs/models) on December 2, 2026, Crossby switched its Codex fallbacks to `gpt-6.2-sol` and `gpt-6.1-terra`. Stored configurations that name the retired models still translate to Claude.
+The balanced model `gpt-6.1-terra` requires Codex CLI 0.159.0 or later. Use `gpt-6.3-astra` only when it appears in your plan's `/model` list. After [Codex retired GPT-5.6 Sol and Terra](https://learn.chatgpt.com/docs/models) on December 2, 2026, Crossby switched its Codex fallbacks to `gpt-6.2-sol` and `gpt-6.1-terra`. Sync can still translate stored configurations that name the retired models to Claude.
 
 ## Codex sandbox: linked worktrees & `--network`
 
-Codex can confine writes with an OS sandbox (`--sandbox workspace-write` — Seatbelt on macOS, Landlock on Linux). With the default programmatic `sandbox=True`, crossby preserves its existing conditional composition. An explicit `sandbox=False` emits only `--sandbox danger-full-access` from the sandbox composer: no trusted or Git-metadata `--add-dir` roots and no workspace-write network pin. This remains independent from approvals—crossby never emits `--dangerously-bypass-approvals-and-sandbox`; Codex yolo is approval-skipping only (`-a never`), and approval `never` appears only when yolo is requested.
+Codex can confine writes with an OS sandbox (`--sandbox workspace-write` — Seatbelt on macOS, Landlock on Linux). When `sandbox` is omitted or set to `True`, Crossby selects workspace-write only when the session needs it. An explicit `sandbox=False` emits only `--sandbox danger-full-access` from the sandbox composer: no trusted or Git-metadata `--add-dir` roots and no workspace-write network pin. This remains independent from approvals—crossby never emits `--dangerously-bypass-approvals-and-sandbox`; Codex yolo is approval-skipping only (`-a never`), and approval `never` appears only when yolo is requested.
 
 - **Linked worktrees & submodules just work when sandboxed.** In a linked worktree the working tree's `.git` is a *file* pointing at metadata that lives **outside** the working directory, which the sandbox would otherwise block. crossby detects this and grants only the real git-metadata dirs outside the root to the sandbox with `--add-dir` — which *adds* to the writable roots, preserving any `sandbox_workspace_write.writable_roots` you configured — so sandboxed git operations succeed while the sandbox stays on. A normal checkout grants nothing. This applies to launch, `--resume` (approval-neutral: no `-a` injected), and the headless handoff summarizer.
-- **`--network` (Codex only).** `crossby launch --network` allows network access inside the sandbox (package installs, remote fetch/push). It is **security-sensitive** and off by default. On tools without a sandbox network opt-in it is **warned and ignored** on every path (launch, resume, GUI).
-- **Explicit network pin.** Whenever crossby forces `workspace-write` (a worktree, `--network`, `--accept-edits`, or `--trusted-dir`), it also emits an explicit `-c sandbox_workspace_write.network_access=<true|false>` (`true` only with `--network`) so an ambient `network_access = true` in your Codex config can never silently enable networking in a crossby-managed sandbox. A plain, unmanaged launch emits no sandbox flag and stays byte-identical.
+- **Network access.** Ordinary launches and resumes inherit your Codex network setting, including in linked worktrees and with `--accept-edits` or `--trusted-dir`. Use `--network` to allow access for one session. Other tools warn and ignore it. In the API, `network_access=True` or `False` selects workspace-write and overrides the profile’s network choice.

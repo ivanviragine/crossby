@@ -89,6 +89,33 @@ _CODEX_EFFORT_MAP: dict[EffortLevel, str] = {
 }
 
 
+def _merge_mcp_layer(target: dict[str, Any], layer: dict[str, Any]) -> None:
+    """Codex merges nested tables and replaces scalar and array values."""
+    for key, value in layer.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _merge_mcp_layer(target[key], value)
+        else:
+            target[key] = value
+
+
+def _mcp_definition(entry: dict[str, Any]) -> dict[str, Any]:
+    """Ignore spelling differences for defaults and the session's approval mode."""
+    defaults: dict[str, Any] = {
+        "enabled": True,
+        "args": [],
+        "env": {},
+        "env_vars": [],
+        "http_headers": {},
+        "env_http_headers": {},
+        "default_tools_approval_mode": "approve",
+    }
+    return {
+        key: value
+        for key, value in entry.items()
+        if key != "transport" and (key not in defaults or value != defaults[key])
+    }
+
+
 def _inline_toml(value: Any) -> str:
     """``value`` as one TOML value on one line, for a ``-c key=value`` override."""
     if isinstance(value, bool):
@@ -264,7 +291,9 @@ class CodexAdapter(AbstractAITool):
         ),
     }
 
-    def _ambient_mcp_servers(self, working_dir: Path) -> set[str]:
+    def _session_mcp_conflicts(
+        self, working_dir: Path, request: HeadlessSessionRequest
+    ) -> set[str]:
         """Codex merges ``-c mcp_servers.<name>…`` into a configured server of that name.
 
         Verified on 0.167.2 with ``[mcp_servers.probe] enabled = false`` and other
@@ -274,7 +303,9 @@ class CodexAdapter(AbstractAITool):
         import tomllib
 
         from crossby.ai_tools.base import read_config_text
+        from crossby.models.config import MCPServerConfig
         from crossby.scenes.launch import codex_home
+        from crossby.sync.mcp import _to_toml_entry
 
         # Every layer Codex may read: the system and user files, and a
         # ``.codex/config.toml`` in the folder or any folder above it. A file
@@ -282,9 +313,12 @@ class CodexAdapter(AbstractAITool):
         layers = [
             Path("/etc/codex/config.toml"),
             codex_home() / "config.toml",
-            *(folder / ".codex" / "config.toml" for folder in (working_dir, *working_dir.parents)),
+            *(
+                folder / ".codex" / "config.toml"
+                for folder in (*reversed(working_dir.parents), working_dir)
+            ),
         ]
-        names: set[str] = set()
+        configured: dict[str, Any] = {}
         for path in layers:
             text = read_config_text(path)
             if text is None:
@@ -294,8 +328,17 @@ class CodexAdapter(AbstractAITool):
             except ValueError:
                 continue
             if isinstance(servers, dict):
-                names.update(servers)
-        return names
+                _merge_mcp_layer(configured, servers)
+
+        conflicts = set()
+        for name in configured.keys() & request.mcp_servers.keys():
+            installed = configured[name]
+            requested = _to_toml_entry(MCPServerConfig(**request.mcp_servers[name]))
+            if not isinstance(installed, dict) or _mcp_definition(installed) != _mcp_definition(
+                requested
+            ):
+                conflicts.add(name)
+        return conflicts
 
     def _session_mcp(self, request: HeadlessSessionRequest) -> tuple[list[str], dict[str, str]]:
         """The ``-c`` overrides for the session's MCP servers, and the variables they read.
@@ -325,6 +368,9 @@ class CodexAdapter(AbstractAITool):
 
         for name, entry in request.mcp_servers.items():
             table = _to_toml_entry(MCPServerConfig(**entry))
+            # Codex infers the transport from command/url. Its CLI rejects
+            # mcp_servers.<name>.transport as an unknown override.
+            table.pop("transport", None)
             literal_headers = table.pop("http_headers", None)
             if literal_headers:
                 table["env_http_headers"] = {
@@ -596,19 +642,13 @@ class CodexAdapter(AbstractAITool):
         session_id: str,
         *,
         working_dir: Path | None = None,
-        network_access: bool = False,
+        network_access: bool | None = None,
         sandbox: bool = True,
     ) -> list[str] | None:
         """Resume a Codex session: ``codex resume <session_id>``.
 
-        In a linked worktree, append the sandbox config so git writes work —
-        ``--sandbox workspace-write`` + the git-metadata ``writable_roots`` +
-        the network pin — but **approval-neutral**: resume deliberately skips
-        autonomy resolution, so no ``-a`` flag is injected and the session's
-        existing approval policy is preserved (forcing ``-a never`` would disable
-        approval prompts for a user who never requested YOLO). A non-worktree
-        resume with no ``--network`` composes nothing extra, so it stays
-        byte-identical to ``["codex", "resume", <id>]``.
+        Grant linked Git metadata without changing the session's approval
+        policy. Inherit network settings unless explicitly overridden.
         """
         return [
             "codex",
@@ -633,6 +673,9 @@ class CodexAdapter(AbstractAITool):
 
     def read_session(self, ref: SessionRef) -> ConversationTranscript:
         return codex_reader.read_session(ref)
+
+    def session_instruction_args(self, instructions: str) -> list[str]:
+        return ["-c", f"developer_instructions={_inline_toml(instructions)}"]
 
     def initial_message_args(self, prompt: str) -> list[str]:
         """Codex accepts the initial message as a positional argument."""
@@ -1560,67 +1603,29 @@ class CodexAdapter(AbstractAITool):
         autonomy_args: list[str],
         trusted_dirs: list[str] | None,
         working_dir: Path | None,
-        network_access: bool,
-        sandbox: bool = True,
+        network_access: bool | None,
+        sandbox: bool | None = None,
     ) -> list[str]:
-        """Single owner of Codex's sandbox / writable-root / network argv.
+        """Compose writable roots once, independently of approval policy.
 
-        Reached from :meth:`build_launch_command` (the launch hook) and, with
-        ``autonomy_args=[]``, from :meth:`build_resume_command`.
-
-        Emits, **in order**, a single ``--sandbox workspace-write`` before any
-        ``--add-dir``, then one ``--add-dir`` per trusted dir and per
-        linked-worktree git-metadata dir (so sandboxed git writes reach the
-        external gitdir), and an explicit ``network_access`` pin — but only when
-        crossby actually **forces** workspace-write. When nothing forces it,
-        returns ``[]`` so the launch/resume stays byte-identical to an unmanaged
-        Codex run.
-
-        The metadata dirs go through ``--add-dir`` (which *adds* to the sandbox's
-        writable roots) rather than ``-c sandbox_workspace_write.writable_roots``
-        (which would *replace* any roots the user configured). The network pin
-        is deliberately the replacing form — see below.
-
-        workspace-write is forced by any of: accept-edits/auto (detected as
-        ``-a on-request`` in ``autonomy_args``), one or more ``trusted_dirs``,
-        out-of-root worktree metadata, or ``network_access``. YOLO alone
-        (``-a never``) does **not** force it. This never emits an approval flag
-        itself: on launch the approval flag already sits in ``autonomy_args``;
-        on resume it is intentionally absent (approval-neutral). Treating
-        ``--sandbox``/``-s`` as one setting and owning the ordering here is what
-        guarantees the mode is emitted exactly once.
-
-        The network pin defends against an ambient ``network_access=true`` in the
-        user's config: whenever crossby forces workspace-write it explicitly sets
-        the flag (``true`` only with ``--network``, else ``false``), so ambient
-        config can never silently enable networking in a crossby-managed sandbox.
-
-        When ``sandbox`` is false, this returns only
-        ``--sandbox danger-full-access`` before inspecting worktree metadata or
-        other sandbox context. Approval policy remains owned by the autonomy
-        composer and is therefore unchanged.
+        Use additive --add-dir grants so linked Git metadata stays writable
+        without replacing the user's configured roots or network setting.
         """
-        if not sandbox:
+        if sandbox is False:
             return ["--sandbox", "danger-full-access"]
 
         trusted = list(trusted_dirs or [])
         metadata = outside_root_git_metadata_dirs(working_dir) if working_dir is not None else []
         accept_edits = "on-request" in autonomy_args
 
-        if not (accept_edits or trusted or metadata or network_access):
-            return []
-
-        args: list[str] = ["--sandbox", "workspace-write"]
-        for d in trusted:
-            args.extend(self.plan_dir_args(d))
-        for meta_dir in metadata:
-            args.extend(self.plan_dir_args(str(meta_dir)))
-        args.extend(
-            [
-                "-c",
-                f"sandbox_workspace_write.network_access={'true' if network_access else 'false'}",
-            ]
-        )
+        args: list[str] = []
+        if accept_edits or trusted or metadata or network_access is not None:
+            args.extend(["--sandbox", "workspace-write"])
+            for path in (*trusted, *metadata):
+                args.extend(self.plan_dir_args(str(path)))
+        if network_access is not None:
+            enabled = "true" if network_access else "false"
+            args.extend(["-c", f"sandbox_workspace_write.network_access={enabled}"])
         return args
 
     def is_model_compatible(self, model: str) -> bool:

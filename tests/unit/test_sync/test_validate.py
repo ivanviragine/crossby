@@ -11,7 +11,6 @@ import tomli_w
 from crossby.models.ai import AIToolID
 from crossby.sync.base import SyncConcern
 from crossby.sync.validate import (
-    INSTRUCTION_SIZE_LIMIT_BYTES,
     has_errors,
     validate_codex_agents,
     validate_codex_config,
@@ -156,20 +155,16 @@ class TestSkillFrontmatter:
 
 
 class TestInstructionSizes:
-    def test_under_threshold_ok(self, tmp_path: Path) -> None:
-        (tmp_path / "AGENTS.md").write_text("small body", encoding="utf-8")
+    def test_at_threshold_ok(self, tmp_path: Path) -> None:
+        (tmp_path / "AGENTS.md").write_text("x" * (32 * 1024), encoding="utf-8")
         findings = validate_instruction_sizes(tmp_path)
         assert findings
         assert all(f.level == "ok" for f in findings)
 
     def test_over_threshold_warning(self, tmp_path: Path) -> None:
-        # Write 33KB of content.
-        (tmp_path / "AGENTS.md").write_text("x" * (33 * 1024), encoding="utf-8")
+        (tmp_path / "AGENTS.md").write_text("x" * (32 * 1024 + 1), encoding="utf-8")
         findings = validate_instruction_sizes(tmp_path)
         assert any(f.level == "warning" for f in findings)
-
-    def test_threshold_constant_correct(self) -> None:
-        assert INSTRUCTION_SIZE_LIMIT_BYTES == 32 * 1024
 
 
 class TestJsonConfigs:

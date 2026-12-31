@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from typing import Any
 
 import structlog
 
 from crossby.ai_tools.base import AbstractAITool
-from crossby.models.ai import AIToolID, EffortLevel
-from crossby.models.config import CommandConfig, CrossbyConfig
+from crossby.models.ai import AIToolCapabilities, EffortLevel
+from crossby.models.config import CrossbyConfig
 
 logger = structlog.get_logger()
 
@@ -63,47 +64,20 @@ def resolve_model(
       3. Complexity-based mapping (``models.<tool>.<complexity>``)
       4. Global default (``ai.default_model``)
 
-    When *tool* is provided, the resolved model is checked for compatibility
-    with that tool.  Incompatible models are dropped (returns ``None``).
-
-    When *strict* is True, incompatibility raises ``ValueError`` instead of
-    returning ``None``.  Use strict mode for user-explicit CLI flags.
+    A model saved with a specific tool follows only that tool. Names and
+    aliases without a paired tool are shared. Strict mode checks
+    whether the tool accepts a model flag.
     """
-    resolved: str | None = model
+    tool = tool or config.get_ai_tool(command)
+    resolved = model or config.get_model(command, tool=tool, complexity=complexity)
 
-    # 2. Command-specific config
-    if not resolved:
-        cmd_config = config.ai.commands.get(command) if command else None
-        if isinstance(cmd_config, CommandConfig) and cmd_config.model:
-            resolved = cmd_config.model
-
-    # 3. Complexity-based mapping
-    if not resolved and tool and complexity:
-        resolved = config.get_complexity_model(tool, complexity)
-
-    # 4. Global default
-    if not resolved:
-        resolved = config.ai.default_model
-
-    # Compatibility gate
-    if resolved and tool:
-        try:
-            adapter = AbstractAITool.get(tool)
-        except (ValueError, KeyError):
-            if strict:
-                raise
-        else:
-            if strict and not adapter.capabilities().supports_model_flag:
-                raise ValueError(f"Tool '{tool}' does not support explicit model selection")
-            if not adapter.is_model_compatible(resolved):
-                if strict:
-                    raise ValueError(f"Model '{resolved}' is not compatible with {tool}")
-                logger.info(
-                    "model.incompatible",
-                    model=resolved,
-                    tool=tool,
-                )
-                return None
+    if (
+        resolved
+        and tool
+        and strict
+        and not AbstractAITool.get(tool).capabilities().supports_model_flag
+    ):
+        raise ValueError(f"Tool '{tool}' does not support explicit model selection")
 
     return resolved
 
@@ -303,6 +277,7 @@ def confirm_ai_selection(
     *,
     tool_explicit: bool,
     model_explicit: bool,
+    choices_for: Callable[[str], tuple[str | None, EffortLevel | None]] | None = None,
     resolved_effort: EffortLevel | None = None,
     effort_explicit: bool = False,
     resolved_accept_edits: bool = False,
@@ -351,24 +326,18 @@ def confirm_ai_selection(
     ):
         return _result
 
-    installed = AbstractAITool.detect_installed()
+    try:
+        initial_caps = AbstractAITool.get(resolved_tool).capabilities()
+    except (ValueError, KeyError):
+        # Let the caller report an unknown tool.
+        return _result
 
-    def _caps_for(tool_value: str | None) -> tuple[bool, bool, bool, bool]:
-        """Return ``(supports_effort, supports_yolo, supports_accept_edits,
-        supports_auto)`` for *tool_value*."""
-        if not tool_value:
-            return False, False, False, False
-        try:
-            adapter = AbstractAITool.get(AIToolID(tool_value))
-        except (ValueError, KeyError):
-            return False, False, False, False
-        caps = adapter.capabilities()
-        return (
-            caps.supports_effort,
-            caps.supports_yolo,
-            caps.supports_accept_edits,
-            caps.supports_auto,
-        )
+    installed = [] if tool_explicit else AbstractAITool.detect_installed()
+
+    def _caps_for(tool_value: str) -> AIToolCapabilities:
+        if tool_value == resolved_tool:
+            return initial_caps
+        return AbstractAITool.get(tool_value).capabilities()
 
     def _tool_change(current: Any, state: dict[str, Any]) -> dict[str, Any]:
         tool_names = [str(t) for t in installed]
@@ -377,11 +346,17 @@ def confirm_ai_selection(
         new_tool = tool_names[new_idx]
         if new_tool == current:
             return {"tool": current}
-        new_model = _prompt_model_selection(new_tool)
-        supports_effort, supports_yolo, supports_accept_edits, supports_auto = _caps_for(new_tool)
-        updates: dict[str, Any] = {"tool": new_tool, "model": new_model}
-        if state.get("effort") is not None and not supports_effort:
-            updates["effort"] = None
+        caps = _caps_for(new_tool)
+        updates: dict[str, Any] = {"tool": new_tool}
+        # Complexity defaults belong to a tool. Explicit and shared model names
+        # still pass through unchanged when the user switches tools.
+        model, effort = (
+            choices_for(new_tool) if choices_for else (resolved_model, state.get("effort"))
+        )
+        if caps.supports_model_flag and model is None and (choices_for or not model_explicit):
+            model = _prompt_model_selection(new_tool)
+        updates["model"] = model if caps.supports_model_flag else None
+        updates["effort"] = effort if caps.supports_effort else None
         # Mirror build_launch_command's autonomy cascade (yolo > auto >
         # accept-edits): collapse the highest requested tier to the highest tier
         # the new tool supports at or below it, so an unsupported request
@@ -394,9 +369,9 @@ def confirm_ai_selection(
             effective = _downgrade_autonomy_tier(
                 requested,
                 {
-                    "yolo": supports_yolo,
-                    "auto": supports_auto,
-                    "accept_edits": supports_accept_edits,
+                    "yolo": caps.supports_yolo,
+                    "auto": caps.supports_auto,
+                    "accept_edits": caps.supports_accept_edits,
                 },
             )
             updates["yolo"] = effective == "yolo"
@@ -434,6 +409,7 @@ def confirm_ai_selection(
             current_value=resolved_model,
             explicit=model_explicit,
             change_fn=_model_change,
+            visible_when=lambda state: _caps_for(state["tool"]).supports_model_flag,
         ),
         ConfirmField(
             name="effort",
@@ -441,7 +417,7 @@ def confirm_ai_selection(
             current_value=resolved_effort,
             explicit=effort_explicit,
             change_fn=_effort_change,
-            visible_when=lambda state: _caps_for(state.get("tool"))[0],
+            visible_when=lambda state: _caps_for(state["tool"]).supports_effort,
             render_value=lambda v: v.value if v else None,
         ),
         ConfirmField(
@@ -450,7 +426,7 @@ def confirm_ai_selection(
             current_value=resolved_accept_edits,
             explicit=accept_edits_explicit,
             change_fn=_accept_edits_change,
-            visible_when=lambda state: _caps_for(state.get("tool"))[2],
+            visible_when=lambda state: _caps_for(state["tool"]).supports_accept_edits,
             render_value=lambda v: "on" if v else None,
             menu_label=lambda v: "Turn off accept-edits mode" if v else "Turn on accept-edits mode",
         ),
@@ -460,7 +436,7 @@ def confirm_ai_selection(
             current_value=resolved_auto,
             explicit=auto_explicit,
             change_fn=_auto_change,
-            visible_when=lambda state: _caps_for(state.get("tool"))[3],
+            visible_when=lambda state: _caps_for(state["tool"]).supports_auto,
             render_value=lambda v: "on" if v else None,
             menu_label=lambda v: "Turn off auto mode" if v else "Turn on auto mode",
         ),
@@ -470,7 +446,7 @@ def confirm_ai_selection(
             current_value=resolved_yolo,
             explicit=yolo_explicit,
             change_fn=_yolo_change,
-            visible_when=lambda state: _caps_for(state.get("tool"))[1],
+            visible_when=lambda state: _caps_for(state["tool"]).supports_yolo,
             render_value=lambda v: "on" if v else None,
             menu_label=lambda v: "Turn off YOLO mode" if v else "Turn on YOLO mode",
         ),

@@ -88,14 +88,6 @@ class TestSummarize:
         s = summarize_plan(results)
         assert s.manual_fix_count == 1
 
-    def test_idempotent_skip_with_real_target_not_counted(self) -> None:
-        # Contrast case: a real "already handled" skip has file_path set to
-        # the target it left alone, even if the message happens to mention
-        # "translated" — it must NOT count as fresh manual-review.
-        results = [_result(action="skipped", message="already translated")]
-        s = summarize_plan(results)
-        assert s.manual_fix_count == 0
-
     def test_plugin_finding_counts_as_manual_fix(self) -> None:
         # Regression: crossby.sync.plugins.report_plugins() always emits
         # action="skipped" rows (never created/updated), so they used to

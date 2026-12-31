@@ -778,6 +778,8 @@ class HeadlessSessionRequest(BaseModel):
     # a closed tool set, or native deny rules), or rejects the request: it is
     # never approximated with prompt text.
     read_only: bool = False
+    # Claude read-only sessions can omit Skill while retaining project instructions.
+    allow_skills: bool = True
     # Let a read-only session run search and read commands (grep, ls, cat, ...)
     # on a tool that has no other way to search. That tool's allow rules cannot
     # tell a search from a command that also writes, so the session reports its

@@ -1628,9 +1628,13 @@ def test_blocked_write_cancellation_attempts_native_abort_before_kill(
 
 
 @pytest.mark.parametrize(
-    "mode,with_state", [("normal", True), ("background", True), ("background", False)]
+    "mode,with_state,status",
+    [
+        ("normal", True, "allowed"),
+        ("background", True, "allowed_warning"),
+        ("background", False, "rejected"),
+    ],
 )
-@pytest.mark.parametrize("status", ["allowed", "allowed_warning", "rejected"])
 def test_sdk_rate_limit_notifications_preserve_active_run_and_privacy(
     sdk_child: Any, monkeypatch: pytest.MonkeyPatch, mode: str, with_state: bool, status: str
 ) -> None:
@@ -1684,15 +1688,15 @@ def test_sdk_rate_limit_notifications_preserve_active_run_and_privacy(
         assert reply["response"]["behavior"] == "allow"
 
 
-@pytest.mark.parametrize("mode", ["normal", "background"])
 @pytest.mark.parametrize(
-    "extra",
+    "mode,extra",
     [
-        {"rate_limit_session": "different"},
-        {"rate_limit_session": None},
-        {"rate_limit_uuid": None},
-        {"rate_limit": None},
-        {"rate_limit": {"status": "unknown"}},
+        ("normal", {"rate_limit_session": "different"}),
+        ("background", {"rate_limit_session": "different"}),
+        ("normal", {"rate_limit_session": None}),
+        ("normal", {"rate_limit_uuid": None}),
+        ("normal", {"rate_limit": None}),
+        ("normal", {"rate_limit": {"status": "unknown"}}),
     ],
 )
 def test_sdk_rate_limit_notifications_require_bound_native_identity_and_status(

@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 
 from crossby.ai_tools import AbstractAITool
 from crossby.ai_tools.claude import ClaudeAdapter
+from crossby.ai_tools.codex import CodexAdapter
 from crossby.ai_tools.copilot import CopilotAdapter
 from crossby.ai_tools.plan_mode import PlanModeUnsupportedError
 from crossby.cli.main import app
@@ -36,6 +37,98 @@ def _mock_adapter() -> MagicMock:
     )
     mock.parse_transcript.return_value = MagicMock(total_tokens=None, session_id=None)
     return mock
+
+
+@pytest.mark.parametrize("source", ["global", "command", "profile"])
+def test_saved_launch_skips_detection_and_picker(tmp_path: Path, source: str) -> None:
+    choices = {"tool": "claude", "model": "opus", "effort": "high", "yolo": False}
+    args = ["launch", str(tmp_path)]
+    if source == "profile":
+        config = {"profiles": {"saved": choices}}
+        args += ["--profile", "saved"]
+    elif source == "command":
+        config = {"ai": {"commands": {"saved": choices}}}
+        args += ["--command", "saved"]
+    else:
+        config = {
+            "ai": {
+                "default_tool": "claude",
+                "default_model": "opus",
+                "effort": "high",
+                "yolo": False,
+            }
+        }
+    (tmp_path / ".crossby.yml").write_text(yaml.safe_dump({"version": 1, **config}))
+    with (
+        patch("os.isatty", return_value=True),
+        patch.object(AbstractAITool, "detect_installed") as detect,
+        patch("crossby.services.confirm.confirm_defaults") as confirm,
+        patch.object(ClaudeAdapter, "launch", return_value=0) as launch,
+    ):
+        result = runner.invoke(app, args)
+    assert result.exit_code == 0, (result.output, result.exception)
+    detect.assert_not_called()
+    confirm.assert_not_called()
+    assert launch.call_args.kwargs["model"] == "opus"
+    assert launch.call_args.kwargs["yolo"] is False
+
+
+@pytest.mark.parametrize("override", [[], ["--command", "saved"], ["--profile", "saved"]])
+def test_overriding_the_tool_skips_only_paired_models(tmp_path: Path, override: list[str]) -> None:
+    pair = {"tool": "claude", "model": "opus"}
+    config = {
+        "version": 1,
+        "ai": {
+            "default_tool": "claude",
+            "default_model": "claude-sonnet-4.6",
+            "commands": {"saved": pair},
+        },
+        "profiles": {"saved": pair},
+    }
+    (tmp_path / ".crossby.yml").write_text(yaml.safe_dump(config))
+    args = ["launch", str(tmp_path), "--tool", "codex", *override]
+    with patch.object(CodexAdapter, "launch", return_value=0) as launch:
+        assert runner.invoke(app, args).exit_code == 0
+        assert launch.call_args.kwargs["model"] is None
+        assert runner.invoke(app, [*args, "--model", "opus"]).exit_code == 0
+        assert launch.call_args.kwargs["model"] == "opus"
+
+
+@pytest.mark.parametrize("tool", ["cursor", "antigravity-cli", "grok"])
+def test_tool_switch_without_a_model_reports_native_effort(tmp_path: Path, tool: str) -> None:
+    config = {"version": 1, "ai": {"default_tool": "claude", "default_model": "opus"}}
+    (tmp_path / ".crossby.yml").write_text(yaml.safe_dump(config))
+    args = ["launch", str(tmp_path), "--tool", tool, "--effort", "high"]
+    with patch.object(type(AbstractAITool.get(tool)), "launch", return_value=0) as launch:
+        result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert launch.call_args.kwargs["model"] is None
+    assert launch.call_args.kwargs["effort"] is None
+    assert "needs a model to apply effort" in result.output
+
+
+def test_switching_tools_uses_the_selected_tools_complexity_settings(tmp_path: Path) -> None:
+    config = {
+        "version": 1,
+        "models": {
+            "claude": {"complex": "opus", "complex_effort": "high"},
+            "codex": {"complex": "my-codex-alias", "complex_effort": "medium"},
+        },
+    }
+    (tmp_path / ".crossby.yml").write_text(yaml.safe_dump(config))
+    with (
+        patch("os.isatty", return_value=True),
+        patch("crossby.ui.prompts.is_tty", return_value=True),
+        patch("crossby.ui.prompts.select", side_effect=[1, 1, 0]),
+        patch.object(
+            AbstractAITool, "detect_installed", return_value=[AIToolID.CLAUDE, AIToolID.CODEX]
+        ),
+        patch.object(CodexAdapter, "launch", return_value=0) as launch,
+    ):
+        result = runner.invoke(app, ["launch", str(tmp_path), "--complexity", "complex"])
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert launch.call_args.kwargs["model"] == "my-codex-alias"
+    assert launch.call_args.kwargs["effort"].value == "medium"
 
 
 class TestNetworkFlag:
@@ -71,7 +164,7 @@ class TestNetworkFlag:
     def test_warned_and_ignored_when_unsupported(self, tmp_path: Path) -> None:
         result, mock_adapter = self._run(tmp_path, supports_network=False)
         assert result.exit_code == 0, result.output
-        assert mock_adapter.launch.call_args.kwargs["network_access"] is False
+        assert mock_adapter.launch.call_args.kwargs["network_access"] is None
         assert "does not support --network" in result.output
 
 
@@ -199,7 +292,7 @@ class TestResumeFlag:
         return adapter
 
     def test_resume_network_warned_and_ignored_on_unsupported_tool(self, tmp_path: Path) -> None:
-        """--resume --network on a non-Codex tool warns and passes network_access=False."""
+        """--resume --network on a non-Codex tool warns and passes network_access=None."""
         (tmp_path / ".crossby.yml").write_text("version: 1\nai:\n  default_tool: claude\n")
         mock_adapter = self._make_adapter(supports_network=False)
         with (
@@ -216,7 +309,7 @@ class TestResumeFlag:
             )
         assert result.exit_code == 0, result.output
         assert "does not support --network" in result.output
-        assert mock_adapter.build_resume_command.call_args.kwargs["network_access"] is False
+        assert mock_adapter.build_resume_command.call_args.kwargs["network_access"] is None
 
     def test_resume_calls_build_resume_command(self, tmp_path: Path) -> None:
         """--resume reaches adapter.build_resume_command with the correct session ID."""
@@ -240,7 +333,7 @@ class TestResumeFlag:
         # Resume now forwards the sandbox context (working_dir + the gated
         # network flag) so a Codex worktree resume can grant its writable roots.
         mock_adapter.build_resume_command.assert_called_once_with(
-            "abc-123", working_dir=tmp_path.resolve(), network_access=False
+            "abc-123", working_dir=tmp_path.resolve(), network_access=None
         )
         mock_run.assert_called_once()
         launched_cmd = mock_run.call_args[0][0]

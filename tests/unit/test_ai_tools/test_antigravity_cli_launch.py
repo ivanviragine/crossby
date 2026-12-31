@@ -32,22 +32,20 @@ class TestAntigravityCLIEffort:
     def test_supports_effort_capability(self) -> None:
         assert AntigravityCLIAdapter().capabilities().supports_effort is True
 
-    def test_supported_efforts_is_low_medium_high_xhigh(self) -> None:
-        caps = AntigravityCLIAdapter().capabilities()
-        assert caps.supported_efforts == (
-            EffortLevel.LOW,
-            EffortLevel.MEDIUM,
-            EffortLevel.HIGH,
-            EffortLevel.XHIGH,
-        )
-
-    @pytest.mark.parametrize("base", ["gemini-helium", "gemini-4-neon", "gemini-4-hydrogen"])
     @pytest.mark.parametrize(
-        "effort", [EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH, EffortLevel.XHIGH]
+        "base,effort",
+        [
+            ("gemini-helium", EffortLevel.XHIGH),
+            ("gemini-4-neon", EffortLevel.XHIGH),
+            ("gemini-4-hydrogen", EffortLevel.XHIGH),
+            ("gemini-4-carbon", EffortLevel.LOW),
+            ("gemini-4-argon", EffortLevel.MEDIUM),
+            ("gemini-3.8-flash", EffortLevel.HIGH),
+            ("claude-opus-5-5", EffortLevel.LOW),
+            ("claude-sonnet-5-5", EffortLevel.HIGH),
+        ],
     )
-    def test_gemini_xhigh_families_bake_all_four_efforts(
-        self, base: str, effort: EffortLevel
-    ) -> None:
+    def test_supported_effort_is_baked_into_model(self, base: str, effort: EffortLevel) -> None:
         cmd = AntigravityCLIAdapter().build_launch_command(model=base, effort=effort)
         assert _model_of(cmd) == f"{base}-{effort.value}"
         assert "--effort" not in cmd
@@ -57,15 +55,6 @@ class TestAntigravityCLIEffort:
         with pytest.warns(UserWarning, match="no 'max' effort tier"):
             resolved = AntigravityCLIAdapter().resolve_effort_model(base, EffortLevel.MAX)
         assert resolved == f"{base}-xhigh"
-
-    @pytest.mark.parametrize("base", ["gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash"])
-    @pytest.mark.parametrize("effort", [EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH])
-    def test_gemini_current_bakes_each_supported_effort(
-        self, base: str, effort: EffortLevel
-    ) -> None:
-        cmd = AntigravityCLIAdapter().build_launch_command(model=base, effort=effort)
-        assert _model_of(cmd) == f"{base}-{effort.value}"
-        assert "--effort" not in cmd
 
     @pytest.mark.parametrize(
         "base",
@@ -163,13 +152,6 @@ class TestAntigravityCLIEffort:
     def test_no_effort_defaults_to_nearest_when_medium_unsupported(self) -> None:
         cmd = AntigravityCLIAdapter().build_launch_command(model="gemini-3.1-pro", effort=None)
         assert _model_of(cmd) == "gemini-3.1-pro-high"
-        assert "--effort" not in cmd
-
-    @pytest.mark.parametrize("base", ["claude-opus-5-5", "claude-sonnet-5-5"])
-    @pytest.mark.parametrize("effort", [EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH])
-    def test_claude_5_5_bakes_each_supported_effort(self, base: str, effort: EffortLevel) -> None:
-        cmd = AntigravityCLIAdapter().build_launch_command(model=base, effort=effort)
-        assert _model_of(cmd) == f"{base}-{effort.value}"
         assert "--effort" not in cmd
 
     def test_claude_5_5_no_effort_defaults_to_medium(self) -> None:
