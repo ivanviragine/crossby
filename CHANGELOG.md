@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.97.0](https://github.com/ivanviragine/crossby/compare/v0.96.1...v0.97.0) (2026-12-31)
+
+
+### Features
+
+* honor tool settings and let reviewers inspect project files ([#371](https://github.com/ivanviragine/crossby/issues/371)) ([5032a5c](https://github.com/ivanviragine/crossby/commit/5032a5c59c7b25eee5c21f37715a573174785867))
+
 ## [0.96.1](https://github.com/ivanviragine/crossby/compare/v0.96.0...v0.96.1) (2026-12-29)
 
 
