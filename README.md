@@ -20,24 +20,35 @@ Claude Code · Codex CLI · Cursor · Grok Build · GitHub Copilot CLI · OpenCo
 
 ## Install
 
+[Install all four tools](https://github.com/ivanviragine/crossby/blob/main/docs/install.md#install-the-four-commands-together) · [Copy the suite install prompt](https://github.com/ivanviragine/crossby/blob/main/docs/install.md#install-with-an-assistant) · [AI CLI downloads and sign-in](https://github.com/ivanviragine/crossby/blob/main/docs/install.md#choose-an-ai-cli)
+
+For Crossby alone, use **Python 3.11+** and [uv](https://docs.astral.sh/uv/getting-started/installation/) or pipx. Run the checks from your project root.
+
 ```bash
 uv tool install crossby           # or pipx install crossby
-crossby doctor                    # check which coding tools it can find
+crossby doctor                    # find coding tools and check their versions
+crossby setup --check             # see what's ready before installing skills
 ```
 
-You need **Python 3.11+**, [uv](https://docs.astral.sh/uv/getting-started/installation/) or pipx, and at least one coding tool you're signed in to. Crossby uses each tool's own account and quota. [Sign-in commands and minimum versions](https://github.com/ivanviragine/crossby/blob/main/docs/tools.md#sign-in-and-minimum-versions) · [Windows, WSL and Linux](https://github.com/ivanviragine/crossby/blob/main/docs/install.md#platform-support)
+**Before signing in**, you can install [project skills](#use-it-inside-your-coding-agent) and validate configuration. Sync needs a detectable tool. To ask a model or summarize a handoff, sign in to the CLI that will answer. Each tool uses its own account and quota.
+
+[Sign-in commands and minimum versions](https://github.com/ivanviragine/crossby/blob/main/docs/tools.md#sign-in-and-minimum-versions) · [Platform support](https://github.com/ivanviragine/crossby/blob/main/docs/install.md#platform-support)
 
 <details>
 <summary>Ask a coding assistant to install CROSSBY</summary>
 
 ```text
-Set up CROSSBY for this project. Check my platform, existing tools and PATH.
-If missing, show the plan and ask before running this command.
-uv tool install crossby
-Verify crossby --version and check its help for available setup checks.
-If my workflow needs AI, help me choose one supported CLI and show its
-official install command. Let me sign in privately. Ask before changing
-project files, enabling hooks, querying accounts or making model calls.
+Set up CROSSBY for this project. Check my OS, uv, PATH and existing installs.
+Show the plan and ask before changes. If Crossby is missing, install it
+with uv tool install crossby after approval.
+Run crossby --version, crossby doctor and crossby setup --check in the
+project root. Tell me what works and what each missing prerequisite affects.
+If I want skills, confirm my host. Ask before installing them with
+crossby setup --tool codex (replace codex with my host). Then remind me
+to reload the host.
+For AI work, run crossby tools install-guide for official install and
+sign-in instructions. Let me sign in privately. Ask separately before
+account queries, overwrites or model calls.
 ```
 
 </details>
@@ -182,13 +193,20 @@ Crossby can also open VS Code and the Antigravity IDE. Permissions sync only to 
 
 ### Set up all four tools
 
-For a fresh install, one command adds all four:
+For a fresh install, one command adds Crossby, WADE, Comitia and Magoo. If you have any of them already, [check your installations first](https://github.com/ivanviragine/crossby/blob/main/docs/install.md#install-the-four-commands-together).
 
 ```sh
 uv tool install --python 3.13 --with-executables-from 'wade-cli>=2.9.0,comitia>=2.8.0,magoo-pr>=0.36.0' 'crossby>=0.99.0'
 ```
 
-Then run `crossby setup --suite --tool codex --check` in your project to review the plan, and again without `--check` to add the skills. Already have one installed? Read the [install guide](https://github.com/ivanviragine/crossby/blob/main/docs/install.md#install-the-four-commands-together) first.
+From the project root, replace `codex` with your skill host in both commands. Review the plan before installing. WADE registration is optional and separate.
+
+```sh
+crossby setup --suite --tool codex --check
+crossby setup --suite --tool codex
+```
+
+Reload the host to discover the skills. [Copy the assistant prompt](https://github.com/ivanviragine/crossby/blob/main/docs/install.md#install-with-an-assistant) · [Choose an AI CLI](https://github.com/ivanviragine/crossby/blob/main/docs/install.md#choose-an-ai-cli)
 
 ## Documentation
 
