@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import socket
 import struct
 import sys
@@ -22,7 +23,7 @@ from unittest.mock import patch
 import pytest
 
 from crossby.ai_tools.base import AbstractAITool
-from crossby.models.ai import AIToolID
+from crossby.models.ai import AIToolID, AIToolType
 from crossby.utils.pty_runner import WindowSize
 from crossby.web import serve
 from crossby.web.server import CrossbyUIServer
@@ -190,6 +191,17 @@ class TestStaticAssets:
         status, body, _ = request(server, "GET", "/assets/app.js", token=None)
         assert status == 200
         assert b"crossby" in body
+
+    def test_every_terminal_tool_has_its_own_mark(self, server: CrossbyUIServer) -> None:
+        """A tool without a mark shows a plain terminal. A new one should get its own."""
+        _, body, _ = request(server, "GET", "/assets/app.js", token=None)
+        marks = body.decode().partition("const TOOL_MARKS = {")[2].partition("\n};")[0]
+        drawn = set(re.findall(r"^  \"?([\w-]+)\"?:", marks, re.MULTILINE))
+        assert drawn >= {
+            tool.value
+            for tool in AIToolID
+            if AbstractAITool.get(tool).capabilities().tool_type is AIToolType.TERMINAL
+        }
 
     def test_shell_still_refuses_cross_origin(self, server: CrossbyUIServer) -> None:
         """Unauthenticated does not mean unprotected: no foreign page may embed it."""
