@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.99.0](https://github.com/ivanviragine/crossby/compare/v0.98.0...v0.99.0) (2027-01-01)
+
+
+### Features
+
+* check prerequisites and guide setup across four coding tools ([#375](https://github.com/ivanviragine/crossby/issues/375)) ([abb08f0](https://github.com/ivanviragine/crossby/commit/abb08f04ab731179a54b6a268ec54859420f9b7c))
+
 ## [0.98.0](https://github.com/ivanviragine/crossby/compare/v0.97.0...v0.98.0) (2027-01-01)
 
 
