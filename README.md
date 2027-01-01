@@ -2,11 +2,7 @@
 
 **Use every coding agent as if it were one tool.**
 
-<p align="center">
-  <a href="https://github.com/ivanviragine/crossby/blob/main/docs/assets/crossby-demo.gif"><img src="https://raw.githubusercontent.com/ivanviragine/crossby/main/docs/assets/crossby-tour.png" alt="Six things Crossby does. Limits shows what each tool has left. Hand off continues a session in another tool. Ask gets a read-only second opinion. Sync uses one setup in your tools. Guard applies one rule to five agents. Launch uses one set of flags." width="900" /></a>
-</p>
-
-<p align="center"><b><a href="https://github.com/ivanviragine/crossby/blob/main/docs/assets/crossby-demo.gif">▶ Watch the 34-second tour</a></b> · <a href="https://github.com/ivanviragine/crossby/blob/main/docs/assets/crossby-demo.mp4">Download the MP4</a></p>
+https://github.com/user-attachments/assets/a71b20a4-f802-485f-ae76-ab6343c7cf94
 
 <p align="center"><sub>The real app and commands, with sample limits, scripted agent replies and shortened output.</sub></p>
 

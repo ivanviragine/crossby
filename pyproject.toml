@@ -55,9 +55,6 @@ crossby = "crossby.cli.main:cli_main"
 Homepage = "https://github.com/ivanviragine/crossby"
 Repository = "https://github.com/ivanviragine/crossby"
 
-[tool.hatch.build.targets.sdist]
-exclude = ["docs/assets/crossby-demo.*"]
-
 [tool.hatch.build.targets.wheel]
 packages = ["src/crossby"]
 
