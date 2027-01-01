@@ -1,3 +1,3 @@
 """crossby: one interface to every coding agent."""
 
-__version__ = "0.99.1"  # x-release-please-version
+__version__ = "0.99.2"  # x-release-please-version
