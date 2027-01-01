@@ -169,7 +169,9 @@ the installed CLI is used with automatic updates disabled. This integration
 accepts text output and the `ON_REQUEST` approval posture. Response schemas,
 JSON/JSONL, effort, explicit network access and disabling the tool-managed
 sandbox are unsupported. URL elicitation and unaudited MCP form dialects fail
-closed with guidance to use a native UI host.
+closed with guidance to use a native UI host. The pinned
+Copilot CLI is older than the default minimum for `crossby ask`, so one
+installation cannot serve both.
 
 `HeadlessSessionRequest.launch_context` accepts a frozen `HeadlessLaunchContext`
 with native `allow_tools`, `allow_urls` and resolved `excluded_mcp_servers`.

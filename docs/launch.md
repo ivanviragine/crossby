@@ -6,6 +6,8 @@ mode is stricter and fails before launch when Crossby cannot guarantee it.
 
 On a terminal, Crossby asks only about missing choices the tool supports. Save a tool, model, effort and autonomy mode in a profile or in your AI settings to launch directly. A saved `false` counts as a choice.
 
+`--transcript PATH` saves the session. If the `script` command is unavailable, a regular launch continues without recording.
+
 ## Grok Build and legacy Cursor
 
 Interactive usage is separate from launch/resume. See the [accounting coverage

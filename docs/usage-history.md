@@ -138,6 +138,25 @@ can account for missing evidence.
 
 ## Compare usage across projects
 
+```bash
+crossby stats --all-projects
+crossby stats --all-projects --group-by day
+crossby stats --all-projects --group-by provider --json
+crossby stats --all-projects --insights --plans ~/plans.json
+crossby stats --all-projects --project . --reconcile owner.json --group-by tool
+crossby stats --all-projects --project . --since 2026-12-01 --json
+```
+
+`crossby usage` shows the US monthly list price for recognized account tiers.
+For a calculation, give `--plans` the billing dates and the share attributable
+to this history. Specify a tier, pass `--detect-plans` for the current period,
+or override the price with `fee_usd`. The report labels each source.
+
+Crossby reports metadata recorded by apps using the shared usage API. Linked
+Git worktrees share a project, and reported invocation totals stay separate
+from cumulative native session readings. Use `crossby stats TRANSCRIPT` or
+`crossby stats --session ID --tool TOOL` to inspect one session.
+
 Use `crossby stats --all-projects --group-by day --json` for UTC buckets.
 Other dimensions include project, app, workflow, tool, effort, provider, basis
 and version. The legacy model field is the label supplied by the caller.

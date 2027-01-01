@@ -127,6 +127,8 @@ The `models:` section maps a tool + complexity tier to a model id. Each tier (`e
 After installing Crossby, run `crossby setup` from the project root. It installs
 `crossby-ask`, `crossby-handoff`, and `crossby-sync`. The host needs `crossby`
 on its command path. Open a fresh session or reload skills in your host after setup.
+Use `$crossby-ask` in Codex, `/crossby-ask` in Claude Code or Antigravity CLI, or name
+the skill in your prompt.
 
 | Host | Project skill directory |
 | --- | --- |
@@ -134,10 +136,11 @@ on its command path. Open a fresh session or reload skills in your host after se
 | Codex and Antigravity CLI | `.agents/skills` |
 | Cursor | `.cursor/skills` |
 | GitHub Copilot CLI | `.github/skills` |
+| Grok Build | `.grok/skills` |
 
-Use `--tool claude`, `codex`, `antigravity-cli`, `cursor`, or `copilot`
-to install only into that host's project directory. Codex and Antigravity CLI
-share a directory. `--path /path/to/project` selects a different project.
+Use `--tool claude`, `codex`, `antigravity-cli`, `cursor`, `copilot` or `grok`
+to install only into that host's project directory. Omit it to install into all
+five directories. Codex and Antigravity CLI share a directory. `--path /path/to/project` selects a different project.
 
 After a package upgrade, rerun `crossby setup`. Setup reports existing bundles
 whose files differ. Review local edits first, then use `crossby setup --force`
