@@ -11,7 +11,7 @@
  * - Input and resize go back as small POSTs, serialized per session so two
  *   in-flight writes can never be applied out of order.
  */
-"use strict";
+import { toolIcon } from "./icons.js";
 
 const ATTACHED = location.pathname.replace(/\/+$/, "") === "/terminal";
 function attachmentToken() {
@@ -35,7 +35,7 @@ const INPUT_HOLD_MS = 1500;
 
 const el = (id) => document.getElementById(id);
 const ui = {
-  form: el("launch-form"), tool: el("tool"), model: el("model"), effort: el("effort"),
+  form: el("launch-form"), tool: el("tool"), toolMark: el("tool-mark"), model: el("model"), effort: el("effort"),
   message: el("initial-message"), launch: el("launch"), stop: el("stop"),
   autonomy: el("autonomy"), autonomyField: el("autonomy-field"), autonomyNote: el("autonomy-note"),
   sandbox: el("sandbox"), sandboxField: el("sandbox-field"),
@@ -258,6 +258,10 @@ function createTab(entry) {
   const index = document.createElement("span");
   index.className = "tab-index";
 
+  const mark = document.createElement("span");
+  mark.className = "tool-mark";
+  mark.append(toolIcon(entry.info.tool));
+
   const label = document.createElement("span");
   label.className = "tab-label";
   label.textContent = tabLabel(entry);
@@ -272,7 +276,7 @@ function createTab(entry) {
     void requestClose(entry.id);
   });
 
-  tab.append(dot, index, label, close);
+  tab.append(dot, index, mark, label, close);
   tab.addEventListener("click", () => activate(entry.id));
   // The "x" is decorative, not a nested button — a button inside a button is
   // invalid and unreachable by keyboard. Closing is bound to the tab itself so
@@ -773,6 +777,7 @@ function labelFor(id) {
 function syncFormToTool() {
   const selected = tools.find((tool) => tool.id === ui.tool.value);
   if (!selected) return;
+  ui.toolMark.replaceChildren(toolIcon(selected.id));
 
   ui.modelField.hidden = !selected.supports_model_flag || selected.models.length === 0;
   ui.model.replaceChildren(new Option("Tool default", ""));

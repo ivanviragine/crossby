@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import socket
 import struct
 import sys
@@ -22,6 +23,7 @@ from unittest.mock import patch
 import pytest
 
 from crossby.ai_tools.base import AbstractAITool
+from crossby.api import icons_script
 from crossby.models.ai import AIToolID
 from crossby.utils.pty_runner import WindowSize
 from crossby.web import serve
@@ -190,6 +192,16 @@ class TestStaticAssets:
         status, body, _ = request(server, "GET", "/assets/app.js", token=None)
         assert status == 200
         assert b"crossby" in body
+
+    def test_every_tool_has_its_own_icon(self, server: CrossbyUIServer) -> None:
+        """A tool without one shows a plain terminal. A new tool should get its own."""
+        status, body, headers = request(server, "GET", "/assets/icons.js", token=None)
+        # A browser refuses a module that is not served as JavaScript.
+        assert status == 200 and headers["Content-Type"].startswith("text/javascript")
+        assert body == icons_script()
+        icons = body.decode().partition("const TOOLS = ")[2].partition("\n}));")[0]
+        drawn = set(re.findall(r"^  \"?([\w-]+)\"?:", icons, re.MULTILINE))
+        assert drawn >= {tool.value for tool in AIToolID}
 
     def test_shell_still_refuses_cross_origin(self, server: CrossbyUIServer) -> None:
         """Unauthenticated does not mean unprotected: no foreign page may embed it."""

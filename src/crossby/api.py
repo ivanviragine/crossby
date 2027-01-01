@@ -47,6 +47,7 @@ import threading
 
 from crossby.ai_tools import AbstractAITool
 from crossby.ai_tools.launch_usage import InteractiveUsage, record_codex_start
+from crossby.data import icons_script
 from crossby.models.ai import (
     AIToolID,
     EffortLevel,
@@ -193,6 +194,7 @@ __all__ = [
     "failure_hint",
     "family_of",
     "has_search_tool",
+    "icons_script",
     "inspection_servers",
     "measure_capacity_charges",
     "model_efforts",
