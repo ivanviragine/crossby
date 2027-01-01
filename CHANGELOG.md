@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.99.2](https://github.com/ivanviragine/crossby/compare/v0.99.1...v0.99.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **docs:** guide setup for a chosen host and clarify AI requirements ([#379](https://github.com/ivanviragine/crossby/issues/379)) ([bd31088](https://github.com/ivanviragine/crossby/commit/bd310880d2df42335f84905ae3dcb95288248e62))
+
 ## [0.99.1](https://github.com/ivanviragine/crossby/compare/v0.99.0...v0.99.1) (2027-01-01)
 
 
