@@ -66,9 +66,54 @@ Restart the editor if it inherited an old PATH.
 **Already installed something?** Check `uv tool list` and where your shell
 finds each command before changing it. Skip the combined command if it would
 replace an existing install. You can also run
-[the source installer](../README.md#set-up-all-four-tools) in its own
+[the source installer](#install-from-source) in its own
 environment. Suite setup requires CROSSBY 0.99.0, WADE 2.9.0, Comitia 2.8.0
 and Magoo 0.36.0 or later.
+
+### Install from source
+
+For a separate environment, use Python 3.11+
+and uv. Put four matching, trusted source checkouts side by side as
+`crossby`, `wade`, `comitia` and `magoo` (or `magoo-pr`). From that
+directory, run this once with your **target** project's root.
+
+```bash
+python3 crossby/scripts/setup-suite.py --sources . --path /path/to/project --tool codex
+```
+
+On Windows use `py -3.13` in place of `python3`. Add `--preview` to see
+the install plan without creating an environment. Omit `--sources .`
+to use compatible releases from the package index. The script uses uv to resolve all four packages together
+in `~/.crossby/suite`. Use `--env-dir` for a different dedicated
+environment. Other installations and shell profiles are left alone.
+
+For this separate environment, put `~/.crossby/suite/bin` first on your shell and coding host's `PATH`
+(Windows `%USERPROFILE%\.crossby\suite\Scripts`). For one terminal, run
+`source ~/.crossby/suite/bin/activate` or
+`& "$HOME\.crossby\suite\Scripts\Activate.ps1"` in PowerShell.
+Run these from a project root for future checks or setup.
+
+```bash
+crossby setup --suite --tool codex --check         # inspect without installing skills
+crossby setup --suite --tool codex --check --json  # inspect features and plan.errors
+crossby setup --suite --tool codex --yes           # accept project skills
+```
+
+* The suite uses companions in CROSSBY's Python environment. Separate
+  uv tool installations support individual checks only.
+* `--tool` chooses a **skill host**. Each workflow chooses its own agents.
+  Use `all` for every supported host. Copilot has no Comitia skill,
+  and OpenCode has no dedicated project skills. For Codex, setup adds
+  three CROSSBY skills, Comitia's `discuss` and three Magoo skills.
+  Reload the host. Existing edits are preserved.
+* WADE is installed and checked. Add `--register-wade` to review
+  `wade repo add . --no-hooks` separately. It can install personal skills
+  for **all** detected profiles and update an existing hook preference.
+  WADE still requests consent even with `--yes`. Run `wade init` separately
+  for managed delivery. The suite leaves tracker credentials, delivery
+  approval, review defaults and provider logins alone.
+* Setup stops on an installer error. Earlier changes remain. Fix the
+  reported issue and rerun. The suite never passes `--force`.
 
 ### Install just one project
 
@@ -94,7 +139,7 @@ Commands that pipe a download to a shell execute vendor code. Review the
 script before running it. npm commands need [Node.js and npm](https://nodejs.org/en/download).
 Copilot's npm package needs Node.js 22 or later. In WSL, install and sign
 in inside Linux. A Windows installer does not guarantee native support for
-the [suite's terminal or file operations](../README.md#platform-support).
+the [suite's terminal or file operations](#platform-support).
 
 | CLI and official guide | macOS, Linux or WSL | Native Windows PowerShell | Sign in privately |
 | --- | --- | --- | --- |
@@ -139,3 +184,50 @@ automatic account check cannot confirm OpenCode access.
    `--check` when ready. Skip this if the source installer already set up
    the project. Reload the coding host. WADE personal registration is
    optional and uses its own confirmation.
+
+## Read a prerequisite report
+
+Use `crossby setup --check`, `wade init --check-only`,
+`comitia setup --check` or `magoo setup --check`. Append `--json` to
+any check. These commands and `crossby doctor` share
+`crossby.prerequisites.inspect_setup` and `format_setup`.
+
+Routine setup checks the platform, Git, terminal support and executable
+locations. Explicit checks also run AI clients with `--version`. This can
+initialize a local cache. Shared Cursor/Grok aliases need that extra step
+to identify the program. Only `--accounts` requests provider usage and
+GitHub sign-in signals. It can contact providers. No check sends a model prompt.
+
+A successful inspection can report blocked features. **Available** means
+the checked prerequisites passed. **Limited** marks partial support.
+**Unknown** means something still needs verification, including an unchecked
+or inconclusive account. **Blocked** names a missing requirement.
+Check each role of a mixed recipe.
+
+| Product | macOS and Linux | Native Windows |
+| --- | --- | --- |
+| CROSSBY | Skills and CLI work independently of the PTY browser launcher. Menu bar is macOS only. | Experimental file setup. No browser terminal or isolated terminal capture. |
+| WADE | Offline tracking works without AI. Browser jobs need online mode and a PTY. | Registry, personal setup and jobs require unavailable POSIX operations. |
+| Comitia | Human-only runs and HTTP browser work without AI or a PTY. | CLI smoke coverage on Python 3.14. Browser and AI flows remain unverified. |
+| Magoo | Project skills are independent of reviews. Browser Ask needs a PTY and Claude or Codex. | No browser Ask. Untracked snapshots and file evidence can be incomplete. |
+
+## Platform support
+
+Skills call the CLI directly. They work independently of the browser terminal.
+Run `crossby` in an interactive terminal for the menu.
+
+| Environment | What to expect |
+| --- | --- |
+| macOS | CLI, skills and browser terminal. The separate menu bar app requires macOS 14+ and Swift 6. |
+| Linux | CLI, skills and browser terminal with POSIX pseudo-terminals. CI runs on Ubuntu with Python 3.11–3.13. Check each provider's Linux availability. |
+| Native Windows | The browser terminal, terminal attachment, interactive Codex `--plan` and isolated transcript capture require POSIX and are unavailable natively. |
+| WSL | Install Crossby and the Linux agent CLIs inside one distribution and sign in there. WSL has no dedicated CI job. |
+
+**Native Windows** remains experimental. Setup now handles Python 3.11
+and 3.12 without `os.fchmod` when writing skill ownership markers. Focused
+CI jobs exercise startup and file setup. They do not establish host discovery,
+interactive agent support or full sync compatibility.
+
+`crossby ui` starts a loopback server and needs a browser. The page can open
+with an empty launcher when no terminal agents are detected. Sign in from a
+normal shell first and keep the printed URL private. [Browser terminal](ui.md)

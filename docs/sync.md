@@ -9,6 +9,11 @@ settings. `crossby sync --to grok` syncs skills and pre-tool hooks to
 `.grok/`. Configure native permissions in Grok Build's own settings. [Grok Build settings](https://docs.grok.com/build/settings/reference)
 · [Grok Build hook compatibility](hooks.md#grok-build-compatibility)
 
+Sync reads project files and needs no provider login. Preview and apply both
+need at least one installed tool, even when you name the source and target.
+Omit `--to` to target every other tool Crossby finds. Use `--strategy copy` for
+rules, agents and skills on filesystems without symlinks.
+
 ## What gets synced
 
 | Config      | Strategy             | Notes                                                                                        |
@@ -16,7 +21,7 @@ settings. `crossby sync --to grok` syncs skills and pre-tool hooks to
 | Rules       | Symlink (auto-copy)  | `AGENTS.md` ↔ `CLAUDE.md` ↔ `.cursorrules` ↔ `.github/copilot-instructions.md` (`AGENTS.md` is shared by Codex and Antigravity CLI). Falls back to copy with a `<!-- crossby:manual-fix -->` block when the source mentions surfaces specific to a different tool (`/hooks`, `ExitPlanMode`, `permissionMode`, …). |
 | Agents      | Symlink / translate  | Markdown-shape tools (Claude / Cursor / Copilot / Antigravity CLI) symlink directories. Codex translates per file into `.codex/agents/<name>.toml` with `permissionMode → sandbox_mode`, `model + effort` family-mapped to GPT, lossy fields preserved as a manual-fix block. |
 | Skills      | Symlink / translate  | All five tools accept the same `SKILL.md` shape, so symlink is the default. `--strategy translate` rewrites per tool with manual-fix notes for Claude `allowed-tools` on non-Claude targets, and converts selected Claude/Cursor slash commands (`.<source>/commands/**/*.md`) into `<source>-command-<slug>` skills for other tools. |
-| Permissions | Convert              | Canonical `cmd:args` ↔ `Bash()` / `Shell()` per tool — **Claude and Cursor only** (see [above](../README.md#direct-sync-targets)). Revocable: a pattern crossby wrote is removed when the source drops it (see [Revocable sync](#revocable-sync)). |
+| Permissions | Convert              | Canonical `cmd:args` ↔ `Bash()` / `Shell()` per tool — **Claude and Cursor only** (see [above](tools.md#direct-sync-targets)). Revocable: a pattern crossby wrote is removed when the source drops it (see [Revocable sync](#revocable-sync)). |
 | Hooks       | Write                | Per-tool native hook schema; a crossby-written hook's matcher narrows as well as widens on re-runs, and the hook is revoked when the source drops it. |
 | MCP servers | Merge                | Source tool's MCP config → each target's; `Authorization: Bearer ${VAR}`, `${VAR}` headers, and env-var self-references are rewritten into Codex `bearer_token_env_var` / `env_http_headers` / `env_vars` and restored on reverse sync. Native Codex `url` entries imply HTTP. |
 | Plugins     | Detect (manual)      | `.claude/plugins/`, `.claude/plugin-marketplaces.json`, and `.claude-plugin/marketplace.json` are reported as `Not Added`; bundled commands/agents/MCP servers must be migrated by hand. |
