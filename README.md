@@ -3,14 +3,14 @@
 **Use every coding agent as if it were one tool.**
 
 <p align="center">
-  <a href="https://github.com/ivanviragine/crossby/blob/main/docs/assets/crossby-demo.mp4"><img src="https://raw.githubusercontent.com/ivanviragine/crossby/main/docs/assets/crossby-demo.gif" alt="The Mac menu bar shows Claude Code at 93% of its session limit and Codex at 18%. One handoff command moves the work to Codex, which finishes the missing test." width="900" /></a>
+  <a href="https://github.com/ivanviragine/crossby/blob/main/docs/assets/crossby-demo.mp4"><img src="https://raw.githubusercontent.com/ivanviragine/crossby/main/docs/assets/crossby-demo.gif" alt="A tour of Crossby. Limits in the Mac menu bar and on a phone, a session handed from Claude Code to Codex, a read-only question to another agent, one setup synced to every tool, one guard for five agents, and one set of launch flags." width="900" /></a>
 </p>
 
-<p align="center"><sub>The real menu bar app and handoff command, with sample limits, scripted agent replies and shortened output.</sub></p>
+<p align="center"><sub>The real app and commands, with sample limits, scripted agent replies and shortened output.</sub></p>
 
 You use more than one coding agent. Each has its own limits, settings and commands, and when one runs out in the middle of a task, you start explaining everything again in the next.
 
-Crossby connects them. See which agent has room, hand it your session and bring your setup along.
+Crossby connects them. See which agent has room, hand it your session, ask another for a second opinion, and use one setup, one set of guards and one set of flags in all of them.
 
 Claude Code · Codex CLI · Cursor · Grok Build · GitHub Copilot CLI · OpenCode · Antigravity CLI
 
