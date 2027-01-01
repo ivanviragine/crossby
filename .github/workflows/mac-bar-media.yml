@@ -1,0 +1,27 @@
+# Temporary: renders the menu bar app with sample quotas for the README, then is removed.
+name: Mac bar media
+
+on:
+  push:
+    branches: [claude/focused-shannon-0ste4z]
+    paths: [".github/mac-bar-media/**", ".github/workflows/mac-bar-media.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Capture
+        run: ./.github/mac-bar-media/capture.sh "$RUNNER_TEMP/media"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mac-bar-media
+          path: ${{ runner.temp }}/media
+          retention-days: 3
