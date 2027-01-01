@@ -9,13 +9,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The last releases before the common setup contract. Let the resolver select
+# The first releases with the common setup contract. Let the resolver select
 # compatible versions of all four packages in a single transaction.
 PACKAGES = {
-    "crossby": ("crossby", "0.97.0"),
-    "wade": ("wade-cli", "2.8.2"),
-    "comitia": ("comitia", "2.7.0"),
-    "magoo": ("magoo-pr", "0.35.0"),
+    "crossby": ("crossby", "0.99.0"),
+    "wade": ("wade-cli", "2.9.0"),
+    "comitia": ("comitia", "2.8.0"),
+    "magoo": ("magoo-pr", "0.36.0"),
 }
 
 
@@ -23,7 +23,7 @@ def requirements(sources: Path | None) -> list[str]:
     import tomllib
 
     if sources is None:
-        return [f"{package}>{old}" for package, old in PACKAGES.values()]
+        return [f"{package}>={minimum}" for package, minimum in PACKAGES.values()]
     result = []
     for directory, (package, _) in PACKAGES.items():
         root = sources.resolve() / directory

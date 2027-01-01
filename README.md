@@ -21,7 +21,7 @@ Claude Code · Codex CLI · Cursor · Grok Build · GitHub Copilot CLI · OpenCo
 
 ## Install and check your setup
 
-[Copy the suite install prompt](docs/install.md#install-with-an-assistant) · [AI CLI downloads and sign-in commands](docs/install.md#choose-an-ai-cli)
+[Copy the suite install prompt](https://github.com/ivanviragine/crossby/blob/main/docs/install.md#install-with-an-assistant) · [AI CLI downloads and sign-in commands](https://github.com/ivanviragine/crossby/blob/main/docs/install.md#choose-an-ai-cli)
 
 <details>
 <summary>Ask a coding assistant to install CROSSBY</summary>
@@ -48,9 +48,8 @@ crossby --version
 crossby doctor                    # inspect CLI versions and project skills
 ```
 
-With this checkout, `crossby tools install-guide` prints the official download
+In CROSSBY 0.99.0 and later, `crossby tools install-guide` prints the official download
 links and platform commands offline. Add `--tool codex` to see one client.
-Published CROSSBY 0.97.0 predates this command.
 
 For a model response, install **one CLI for each tool you intend to call**.
 Start it in the same environment as Crossby, sign in or configure its provider,
@@ -91,16 +90,15 @@ explain the default version checks and limits.
 commands together. It leaves skills, AI clients and sign-ins to you.
 
 ```sh
-uv tool install --python 3.13 --with-executables-from wade-cli,comitia,magoo-pr crossby
+uv tool install --python 3.13 --with-executables-from 'wade-cli>=2.9.0,comitia>=2.8.0,magoo-pr>=0.36.0' 'crossby>=0.99.0'
 ```
 
-**For the new suite checks and project skills**, use the source installer below.
-Choose one installation path. If the commands are already installed, review
-`uv tool list` before making changes.
+Run `crossby setup --suite --tool codex --check` in the target project.
+Review the plan, then omit `--check` to install the skills. If the commands
+are already installed, review `uv tool list` before making changes.
 
-Use Python 3.11+ and uv. The published CROSSBY 0.97.0, WADE 2.8.2,
-Comitia 2.7.0 and Magoo 0.35.0 builds predate the shared checks.
-For now, put four matching, trusted source checkouts side by side as
+**Optional source install**. For a separate environment, use Python 3.11+
+and uv. Put four matching, trusted source checkouts side by side as
 `crossby`, `wade`, `comitia` and `magoo` (or `magoo-pr`). From that
 directory, run this once with your **target** project's root.
 
@@ -109,13 +107,12 @@ python3 crossby/scripts/setup-suite.py --sources . --path /path/to/project --too
 ```
 
 On Windows use `py -3.13` in place of `python3`. Add `--preview` to see
-the install plan without creating an environment. After the coordinated
-packages ship, omitting `--sources .` requests newer versions from the
-package index. The script uses uv to resolve all four packages together
+the install plan without creating an environment. Omit `--sources .`
+to use compatible releases from the package index. The script uses uv to resolve all four packages together
 in `~/.crossby/suite`. Use `--env-dir` for a different dedicated
 environment. Other installations and shell profiles are left alone.
 
-Put `~/.crossby/suite/bin` first on your shell and coding host's `PATH`
+For this separate environment, put `~/.crossby/suite/bin` first on your shell and coding host's `PATH`
 (Windows `%USERPROFILE%\.crossby\suite\Scripts`). For one terminal, run
 `source ~/.crossby/suite/bin/activate` or
 `& "$HOME\.crossby\suite\Scripts\Activate.ps1"` in PowerShell.

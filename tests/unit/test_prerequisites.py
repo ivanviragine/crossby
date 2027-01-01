@@ -264,7 +264,8 @@ def test_bootstrap_preview_never_creates_environment(tmp_path: Path) -> None:
     ]
     result = subprocess.run(command, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    assert "wade-cli" in result.stdout and "magoo-pr" in result.stdout
+    for spec in ("crossby>=0.99.0", "wade-cli>=2.9.0", "comitia>=2.8.0", "magoo-pr>=0.36.0"):
+        assert spec in result.stdout
     assert not env.exists() and not list(project.iterdir())
     env.mkdir()
     assert subprocess.run(command, capture_output=True).returncode != 0

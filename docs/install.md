@@ -19,7 +19,7 @@ existing installations and AI CLIs. Ask which coding host and workflow I
 want if unclear. Show the plan and get my approval before making changes.
 
 On a fresh machine use the official uv installer if needed, then run
-uv tool install --python 3.13 --with-executables-from wade-cli,comitia,magoo-pr crossby
+uv tool install --python 3.13 --with-executables-from 'wade-cli>=2.9.0,comitia>=2.8.0,magoo-pr>=0.36.0' 'crossby>=0.99.0'
 
 If I requested one project, use uv tool install with only its package
 (crossby, wade-cli, comitia or magoo-pr). Preserve existing installations.
@@ -54,7 +54,7 @@ and run `curl -LsSf https://astral.sh/uv/install.sh | sh` if appropriate.
 Open a new terminal and check `uv --version`.
 
 ```sh
-uv tool install --python 3.13 --with-executables-from wade-cli,comitia,magoo-pr crossby
+uv tool install --python 3.13 --with-executables-from 'wade-cli>=2.9.0,comitia>=2.8.0,magoo-pr>=0.36.0' 'crossby>=0.99.0'
 ```
 
 This uses [uv's shared tool environment](https://docs.astral.sh/uv/guides/tools/)
@@ -65,14 +65,14 @@ Restart the editor if it inherited an old PATH.
 
 **Already installed something?** Check `uv tool list` and where your shell
 finds each command before changing it. Skip the combined command if it would
-replace an existing install. For the new checks from matching checkouts use
+replace an existing install. You can also run
 [the source installer](../README.md#set-up-all-four-tools) in its own
-environment. The published CROSSBY 0.97.0, WADE 2.8.2,
-Comitia 2.7.0 and Magoo 0.35.0 builds predate these checks. A source checkout is optional for the released CLIs.
+environment. Suite setup requires CROSSBY 0.99.0, WADE 2.9.0, Comitia 2.8.0
+and Magoo 0.36.0 or later.
 
 ### Install just one project
 
-| Project | Package command | Check the executable | Inspect with the new builds |
+| Project | Package command | Check the executable | Inspect prerequisites |
 | --- | --- | --- | --- |
 | [CROSSBY](https://github.com/ivanviragine/crossby) | `uv tool install crossby` | `crossby --version` | `crossby setup --check` |
 | [WADE](https://github.com/ivanviragine/wade) | `uv tool install wade-cli` | `wade --version` | `wade init --check-only` |
