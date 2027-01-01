@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.99.1](https://github.com/ivanviragine/crossby/compare/v0.99.0...v0.99.1) (2027-01-01)
+
+
+### Documentation
+
+* lead the README with what Crossby does for you ([#377](https://github.com/ivanviragine/crossby/issues/377)) ([4f1703b](https://github.com/ivanviragine/crossby/commit/4f1703b8547ff82dd75899c3262585968dffefe6))
+
 ## [0.99.0](https://github.com/ivanviragine/crossby/compare/v0.98.0...v0.99.0) (2027-01-01)
 
 
