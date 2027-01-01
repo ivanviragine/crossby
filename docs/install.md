@@ -18,28 +18,41 @@ Check my OS and shell (including WSL), project root, PATH, uv, Git, gh,
 existing installations and AI CLIs. Ask which coding host and workflow I
 want if unclear. Show the plan and get my approval before making changes.
 
-On a fresh machine use the official uv installer if needed, then run
+Preserve existing installations. Never force an upgrade or change my shell
+profile without permission. On native Windows explain the limits on WADE
+and browser terminals. Use the official uv installer if needed.
+
+Choose one installation method. For a fresh four-tool install from PyPI, run
 uv tool install --python 3.13 --with-executables-from 'wade-cli>=2.9.0,comitia>=2.8.0,magoo-pr>=0.36.0' 'crossby>=0.99.0'
 
-If I requested one project, use uv tool install with only its package
-(crossby, wade-cli, comitia or magoo-pr). Preserve existing installations.
-Never force an upgrade or change my shell profile without permission.
+If I requested one project, use uv tool install with just its package.
+Run the matching check in the project root.
+- crossby    → crossby setup --check
+- wade-cli   → wade init --check-only
+- comitia    → comitia setup --check
+- magoo-pr   → magoo setup --check
 
 If I supplied matching source checkouts for the suite, run this instead
 from their parent directory, replacing the target path and host ID.
 python3 crossby/scripts/setup-suite.py --sources . --path "<project>" --tool <host> --preview
 Review the plan with me before removing --preview. Use Python 3.11+.
-On native Windows explain the limits on WADE and browser terminals.
-
-For AI work, reuse a compatible CLI. If I need one, recommend ONE that
-supports my workflow. Show its official download link, platform-specific
-command and sign-in steps. Let me sign in privately. Never request or
-display credentials. Ask separately before account queries, personal
-registration, hooks, overwrites or any model call that could use quota.
+The source installer also handles project skills. Skip a second install.
 
 Verify each requested command with --version. Check --help before using
-new flags. Use crossby doctor if available. When supported, also run
-crossby setup --suite --check. For a single project, use its own inspection.
+new flags. For the four-tool PyPI install, replace codex in both commands with
+my chosen skill host. Use all only if I explicitly request every host.
+Run crossby setup --suite --tool codex --check and explain the plan.
+If there are blockers, tell me which features they affect. Fix any plan
+errors with my permission before proceeding. If I want project skills,
+ask before running crossby setup --suite --tool codex and let me confirm
+the installer prompt. Remind me to reload my host after installation.
+
+For AI work, reuse compatible CLIs. Start with one when possible. Check
+every role in a mixed recipe. Give me official download links, install
+commands and sign-in steps for any missing tools. Let me sign in privately.
+Never request or display credentials. Ask before account queries, personal
+registration, hooks, overwrites or any model call that could use quota.
+
 Report what works, what is blocked and the next command for each gap.
 Distinguish skills, browser features, AI calls and GitHub access.
 ```
@@ -70,6 +83,37 @@ replace an existing install. You can also run
 environment. Suite setup requires CROSSBY 0.99.0, WADE 2.9.0, Comitia 2.8.0
 and Magoo 0.36.0 or later.
 
+### Preview and install project skills
+
+From your project root, replace `codex` with your chosen skill host in
+both commands. The first prints a plan without writing skills. The second
+asks before installing them. Skip this step if the source installer has
+already added the skills.
+
+```sh
+crossby setup --suite --tool codex --check
+crossby setup --suite --tool codex
+```
+
+For automation, add `--json` to the check and inspect `plan.errors`.
+Use `--yes` on the install command only after reviewing the plan.
+
+* The suite uses companions in CROSSBY's Python environment. Separate
+  uv tool installations support individual checks only.
+* `--tool` chooses a **skill host**. Each workflow chooses its own agents.
+  Use `all` for every supported host. Copilot has no Comitia skill,
+  and OpenCode has no dedicated project skills. For Codex, setup adds
+  three CROSSBY skills, Comitia's `discuss` and three Magoo skills.
+  Reload the host. Existing edits are preserved.
+* WADE is installed and checked. Add `--register-wade` to review
+  `wade repo add . --no-hooks` separately. It can install personal skills
+  for **all** detected profiles and update an existing hook preference.
+  WADE still requests consent even with `--yes`. Run `wade init` separately
+  for managed delivery. The suite leaves tracker credentials, delivery
+  approval, review defaults and provider logins alone.
+* Setup stops on an installer error. Earlier changes remain. Fix the
+  reported issue and rerun. The suite never passes `--force`.
+
 ### Install from source
 
 For a separate environment, use Python 3.11+
@@ -91,29 +135,6 @@ For this separate environment, put `~/.crossby/suite/bin` first on your shell an
 (Windows `%USERPROFILE%\.crossby\suite\Scripts`). For one terminal, run
 `source ~/.crossby/suite/bin/activate` or
 `& "$HOME\.crossby\suite\Scripts\Activate.ps1"` in PowerShell.
-Run these from a project root for future checks or setup.
-
-```bash
-crossby setup --suite --tool codex --check         # inspect without installing skills
-crossby setup --suite --tool codex --check --json  # inspect features and plan.errors
-crossby setup --suite --tool codex --yes           # accept project skills
-```
-
-* The suite uses companions in CROSSBY's Python environment. Separate
-  uv tool installations support individual checks only.
-* `--tool` chooses a **skill host**. Each workflow chooses its own agents.
-  Use `all` for every supported host. Copilot has no Comitia skill,
-  and OpenCode has no dedicated project skills. For Codex, setup adds
-  three CROSSBY skills, Comitia's `discuss` and three Magoo skills.
-  Reload the host. Existing edits are preserved.
-* WADE is installed and checked. Add `--register-wade` to review
-  `wade repo add . --no-hooks` separately. It can install personal skills
-  for **all** detected profiles and update an existing hook preference.
-  WADE still requests consent even with `--yes`. Run `wade init` separately
-  for managed delivery. The suite leaves tracker credentials, delivery
-  approval, review defaults and provider logins alone.
-* Setup stops on an installer error. Earlier changes remain. Fix the
-  reported issue and rerun. The suite never passes `--force`.
 
 ### Install just one project
 
@@ -170,7 +191,8 @@ automatic account check cannot confirm OpenCode access.
    for those clients. Keep the output private.
 2. Run `crossby doctor` to inspect CLI versions. On matching builds use
    `crossby tools install-guide --tool codex` for offline installation
-   instructions and `crossby setup --suite --check` for feature checks.
+   instructions. For the full suite, run
+   `crossby setup --suite --tool codex --check` with your own host ID.
    Add `--accounts` to a check only if you want provider and GitHub queries.
    A positive signal cannot guarantee access to a model or quota.
 3. For Git workflows, install [Git](https://git-scm.com/install/) and check
