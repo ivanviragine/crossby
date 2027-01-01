@@ -6,6 +6,7 @@ sessions and public helpers from ``crossby.api``.
 
 from __future__ import annotations
 
+import re
 import threading
 from pathlib import Path
 
@@ -40,6 +41,23 @@ def test_tool_display_name_uses_the_registered_adapter(tool: AIToolID) -> None:
     assert (
         api.tool_display_name(tool) == ai_tools.AbstractAITool.get(tool).capabilities().display_name
     )
+
+
+def test_apps_can_serve_the_icons() -> None:
+    """The names a page imports from this file are part of the contract, like its functions."""
+    assert "icons_script" in api.__all__
+    script = api.icons_script().decode()
+    exported = re.findall(r"^export (?:function|const) (\w+)", script, re.MULTILINE)
+    assert exported == ["toolIcon", "participantIcons", "participantIcon"]
+    names = set(re.findall(r'^  "?([\w-]+)"?: "[Mm]', script, re.MULTILINE))
+    # Renaming one would leave an app without a picture.
+    assert names == {
+        *("analyst", "architect", "buyer", "correctness", "cto", "delivery", "designer"),
+        *("editor", "expert", "lead", "operations", "product", "reviewer", "security"),
+        *("skeptic", "support", "synthesizer", "tester"),
+        *("concurrency", "config-rollout", "data-contracts", "error-handling", "interfaces"),
+        "performance",
+    }
 
 
 def test_token_usage_is_exported_from_ai_tools() -> None:

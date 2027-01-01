@@ -85,6 +85,31 @@ So a persona that must not change anything or run hooks (`require_blocked={file_
 
 **Isolation.** An ask that requires `reads_outside_workspace` blocked runs isolated. On Claude Code 2.1.328 or later that session also gets `permissions.blockReadsOutsideWorkingDirectories`, so Read, Grep and Glob refuse any path outside its folder (and `--add-dir` folders) whatever allow rules say, and `--strict-mcp-config`, so none of the user's MCP servers load (claude.ai's Drive or Gmail, say). It reports `reads_outside_workspace` and `mcp_tools` as enforced. A session given MCP servers of its own reports both not enforced, since a server reads whatever it can reach. Claude Code still loads its own files outside the folder, such as the user's `~/.claude/CLAUDE.md` and skills. Other tools ignore isolation and are refused when it is required ([evidence](unattended-headless-verification.md#isolation)).
 
+## Icons for an app's page
+
+`icons_script()` returns a JavaScript module with the icons crossby uses, so
+an app shows the same ones. Serve the bytes as `text/javascript` from your own
+server and import them:
+
+```js
+import {participantIcon, participantIcons, toolIcon} from "./icons.js";
+
+heading.prepend(toolIcon("claude"));
+```
+
+- `toolIcon(tool)` returns the SVG mark of a tool ID. `"human"` draws a person,
+  and any other name a terminal.
+- `participantIcon(name)` returns a line icon in the color of the text around
+  it, or `null` for an unknown name. `participantIcons` lists the names:
+  members of a discussion (`architect`, `cto`, `skeptic`, …) and review lenses
+  (`concurrency`, `data-contracts`, `performance`, …).
+- Size them with CSS: `.ai-tool-icon` and `.participant-icon`.
+- Set `color-scheme` on the page. Tool colors follow it in light and dark.
+- They are hidden from screen readers, so keep the name beside them.
+
+The participant icons come from [Lucide](https://lucide.dev). Serve the file from
+the installed package instead of copying it: the package carries their license.
+
 ## Attach to a running terminal
 
 A CLI that owns a long-running interactive command can keep its original

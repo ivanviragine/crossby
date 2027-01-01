@@ -389,6 +389,14 @@ fetched so `pip install crossby` yields a working offline UI with no npm and no
 CDN dependency. `data/ui/vendor/README.md` records versions and the refresh
 command.
 
+**Shared icons.** `data/ui/icons.js` holds the tool and participant icons. Other
+apps, such as WADE, Magoo and Comitia, can serve it from the installed package
+through `api.icons_script()`, so its exports and icon names follow the same
+compatibility rules as `crossby.api`. Add a drawing there when you add a tool. The usage bar
+(`macos/`) and its web dashboard (`relay/`) have their own copies of the tool
+marks, because neither can load a file from the Python package. The participant
+icons come from Lucide, with its notices in `LICENSES/lucide.txt`.
+
 **Backpressure is not drop-oldest.** The obvious policy for a slow subscriber —
 discard its oldest pending chunk — is wrong here. Terminal output is a stateful
 escape-sequence stream, so dropping bytes mid-sequence desynchronizes that

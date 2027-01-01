@@ -83,6 +83,7 @@ STATIC_ROOT = Path(_data.__file__).parent / "ui"
 _STATIC_ASSETS = {
     "index.html": (STATIC_ROOT / "index.html", "text/html; charset=utf-8"),
     "app.js": (STATIC_ROOT / "app.js", "text/javascript; charset=utf-8"),
+    "icons.js": (STATIC_ROOT / "icons.js", "text/javascript; charset=utf-8"),
     "styles.css": (STATIC_ROOT / "styles.css", "text/css; charset=utf-8"),
     "vendor/addon-fit.js": (STATIC_ROOT / "vendor" / "addon-fit.js", "text/javascript"),
     "vendor/xterm.css": (STATIC_ROOT / "vendor" / "xterm.css", "text/css"),

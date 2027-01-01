@@ -11,7 +11,7 @@
  * - Input and resize go back as small POSTs, serialized per session so two
  *   in-flight writes can never be applied out of order.
  */
-"use strict";
+import { toolIcon } from "./icons.js";
 
 const ATTACHED = location.pathname.replace(/\/+$/, "") === "/terminal";
 function attachmentToken() {
@@ -260,7 +260,7 @@ function createTab(entry) {
 
   const mark = document.createElement("span");
   mark.className = "tool-mark";
-  mark.append(toolMark(entry.info.tool));
+  mark.append(toolIcon(entry.info.tool));
 
   const label = document.createElement("span");
   label.className = "tab-label";
@@ -767,51 +767,6 @@ async function startSession(event) {
   }
 }
 
-/* ---------------- tool marks ---------------- */
-
-/** The same drawings as the usage bar and its dashboard, in their dark colors. */
-const stroke = (d, color, width) =>
-  ["path", { d, fill: "none", stroke: color, "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round" }];
-const block = (x, y, width, height, rx, fill, more) => ["rect", { x, y, width, height, rx, fill, ...more }];
-const TOOL_MARKS = {
-  claude: [stroke("M8 1.8v12.4M1.8 8h12.4M3.5 3.5l9 9m0-9-9 9", "#f08c6a", 1.85), ["circle", { cx: 8, cy: 8, r: 2.1, fill: "#f08c6a" }]],
-  codex: Array.from({ length: 6 }, (_, turn) => block(-1.1, -6.3, 4.5, 8.6, 2.25, "none",
-    { stroke: "#34d399", "stroke-width": 1.25, transform: `translate(8 8) rotate(${turn * 60})` })),
-  copilot: [block(0.8, 3, 14.4, 10, 4.8, "#8b5cf6"), block(2.5, 4.9, 11, 6.2, 3.1, "#1e1b4b", { "fill-opacity": 0.36 }),
-    block(4.5, 6.3, 2.3, 3.5, 1.15, "#fff"), block(9.2, 6.3, 2.3, 3.5, 1.15, "#fff")],
-  "antigravity-cli": [["path", { d: "M8 .8C8.7 5.2 10.8 7.3 15.2 8 10.8 8.7 8.7 10.8 8 15.2 7.3 10.8 5.2 8.7.8 8 5.2 7.3 7.3 5.2 8 .8Z", fill: "sweep" }]],
-  opencode: [stroke("M4 2h8v12H4zM6.5 4.5h3v7h-3z", "#e2e8f0", 1.55)],
-  cursor: [["path", { d: "M8 1.2l6.2 3.5L8 8.2 1.8 4.7Z", fill: "#38bdf8" }], ["path", { d: "M1.8 4.7 8 8.2v6.6l-6.2-3.5Z", fill: "#94a3b8" }],
-    ["path", { d: "M14.2 4.7 8 8.2v6.6l6.2-3.5Z", fill: "#e2e8f0" }]],
-  grok: [["circle", { cx: 8, cy: 8, r: 6.8, fill: "#f8fafc" }], ["circle", { cx: 8, cy: 8, r: 3.6, fill: "none", stroke: "#0f172a", "stroke-width": 1.6 }],
-    stroke("M4 12.2l8.2-8.4", "#0f172a", 1.85)],
-};
-/** Any other tool: a terminal. */
-const OTHER_MARK = [stroke("M1.5 2.5h13v11h-13zM4 5.5 6.5 8 4 10.5M8.5 10.5h3", "#929aad", 1.55)];
-
-let sweeps = 0;
-
-/** Decorative: the tool's name is always beside it. */
-function toolMark(id) {
-  const make = (tag, attributes, ...children) => {
-    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
-    node.append(...children);
-    return node;
-  };
-  const shapes = Object.hasOwn(TOOL_MARKS, id) ? TOOL_MARKS[id] : OTHER_MARK;
-  return make("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, ...shapes.flatMap(([tag, attributes]) => {
-    if (attributes.fill !== "sweep") return [make(tag, attributes)];
-    // Each drawing owns its gradient. A shared one disappears with the tab it was drawn in.
-    const sweep = `tool-sweep-${sweeps += 1}`;
-    return [
-      make("linearGradient", { id: sweep, x1: 0, y1: 0, x2: 1, y2: 1 },
-        ...[[0, "#3b82f6"], [0.55, "#6366f1"], [1, "#ec4899"]].map(([offset, color]) => make("stop", { offset, "stop-color": color }))),
-      make(tag, { ...attributes, fill: `url(#${sweep})` }),
-    ];
-  }));
-}
-
 /* ---------------- form ---------------- */
 
 function labelFor(id) {
@@ -822,7 +777,7 @@ function labelFor(id) {
 function syncFormToTool() {
   const selected = tools.find((tool) => tool.id === ui.tool.value);
   if (!selected) return;
-  ui.toolMark.replaceChildren(toolMark(selected.id));
+  ui.toolMark.replaceChildren(toolIcon(selected.id));
 
   ui.modelField.hidden = !selected.supports_model_flag || selected.models.length === 0;
   ui.model.replaceChildren(new Option("Tool default", ""));
