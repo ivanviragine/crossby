@@ -2,6 +2,7 @@
 
 Currently exposes::
 
+    crossby tools install-guide [--tool/-t <id>]
     crossby tools update [--tool/-t <id> ...] [--yes/-y] [--dry-run]
 
 Each adapter declares a static ``update_command`` in its capabilities; this
@@ -25,8 +26,41 @@ if TYPE_CHECKING:
 
 tools_app = typer.Typer(
     name="tools",
-    help="Manage installed AI tools.",
+    help="Find installation instructions and update AI tools.",
 )
+
+
+@tools_app.command("install-guide")
+def install_guide(
+    tool: str | None = typer.Option(None, "--tool", "-t", help="Show one CLI, such as codex."),
+) -> None:
+    """Print official downloads and commands without launching or installing anything."""
+    from crossby.prerequisites import _platform
+    from crossby.services.installation import install_guides
+
+    system = _platform()
+    guides = install_guides(system)
+    if tool:
+        selected = tool.strip().lower()
+        if selected == "antigravity":
+            selected = "antigravity-cli"
+        if selected not in guides:
+            raise typer.BadParameter(f"Choose one of {', '.join(guides)}.", param_hint="--tool")
+        guides = {selected: guides[selected]}
+
+    typer.echo(f"{system} · Choose one CLI. Review vendor scripts before running them.")
+    if system == "Windows":
+        typer.echo("PowerShell commands. Native Windows support varies by suite feature.")
+    for name, guide in guides.items():
+        typer.echo(f"\n{name}  {guide['url']}")
+        if guide["note"]:
+            typer.echo(f"  {guide['note']}")
+        if guide["command"]:
+            typer.echo(f"  Install  {guide['command']}")
+        else:
+            typer.echo("  No verified install command for this platform. Check vendor support.")
+        typer.echo(f"  Sign in  {guide['login']}")
+    typer.echo("\nReopen the terminal, then run crossby doctor. Account queries use --accounts.")
 
 
 @tools_app.command("update")

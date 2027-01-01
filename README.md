@@ -19,14 +19,164 @@ Claude Code · Codex CLI · Cursor · Grok Build · GitHub Copilot CLI · OpenCo
 | **Guard** | `crossby.hooks`: one hook script, every agent's hook format |
 | **Build** | `crossby.api`: headless, plan and read-only sessions where supported |
 
+## Install and check your setup
+
+[Copy the suite install prompt](https://github.com/ivanviragine/crossby/blob/main/docs/install.md#install-with-an-assistant) · [AI CLI downloads and sign-in commands](https://github.com/ivanviragine/crossby/blob/main/docs/install.md#choose-an-ai-cli)
+
+<details>
+<summary>Ask a coding assistant to install CROSSBY</summary>
+
+```text
+Set up CROSSBY for this project. Check my platform, existing tools and PATH.
+If missing, show the plan and ask before running this command.
+uv tool install crossby
+Verify crossby --version and check its help for available setup checks.
+If my workflow needs AI, help me choose one supported CLI and show its
+official install command. Let me sign in privately. Ask before changing
+project files, enabling hooks, querying accounts or making model calls.
+```
+
+</details>
+
+Crossby requires **Python 3.11+**. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) for the commands below.
+You can install Crossby, copy project skills
+and run `crossby sync --validate-target` without an AI CLI or provider account.
+
+```bash
+uv tool install crossby           # or pipx install crossby
+crossby --version
+crossby doctor                    # inspect CLI versions and project skills
+```
+
+In CROSSBY 0.99.0 and later, `crossby tools install-guide` prints the official download
+links and platform commands offline. Add `--tool codex` to see one client.
+
+For a model response, install **one CLI for each tool you intend to call**.
+Start it in the same environment as Crossby, sign in or configure its provider,
+and check access to the model and project. Make the CLI available on `PATH`.
+Each tool uses its own credentials and quotas. Check the CLI separately from
+any desktop app.
+
+| Tool ID | Sign in or configure a provider | Default minimum for `crossby ask` | Project directory for `crossby setup` |
+| --- | --- | --- | --- |
+| `claude` | `claude auth login` | 2.1.317 | `.claude/skills` |
+| `codex` | `codex login` | 0.166.0 | `.agents/skills` |
+| `copilot` | `copilot login` | 1.0.105 | `.github/skills` |
+| `antigravity-cli` | `agy login` | 1.5.4 | `.agents/skills` |
+| `grok` | Start `grok` | 2.0.9 | `.grok/skills` |
+| `cursor` (legacy) | `cursor-agent login` | 2026.11.05-86047df | `.cursor/skills` |
+| `opencode` | `opencode auth login` | 1.19.5 | No dedicated setup target |
+
+Read the row for the tool you plan to use. `crossby doctor` can exit successfully
+with every CLI missing. Its version probes share a ten-second budget. Use
+`crossby doctor --accounts --json` to query account information for compatible
+installs where supported. OpenCode has no account reader. A version, usage
+window or plan name alone cannot confirm model access.
+
+**Check the alias before signing in.** If `cursor-agent --version` reports
+Grok, `cursor-agent login` signs in to Grok. Crossby can still find a separate
+versioned Cursor installation in `~/.local/share/cursor-agent/versions/`.
+Use the Cursor executable there for `status` or `login`.
+
+For an end-to-end check, run `crossby ask codex "Reply with OK"` in a trusted
+test folder, substituting your tool ID. This sends a real request and can use
+paid quota. [Read-only profiles](https://github.com/ivanviragine/crossby/blob/main/docs/ask.md#read-only-profiles)
+explain the default version checks and limits.
+
+### Set up all four tools
+
+**For a fresh install of the published CLIs**, run one command. This
+[uv option](https://docs.astral.sh/uv/guides/tools/) exposes the four
+commands together. It leaves skills, AI clients and sign-ins to you.
+
+```sh
+uv tool install --python 3.13 --with-executables-from 'wade-cli>=2.9.0,comitia>=2.8.0,magoo-pr>=0.36.0' 'crossby>=0.99.0'
+```
+
+Run `crossby setup --suite --tool codex --check` in the target project.
+Review the plan, then omit `--check` to install the skills. If the commands
+are already installed, review `uv tool list` before making changes.
+
+**Optional source install**. For a separate environment, use Python 3.11+
+and uv. Put four matching, trusted source checkouts side by side as
+`crossby`, `wade`, `comitia` and `magoo` (or `magoo-pr`). From that
+directory, run this once with your **target** project's root.
+
+```bash
+python3 crossby/scripts/setup-suite.py --sources . --path /path/to/project --tool codex
+```
+
+On Windows use `py -3.13` in place of `python3`. Add `--preview` to see
+the install plan without creating an environment. Omit `--sources .`
+to use compatible releases from the package index. The script uses uv to resolve all four packages together
+in `~/.crossby/suite`. Use `--env-dir` for a different dedicated
+environment. Other installations and shell profiles are left alone.
+
+For this separate environment, put `~/.crossby/suite/bin` first on your shell and coding host's `PATH`
+(Windows `%USERPROFILE%\.crossby\suite\Scripts`). For one terminal, run
+`source ~/.crossby/suite/bin/activate` or
+`& "$HOME\.crossby\suite\Scripts\Activate.ps1"` in PowerShell.
+Run these from a project root for future checks or setup.
+
+```bash
+crossby setup --suite --tool codex --check         # inspect without installing skills
+crossby setup --suite --tool codex --check --json  # inspect features and plan.errors
+crossby setup --suite --tool codex --yes           # accept project skills
+```
+
+* The suite uses companions in CROSSBY's Python environment. Separate
+  uv tool installations support individual checks only.
+* `--tool` chooses a **skill host**. Each workflow chooses its own agents.
+  Use `all` for every supported host. Copilot has no Comitia skill,
+  and OpenCode has no dedicated project skills. For Codex, setup adds
+  three CROSSBY skills, Comitia's `discuss` and three Magoo skills.
+  Reload the host. Existing edits are preserved.
+* WADE is installed and checked. Add `--register-wade` to review
+  `wade repo add . --no-hooks` separately. It can install personal skills
+  for **all** detected profiles and update an existing hook preference.
+  WADE still requests consent even with `--yes`. Run `wade init` separately
+  for managed delivery. The suite leaves tracker credentials, delivery
+  approval, review defaults and provider logins alone.
+* Setup stops on an installer error. Earlier changes remain. Fix the
+  reported issue and rerun. The suite never passes `--force`.
+
+### Read a prerequisite report
+
+Use `crossby setup --check`, `wade init --check-only`,
+`comitia setup --check` or `magoo setup --check`. Append `--json` to
+any check. These commands and `crossby doctor` share
+`crossby.prerequisites.inspect_setup` and `format_setup`.
+
+Routine setup checks the platform, Git, terminal support and executable
+locations. Explicit checks also run AI clients with `--version`. This can
+initialize a local cache. Shared Cursor/Grok aliases need that extra step
+to identify the program. Only `--accounts` requests provider usage and
+GitHub sign-in signals. It can contact providers. No check sends a model prompt.
+
+A successful inspection can report blocked features. **Available** means
+the checked prerequisites passed. **Limited** marks partial support.
+**Unknown** means something still needs verification, including an unchecked
+or inconclusive account. **Blocked** names a missing requirement.
+Check each role of a mixed recipe.
+
+| Product | macOS and Linux | Native Windows |
+| --- | --- | --- |
+| CROSSBY | Skills and CLI work independently of the PTY browser launcher. Menu bar is macOS only. | Experimental file setup. No browser terminal or isolated terminal capture. |
+| WADE | Offline tracking works without AI. Browser jobs need online mode and a PTY. | Registry, personal setup and jobs require unavailable POSIX operations. |
+| Comitia | Human-only runs and HTTP browser work without AI or a PTY. | CLI smoke coverage on Python 3.14. Browser and AI flows remain unverified. |
+| Magoo | Project skills are independent of reviews. Browser Ask needs a PTY and Claude or Codex. | No browser Ask. Untracked snapshots and file evidence can be incomplete. |
+
 ## Use Crossby in your coding agent
 
 ```bash
-uv tool install crossby    # or: pipx install crossby, pip install crossby
-crossby setup              # run in your project to install the skills
+crossby setup --tool codex    # run in the project root, using your host's ID
 ```
 
-Requires Python 3.11+ and at least one configured coding tool. Open or reload the project in your host, then try a prompt:
+Omit `--tool` to install all three skills in all five project directories.
+Codex and Antigravity CLI share a directory. Setup needs write access and
+preserves existing bundles unless you use `--force`. It leaves `.crossby.yml`
+alone. The host must discover project skills and be able to run `crossby` on
+its own `PATH`. Reload the project or start a fresh session.
 
 | Skill | Try asking |
 | --- | --- |
@@ -35,16 +185,28 @@ Requires Python 3.11+ and at least one configured coding tool. Open or reload th
 | `crossby-sync` | “Preview syncing my Claude Code skills into Grok Build.” |
 
 Use `$crossby-ask` in Codex, `/crossby-ask` in Claude Code or
-Antigravity CLI, or name the skill in your prompt. Install for one host with
-`crossby setup --tool codex`. Setup leaves `.crossby.yml` alone and preserves
-existing skill files unless you explicitly use `--force`. [Skill setup](https://github.com/ivanviragine/crossby/blob/main/docs/configuration.md#agent-skills)
+Antigravity CLI, or name the skill in your prompt. [Skill setup](https://github.com/ivanviragine/crossby/blob/main/docs/configuration.md#agent-skills)
 
-Run `crossby doctor` to check installed CLI versions against the read-only minimums and inspect the project's Crossby skill files. It uses the same executable selection as the adapters, including Cursor's versioned home installation. Version checks share ten seconds.
-Add `--accounts` to check sign-in signals through supported usage readers or `--json` for automation.
-Unknown account status gives no assurance that a model is available.
-Antigravity CLI uses the `agy` executable and the tool ID `antigravity-cli`.
+## Platform support
 
-Run `crossby` with no arguments for the interactive terminal menu.
+Skills call the CLI directly. They work independently of the browser terminal.
+Run `crossby` in an interactive terminal for the menu.
+
+| Environment | What to expect |
+| --- | --- |
+| macOS | CLI, skills and browser terminal. The separate menu bar app requires macOS 14+ and Swift 6. |
+| Linux | CLI, skills and browser terminal with POSIX pseudo-terminals. CI runs on Ubuntu with Python 3.11–3.13. Check each provider's Linux availability. |
+| Native Windows | The browser terminal, terminal attachment, interactive Codex `--plan` and isolated transcript capture require POSIX and are unavailable natively. |
+| WSL | Install Crossby and the Linux agent CLIs inside one distribution and sign in there. WSL has no dedicated CI job. |
+
+**Native Windows** remains experimental. Setup now handles Python 3.11
+and 3.12 without `os.fchmod` when writing skill ownership markers. Focused
+CI jobs exercise startup and file setup. They do not establish host discovery,
+interactive agent support or full sync compatibility.
+
+`crossby ui` starts a loopback server and needs a browser. The page can open
+with an empty launcher when no terminal agents are detected. Sign in from a
+normal shell first and keep the printed URL private. [Browser terminal](https://github.com/ivanviragine/crossby/blob/main/docs/ui.md)
 
 ## Ask another agent
 
@@ -67,16 +229,24 @@ For managed code reviews, see [Magoo](https://github.com/ivanviragine/magoo-pr).
 crossby handoff --from claude --to codex
 ```
 
-Crossby summarizes a session from Claude Code, Codex, Grok Build or legacy Cursor, Copilot, or Antigravity CLI and starts the other tool with it. [Handoff guide](https://github.com/ivanviragine/crossby/blob/main/docs/handoff.md)
+Crossby needs a readable source session and sends its retained context to a
+summarizing CLI. By default that is the source tool. Use `--summarizer-tool`
+to choose another. `--no-launch` still runs the summarizer, then stops after
+writing the file. To continue automatically, install and sign in to the
+destination CLI too. [Handoff guide](https://github.com/ivanviragine/crossby/blob/main/docs/handoff.md)
 
 ## Launch any tool the same way
 
 ```bash
-crossby launch --tool codex --model gpt-6-sol --effort high --plan
-crossby launch --scene pr-review    # only the skills, agents and MCP servers this task needs
+crossby launch --tool codex --plan  # interactive POSIX terminal
+crossby launch --scene pr-review    # requires a scene defined in .crossby.yml
 ```
 
 Model, effort, plan mode and autonomy (`--accept-edits`, `--auto`, `--yolo`) map to each tool's own flags. [Launch](https://github.com/ivanviragine/crossby/blob/main/docs/launch.md) · [Scenes](https://github.com/ivanviragine/crossby/blob/main/docs/scenes.md)
+
+Worktree isolation needs Git, a checkout with a commit and a foreground CLI.
+Checking configured checkout filters requires Git 2.43+. A regular launch
+with `--transcript` continues without recording if `script` is unavailable.
 
 ## Check current account usage
 
@@ -132,7 +302,9 @@ period. An X Subscription can share a weekly quota across the two clients.
 
 ### macOS menu bar & mobile PWA
 
-Install the native SwiftUI/AppKit menu bar app ([docs](https://github.com/ivanviragine/crossby/blob/main/macos/CrossbyUsageBar/README.md)) on macOS 14+ with Swift Command Line Tools (`xcode-select --install`):
+The [menu bar app](https://github.com/ivanviragine/crossby/blob/main/macos/CrossbyUsageBar/README.md)
+requires macOS 14+, Swift 6 Command Line Tools (`xcode-select --install`),
+and `crossby` on its `PATH`. The default installer uses Git to fetch sources.
 
 ```bash
 crossby bar install
@@ -140,7 +312,11 @@ crossby bar install
 curl -fsSL https://raw.githubusercontent.com/ivanviragine/crossby/main/macos/CrossbyUsageBar/install.sh | bash
 ```
 
-It builds locally (no Xcode or Gatekeeper prompt) and displays inline `session/overall%` quotas, reset-horizon colors, provider links, and synced tool ordering. For iOS/Android access without opening inbound ports, deploy the optional free-tier Cloudflare Worker + D1 relay and installable PWA in [`relay/`](https://github.com/ivanviragine/crossby/blob/main/relay/README.md) with Keychain-stored `ADMIN_TOKEN` and one-time QR pairing (`/#pair=...`).
+The app builds locally and displays quota readings from `crossby usage`.
+For a read-only view on iOS or Android, deploy the optional [Cloudflare Worker
+and D1 relay](https://github.com/ivanviragine/crossby/blob/main/relay/README.md)
+and pair the device with the Mac app. The Mac app must be running to refresh
+the mobile readings.
 
 ## Report usage across projects
 
@@ -167,9 +343,14 @@ from cumulative native session readings. Use `crossby stats TRANSCRIPT` or
 ## Carry your setup
 
 ```bash
-crossby sync --plan --from claude    # see what would be written
-crossby sync --from claude
+crossby sync --plan --from claude --to codex
+crossby sync --from claude --to codex
 ```
+
+Sync reads project files and needs no provider login. Preview and apply both
+require at least one detected tool executable, even with explicit source and
+target IDs. Omit `--to` to target other detected tools by default.
+Use `--strategy copy` for rules, agents and skills on filesystems without symlinks.
 
 Hooks, MCP servers, permissions and subagents are translated into each tool's own format, with Codex TOML, environment-variable syntax and auth headers handled. crossby removes only what it wrote itself. [More](https://github.com/ivanviragine/crossby/blob/main/docs/sync.md)
 
@@ -197,6 +378,9 @@ sys.exit(out.exit_code)
 
 ## Build on it
 
+Install `crossby` in the Python environment that runs your scripts or hooks.
+A standalone `uv tool` installation keeps its packages in a separate environment.
+
 Read provider usage from an exact native session or a recognized export with the
 [interactive accounting API](https://github.com/ivanviragine/crossby/blob/main/docs/interactive-usage.md). Missing evidence remains
 unavailable; native session totals are cumulative across resumes.
@@ -210,7 +394,13 @@ result = ask(AskRequest(backend=CliBackend(tool="codex"), prompt="Review this di
 print(result.text, result.restrictions)
 ```
 
-Unattended and brokered headless sessions, native plan collection and persona folders, on every CLI, with tested minimum versions. [Python API](https://github.com/ivanviragine/crossby/blob/main/docs/python-api.md) · [Headless sessions](https://github.com/ivanviragine/crossby/blob/main/docs/headless.md) · [Plan mode](https://github.com/ivanviragine/crossby/blob/main/docs/plan-mode.md)
+Unattended, brokered and plan sessions have different requirements.
+Brokered Claude and Copilot sessions need `crossby[claude-sdk]` and
+`crossby[copilot-sdk]` respectively, in addition to a compatible CLI.
+Brokered Copilot requires exactly CLI 1.0.97 with SDK 1.0.21 and protocol 3,
+so the same CLI build cannot also meet the default `ask` minimum.
+For Copilot, use interactive planning.
+[Python API](https://github.com/ivanviragine/crossby/blob/main/docs/python-api.md) · [Headless sessions](https://github.com/ivanviragine/crossby/blob/main/docs/headless.md) · [Plan mode](https://github.com/ivanviragine/crossby/blob/main/docs/plan-mode.md)
 
 ## Honest by default
 
@@ -218,25 +408,27 @@ crossby tells you what was enforced and what was not, never deletes what it did 
 
 ## What crossby supports
 
-crossby drives eight tools, but **not every tool does every job.** The tables below are the source of truth for every support claim in this README.
+Crossby has seven terminal adapters and two GUI launchers. The GUI launchers
+need their own commands (`code` or `antigravity`) and can open a workspace.
+Only terminal adapters can answer questions or run in the browser terminal.
 
 ### Direct sync targets
 
 The Agents checkmarks describe definition portability, independently of
 [runtime subagent readiness](https://github.com/ivanviragine/crossby/blob/main/docs/headless.md#runtime-subagent-readiness).
 
-A sync **writer** exists for five tools. These are the only tools crossby writes configuration *into*:
+Crossby writes the following project settings directly.
 
-| Surface | Claude | Cursor | Copilot | Codex | Antigravity CLI |
-| --- | :---: | :---: | :---: | :---: | :---: |
-| Rules (`AGENTS.md` ↔ `CLAUDE.md` ↔ `.cursorrules` ↔ Copilot) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Agents (subagents) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Skills | ✓ | ✓ | ✓ | ✓ | ✓ |
-| MCP servers | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Hooks | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Permissions | ✓ | ✓ | — | — | — |
+| Surface | Claude | Cursor | Copilot | Codex | Antigravity CLI | Grok Build |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Rules (`AGENTS.md` ↔ `CLAUDE.md` ↔ `.cursorrules` ↔ Copilot) | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| Agents (subagents) | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| Skills | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| MCP servers | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| Hooks | ✓ | ✓ | ✓ | ✓ | ✓ | PreToolUse only |
+| Permissions | ✓ | ✓ | — | — | — | — |
 
-A checkmark is **per surface, not per tool** — the exceptions are real:
+Each checkmark applies to one feature.
 
 - **Permissions sync only to Claude and Cursor** — the tools with a persistent per-project permission file that crossby writes. Copilot, Codex, and Antigravity CLI gate command permissions through launch-time flags or sandbox modes (`--allow-tool`, `--dangerously-skip-permissions`) rather than a synced policy file, so they have no permission writer. (Antigravity CLI's `--sandbox` is a terminal-restriction flag, not a permission grant, and crossby does not emit it.)
 - **Plugins are detected, never written.** `.claude/plugins/`, `.claude/plugin-marketplaces.json`, and `.claude-plugin/marketplace.json` are reported as `Not Added`; their bundled commands/agents/MCP servers must be migrated by hand.
