@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.98.0](https://github.com/ivanviragine/crossby/compare/v0.97.0...v0.98.0) (2027-01-01)
+
+
+### Features
+
+* share tool and participant icons with other apps ([#373](https://github.com/ivanviragine/crossby/issues/373)) ([0a02dbf](https://github.com/ivanviragine/crossby/commit/0a02dbf6470e05bc39a92578dd0becd6f359f517))
+
 ## [0.97.0](https://github.com/ivanviragine/crossby/compare/v0.96.1...v0.97.0) (2026-12-31)
 
 
