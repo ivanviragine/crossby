@@ -12,14 +12,14 @@ metadata:
    Ask which source is authoritative if two plausible sources have different
    settings. Use [the differences reference](references/differences.md) when
    a translation needs host-specific details.
-2. Preview the requested scope. For example, to share Claude Code skills in the
-   Cursor format that Grok Build can load, start with:
+2. Preview the requested scope. For example, to share Claude Code skills
+   with Grok Build, first check that Crossby detects at least one tool, then run
 
    ```sh
-   crossby sync skills --plan --from claude --to cursor
+   crossby sync skills --plan --from claude --to grok
    ```
 
-   Grok Build applies its own compatibility settings when loading Cursor files.
+   Use `--to cursor` for legacy Cursor files.
    For a translation that may need manual changes, inspect
    `crossby sync --doctor --from SOURCE --to TARGET` and the plan's
    warnings. If the user asked for a preview, stop after reporting it.

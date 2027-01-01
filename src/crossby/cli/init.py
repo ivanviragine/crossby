@@ -105,6 +105,9 @@ def init(
 
     installed = AbstractAITool.detect_installed()
 
+    from crossby.prerequisites import format_setup, inspect_setup
+
+    typer.echo(format_setup(inspect_setup(project_root, product="crossby", versions=False)))
     if non_interactive:
         answers = _non_interactive_defaults(installed)
     else:

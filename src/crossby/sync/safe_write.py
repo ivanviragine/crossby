@@ -246,8 +246,11 @@ def _atomic_write_bytes(target: Path, content: bytes) -> None:
     )
     tmp = Path(tmp_name)
     try:
-        os.fchmod(fd, mode)
         with os.fdopen(fd, "wb") as handle:
+            # Windows before Python 3.13 lacks fchmod. Its temporary file
+            # already inherits the directory ACL and supports no POSIX modes.
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, mode)
             handle.write(content)
         os.replace(tmp, target)
     except BaseException:
