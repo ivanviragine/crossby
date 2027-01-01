@@ -3,8 +3,10 @@
 **Use every coding agent as if it were one tool.**
 
 <p align="center">
-  <a href="https://github.com/ivanviragine/crossby/blob/main/docs/assets/crossby-demo.mp4"><img src="https://raw.githubusercontent.com/ivanviragine/crossby/main/docs/assets/crossby-demo.gif" alt="A tour of Crossby. Limits in the Mac menu bar and on a phone, a session handed from Claude Code to Codex, a read-only question to another agent, one setup synced to every tool, one guard for five agents, and one set of launch flags." width="900" /></a>
+  <a href="https://github.com/ivanviragine/crossby/blob/main/docs/assets/crossby-demo.gif"><img src="https://raw.githubusercontent.com/ivanviragine/crossby/main/docs/assets/crossby-tour.png" alt="Six things Crossby does. Limits shows what each tool has left. Hand off continues a session in another tool. Ask gets a read-only second opinion. Sync uses one setup in your tools. Guard applies one rule to five agents. Launch uses one set of flags." width="900" /></a>
 </p>
+
+<p align="center"><b><a href="https://github.com/ivanviragine/crossby/blob/main/docs/assets/crossby-demo.gif">▶ Watch the 34-second tour</a></b> · <a href="https://github.com/ivanviragine/crossby/blob/main/docs/assets/crossby-demo.mp4">Download the MP4</a></p>
 
 <p align="center"><sub>The real app and commands, with sample limits, scripted agent replies and shortened output.</sub></p>
 
@@ -98,7 +100,7 @@ crossby sync --plan --from claude --to codex    # preview, writes nothing
 crossby sync --from claude --to codex
 ```
 
-Rules, skills, subagents, hooks and MCP servers are translated into each tool's own format. When something has no exact match, Crossby marks it for you to check. It only removes what it wrote itself. [Sync guide](https://github.com/ivanviragine/crossby/blob/main/docs/sync.md) · [What each tool supports](https://github.com/ivanviragine/crossby/blob/main/docs/tools.md#direct-sync-targets)
+Rules, skills, subagents, hooks and MCP servers are translated into each tool's own format. Leave out `--to` to sync every other supported tool Crossby finds, unless you've [set a default target](https://github.com/ivanviragine/crossby/blob/main/docs/sync.md#choosing-the-target). When something has no exact match, Crossby marks it for you to check. It only removes what it wrote itself. [Sync guide](https://github.com/ivanviragine/crossby/blob/main/docs/sync.md) · [What each tool supports](https://github.com/ivanviragine/crossby/blob/main/docs/tools.md#direct-sync-targets)
 
 ## Launch any tool the same way
 

@@ -11,8 +11,15 @@ settings. `crossby sync --to grok` syncs skills and pre-tool hooks to
 
 Sync reads project files and needs no provider login. Preview and apply both
 need at least one installed tool, even when you name the source and target.
-Omit `--to` to target every other tool Crossby finds. Use `--strategy copy` for
-rules, agents and skills on filesystems without symlinks.
+Use `--strategy copy` for rules, agents and skills on filesystems without
+symlinks.
+
+## Choosing the target
+
+`--to` picks one target. Without it, Crossby uses `sync_defaults.to` from your
+[configuration](configuration.md). Only when no default target is set does it
+sync to every other tool it finds that [supports sync](tools.md#direct-sync-targets).
+The preview shows what each choice would change.
 
 ## What gets synced
 
