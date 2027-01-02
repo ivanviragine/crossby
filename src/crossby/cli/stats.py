@@ -66,6 +66,12 @@ def stats(
         Path | None,
         typer.Option("--plans", exists=True, dir_okay=False, help="Personal plan periods in JSON."),
     ] = None,
+    save_pricing: Annotated[
+        bool,
+        typer.Option(
+            "--save-pricing", help="Remember --plans and detected tiers for offline reports."
+        ),
+    ] = False,
     detect_plans: Annotated[
         bool,
         typer.Option(
@@ -99,6 +105,8 @@ def stats(
     """
     if insights and (not all_projects or reconcile is not None):
         raise typer.BadParameter("--insights requires --all-projects without --reconcile.")
+    if save_pricing and plans is None:
+        raise typer.BadParameter("--save-pricing requires --plans.")
     if detect_plans and plans is None:
         raise typer.BadParameter("--detect-plans requires --plans.")
     if (plans or include_tests or estimate_members) and not insights:
@@ -128,6 +136,7 @@ def stats(
                 include_tests,
                 estimate_members,
                 detect_plans,
+                save_pricing,
             )
             return
         _show_history(project, since, until, as_json, group_by)
@@ -412,38 +421,36 @@ def _insights(
     include_tests: bool,
     members: bool,
     detect_plans: bool,
+    save_pricing: bool,
 ) -> None:
-    from crossby.services.usage_insights import insights
+    from crossby.services.usage_insights import parse_pricing, pricing_path, usage_insights
 
     try:
-        history = query_usage_attempts(include_details=True)
-        from crossby.services.usage_history import resolve_usage_project
-
-        root = resolve_usage_project(project) if project else None
-        start = _date_boundary(since, "--since")
-        end = _date_boundary(until, "--until")
-        if start and end and start >= end:
-            raise ValueError("Usage history since must precede until")
-        selected = history.model_copy(
-            update={
-                "attempts": tuple(
-                    a
-                    for a in history.attempts
-                    if (not root or root == a.project)
-                    and (not start or start <= a.started_at)
-                    and (not end or a.started_at < end)
-                )
-            }
-        )
-        data = insights(
-            selected,
-            by,
-            history=history,
-            plans_json=plans.read_bytes() if plans else b"[]",
+        raw = plans.read_bytes() if plans else None
+        if save_pricing and raw is not None:
+            settings = parse_pricing(raw, detect_plans=detect_plans)
+            raw = settings.model_dump_json(exclude_defaults=True).encode()
+        data = usage_insights(
+            project=project,
+            since=_date_boundary(since, "--since"),
+            until=_date_boundary(until, "--until"),
+            by=by,
+            plans_json=raw,
             include_tests=include_tests,
             members=members,
-            detect_plans=detect_plans,
+            detect_plans=detect_plans and not save_pricing,
         )
+        if save_pricing and raw is not None:
+            import os
+
+            target = pricing_path()
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            try:
+                fd = os.open(target, os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600)
+            except FileExistsError as exc:
+                raise ValueError(f"Pricing already exists. Edit {target} directly.") from exc
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(raw)
     except (UsageHistoryError, ValueError, OSError) as exc:
         raise typer.BadParameter(str(exc)) from exc
     if as_json:
@@ -468,11 +475,22 @@ def _insights(
                 f"{f' ({methods})' if methods else ''} · {row['unpriced']} unknown"
             )
         )
+        percentages = row["coverage"]["percentages"]
+        console.out.print(
+            Text(
+                "  Coverage · "
+                + " · ".join(f"{name} {value:.1f}%" for name, value in percentages.items())
+            )
+        )
+        for reason, count in row["gaps"].items():
+            console.out.print(Text(f"  {reason.replace('_', ' ')} · {count}"))
         for source, amount in row["cost_sources"].items():
             label = {
                 "provider": "Provider",
                 "calculated_manual": "Calculated · manual fee",
                 "calculated_public": "Calculated · public price",
+                "calculated_api": "Calculated · API equivalent",
+                "calculated_manual_api": "Calculated · custom API equivalent",
                 "calculated_history": "Calculated · history",
             }[source]
             console.out.print(Text(f"  [{label}] USD {_usd(amount)}"))
@@ -483,6 +501,4 @@ def _insights(
                     f"({failed['priced']}/{failed['attempts']} priced, included)"
                 )
             )
-    console.out.print(
-        "Estimates use full local history. Plan shares and historical medians are not bills."
-    )
+    console.out.print("API equivalents use standard rates. Estimates are not bills.")
