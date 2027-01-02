@@ -220,11 +220,15 @@ initialize a local cache. Shared Cursor/Grok aliases need that extra step
 to identify the program. Only `--accounts` requests provider usage and
 GitHub sign-in signals. It can contact providers. No check sends a model prompt.
 
-A successful inspection can report blocked features. **Available** means
-the checked prerequisites passed. **Limited** marks partial support.
-**Unknown** means something still needs verification, including an unchecked
-or inconclusive account. **Blocked** names a missing requirement.
-Check each role of a mixed recipe.
+The report starts with how many features can run. **Ready** needs nothing else.
+**Check first** lists what to verify, such as an unchecked or inconclusive
+account, and which features wait for it. **Missing** names a requirement and
+**Works with limits** marks partial support. **Tools** shows the installed ones
+with their sign-in, and **Next** the commands that answer open questions.
+
+A successful inspection can report blocked features. With `--json`, each feature
+has a state: `available`, `unknown`, `blocked` or `limited`, with every open need
+in `needs`. Check each role of a mixed recipe.
 
 | Product | macOS and Linux | Native Windows |
 | --- | --- | --- |

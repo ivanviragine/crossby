@@ -141,9 +141,9 @@ def _ai(report: dict[str, Any], eligible: tuple[str, ...] = ()) -> dict[str, str
     if unknown:
         if not selected and len(unknown) > 1:
             return _feature(
-                "unknown", "Verify access for at least one of " + ", ".join(unknown) + "."
+                "unknown", "Check that one of these is signed in: " + ", ".join(unknown) + "."
             )
-        return _feature("unknown", "Verify version and access for " + ", ".join(unknown) + ".")
+        return _feature("unknown", "Check that you are signed in to " + ", ".join(unknown) + ".")
     if sign_ins:
         return _feature("blocked", " or ".join(sign_ins) + ".")
     if eligible:
@@ -151,7 +151,7 @@ def _ai(report: dict[str, Any], eligible: tuple[str, ...] = ()) -> dict[str, str
     return _feature("blocked", "Install or update one supported AI CLI and sign in.")
 
 
-def _require(*checks: dict[str, str], detail: str) -> dict[str, str]:
+def _require(*checks: dict[str, Any], detail: str) -> dict[str, Any]:
     failures = [item for item in checks if item["state"] != "available"]
     if failures:
         severity = next(
@@ -159,11 +159,13 @@ def _require(*checks: dict[str, str], detail: str) -> dict[str, str]:
             for s in ("blocked", "unknown", "limited")
             if any(item["state"] == s for item in failures)
         )
-        return _feature(severity, " ".join([item["detail"] for item in failures] + [detail]))
+        joined = " ".join([item["detail"] for item in failures] + [detail])
+        # Keep each cause apart, so a summary can name it once for several features.
+        return {**_feature(severity, joined), "needs": [*failures]}
     return _feature("available", detail)
 
 
-def _features(report: dict[str, Any], product: str) -> dict[str, dict[str, str]]:
+def _features(report: dict[str, Any], product: str) -> dict[str, dict[str, Any]]:
     windows = report["platform"] == "Windows"
     git = report["git"]
     ok = _feature("available", "")
@@ -213,7 +215,9 @@ def _features(report: dict[str, Any], product: str) -> dict[str, dict[str, str]]
             ),
             "menu bar": _feature(
                 "limited" if report["platform"] == "macOS" else "blocked",
-                "Optional macOS 14+ app. Building requires Swift 6.",
+                "Optional macOS 14+ app. Building requires Swift 6."
+                if report["platform"] == "macOS"
+                else "Runs only on macOS 14 or later.",
             ),
         }
 
@@ -387,54 +391,120 @@ def inspect_setup(
     return report
 
 
+_SIGN_IN = {
+    "usage available": "signed in",
+    "partial usage": "signed in",
+    "plan only": "signed in, usage not reported",
+    "sign-in required": "needs sign-in",
+    "unchecked": "sign-in not checked",
+    "skipped": "sign-in not checked",
+    "unsupported": "check its sign-in yourself",
+    "auth status passed": "signed in",
+    "auth status failed or unavailable": "sign-in failed or GitHub did not answer",
+}
+_CHECKS = {
+    "crossby": "crossby setup --check",
+    "wade": "wade init --check-only",
+    "comitia": "comitia setup --check",
+    "magoo": "magoo setup --check",
+    "suite": "crossby setup --suite --check",
+}
+
+
+def _tool_line(name: str, row: dict[str, Any]) -> str:
+    version = f" {row['version']}" if row["version"] else ""
+    account = _SIGN_IN.get(row["account"], "sign-in could not be checked")
+    if row["status"] == "outdated":
+        return f"{name}{version} · too old, update to {row['minimum']} or later"
+    if row["status"] == "unverified alias":
+        return f"{name} · {row['binary']} could belong to another product"
+    if row["status"] == "unchecked":
+        return f"{name} · installed, version and sign-in not checked"
+    if row["status"] != "found":
+        return f"{name} · installed, its version could not be read"
+    if row["account"] == "sign-in required":
+        return f"{name}{version} · {account} · {row['install']['login']}"
+    return f"{name}{version} · {account}"
+
+
+def _grouped(report: dict[str, Any], state: str) -> list[str]:
+    """Say each thing to do once, followed by every feature that waits for it."""
+    waiting: dict[str, list[str]] = {}
+    for name, entry in report["features"].items():
+        needs = entry.get("needs") or [{"state": entry["state"], "detail": entry["detail"]}]
+        for need in needs:
+            if need["state"] == state and entry["state"] != "available":
+                waiting.setdefault(need["detail"], []).append(name)
+    lines: list[str] = []
+    for detail, names in waiting.items():
+        lines += [f"  {detail}", f"    for {', '.join(names)}"]
+    return lines
+
+
 def format_setup(report: dict[str, Any]) -> str:
-    """Return plain text suitable for a terminal or a browser text node."""
-    git = report["git"]
-    lines = [
-        f"{report['product']} prerequisites · {report['platform']} · Python {report['python']} · "
-        f"{git['version'] or 'Git ' + git['status']} · gh {report['github']}"
-    ]
-    if "wade_hosts" in report:
-        lines.append("WADE host candidates  " + (", ".join(report["wade_hosts"]) or "none"))
-    if report["selected"]:
-        lines.append("Selected AI tools  " + ", ".join(report["selected"]))
+    """Return plain text suitable for a terminal or a browser text node.
+
+    The answer comes first: what runs, what to check and what is missing.
+    """
+    git, tools, features = report["git"], report["tools"], report["features"]
+    product = report["product"]
+    title = {"wade": "WADE", "crossby": "CROSSBY", "suite": "Suite"}.get(
+        product, product.capitalize()
+    )
+    states = [entry["state"] for entry in features.values()]
+    usable = len(states) - states.count("blocked")
+    answer = f"{usable} of {len(states)} features can run here."
+    if states.count("unknown"):
+        answer += f" {states.count('unknown')} of them need a check first."
+    lines = [f"{title} setup · {report['platform']} · Python {report['python']}", answer]
     if report["platform"] == "Linux (WSL)":
         lines.append("WSL uses Linux tools and logins inside the distribution. WSL is unverified.")
     if report["platform"] == "Windows":
         lines.append("Native Windows has limited coverage. For POSIX features try Linux or WSL.")
-    for name, row in report["tools"].items():
-        message = f"{name} ({row['binary']})  {row['version'] or '—'}  {row['status']}"
-        message += f"  minimum {row['minimum'] or 'unknown'}  account {row['account']}"
-        if row["status"] == "found" and row["account"] not in _USAGE | {"unchecked", "skipped"}:
-            message += f"  {row['install']['login']}"
-        lines.append(message)
-    if any(row["status"] in {"not_installed", "outdated"} for row in report["tools"].values()):
-        if report["selected"] or not any(row["detected"] for row in report["tools"].values()):
-            for name in report["selected"] or ["codex"]:
-                missing = report["tools"].get(name)
-                if missing and missing["status"] == "not_installed":
-                    guide = missing["install"]
-                    lines.append(f"Install {name} if needed  {guide['url']}")
-        if report["product"] in {"suite", "crossby"} or shutil.which("crossby"):
-            lines.append("CLI downloads and sign-in steps  crossby tools install-guide")
+
+    ready = [name for name, entry in features.items() if entry["state"] == "available"]
+    if ready:
+        lines += ["", "Ready", "  " + ", ".join(ready)]
+    for heading, state in (
+        ("Check first", "unknown"),
+        ("Missing", "blocked"),
+        ("Works with limits", "limited"),
+    ):
+        if group := _grouped(report, state):
+            lines += ["", heading, *group]
+
+    missing = [name for name, row in tools.items() if row["status"] == "not_installed"]
+    lines += ["", "Tools"]
+    lines += ["  " + _tool_line(n, row) for n, row in tools.items() if n not in missing]
+    installed = (git["version"] or "").removeprefix("git version ")
+    lines.append(f"  git {installed}" if installed else "  git · not installed")
+    github = "not installed" if report["github"] == "not_installed" else _SIGN_IN[report["github"]]
+    lines.append(f"  gh · {github}")
+    if missing:
+        lines.append(f"  Not installed: {', '.join(missing)}. You need only the ones you use.")
+    if report["selected"]:
+        lines.append("  Checked for this project: " + ", ".join(report["selected"]))
+    if "wade_hosts" in report:
+        lines.append("  WADE skills can go to: " + (", ".join(report["wade_hosts"]) or "none"))
+
+    steps = []
+    if report["selected"] or not any(row["detected"] for row in tools.values()):
+        for name in report["selected"] or ["codex"]:
+            if name in missing:
+                steps.append(f"Install {name}  {tools[name]['install']['url']}")
+    if missing or any(row["status"] == "outdated" for row in tools.values()):
+        if product in {"suite", "crossby"} or shutil.which("crossby"):
+            steps.append("Downloads and sign-in steps  crossby tools install-guide")
         else:
-            lines.append(
-                "CLI guide  https://github.com/ivanviragine/crossby/blob/main/docs/install.md"
+            steps.append(
+                "Install guide  https://github.com/ivanviragine/crossby/blob/main/docs/install.md"
             )
-    for feature, entry in report["features"].items():
-        lines.append(f"[{entry['state']}] {feature}  {entry['detail']}")
     if not report["accounts"]:
-        command = {
-            "crossby": "crossby setup --check",
-            "wade": "wade init --check-only",
-            "comitia": "comitia setup --check",
-            "magoo": "magoo setup --check",
-            "suite": "crossby setup --suite --check",
-        }[report["product"]]
+        command = _CHECKS[product]
         if not report["versions"]:
-            lines.append(
-                f"Use {command} to probe CLI versions. Some tools initialize local caches."
-            )
-        lines.append(f"Verify sign-in signals with {command} --accounts. Check OpenCode manually.")
-    lines.append("Account signals cannot confirm model access, quota or repository permissions.")
+            steps.append(f"Check versions  {command} (some tools initialize local caches)")
+        steps.append(f"Check sign-ins  {command} --accounts")
+    if steps:
+        lines += ["", "Next", *("  " + step for step in steps)]
+    lines += ["", "A sign-in does not confirm model access, quota or repository permissions."]
     return "\n".join(lines)
