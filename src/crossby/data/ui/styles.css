@@ -1,4 +1,6 @@
 :root {
+  /* The terminal keeps its own dark colors in both themes, as tools expect. */
+  --terminal: #0f1115;
   /* xterm renders a native scrollbar; without this it is white on the dark
      terminal. Also themes native form controls to match. */
   color-scheme: dark;
@@ -13,9 +15,28 @@
   --accent-ink: #06203f;
   --danger: #ff6b6b;
   --ok: #4ade80;
+  --near: #f5b642;
   --radius: 8px;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not(:has(.attached)) {
+    color-scheme: light;
+    --bg: #f5f6f9;
+    --panel: #ffffff;
+    --panel-2: #f1f3f7;
+    --line: #d5dae4;
+    --text: #1b2130;
+    --muted: #566078;
+    --accent: #1f63d6;
+    --accent-ink: #ffffff;
+    --danger: #b3261e;
+    --ok: #157f3c;
+    --near: #a15c00;
+  }
+  .pane { color-scheme: dark; }
 }
 
 * { box-sizing: border-box; }
@@ -53,13 +74,6 @@ html, body {
 .brand { display: flex; align-items: center; gap: 11px; }
 .brand h1 { margin: 0; font-size: 15px; letter-spacing: .02em; font-weight: 600; }
 .brand .mark { font-size: 21px; color: var(--accent); line-height: 1; }
-.root {
-  margin: 2px 0 0;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--muted);
-  word-break: break-all;
-}
 
 .form { display: flex; flex-direction: column; gap: 13px; }
 
@@ -69,7 +83,7 @@ html, body {
 .tool-mark { flex: none; width: 15px; height: 15px; }
 .tool-mark:empty { display: none; }
 .tool-mark svg { display: block; width: 100%; height: 100%; }
-.field em, .toggle em { font-style: normal; opacity: .65; }
+.field em, .toggle em { font-style: normal; }
 .field[hidden], .toggle[hidden] { display: none; }
 
 select, textarea {
@@ -99,13 +113,19 @@ select:focus-visible, textarea:focus-visible, button:focus-visible {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   color: var(--text);
-  font-family: var(--mono);
-  font-size: 11.5px;
   font-weight: 400;
   text-align: left;
 }
 .folder-button:hover { border-color: var(--accent); }
-.folder-path { overflow: hidden; white-space: nowrap; }
+.folder-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.folder-name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.folder-path {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 .folder-caret { flex: none; color: var(--muted); }
 
 .browser {
@@ -158,6 +178,38 @@ select:focus-visible, textarea:focus-visible, button:focus-visible {
 .browser-list button:hover { background: var(--panel); color: var(--accent); }
 .browser-empty { padding: 9px; font-size: 11.5px; color: var(--muted); text-align: center; }
 .browser-foot { padding: 7px 8px; border-top: 1px solid var(--line); }
+.link {
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+.link:hover:not(:disabled) { text-decoration: underline; }
+.plain { background: var(--panel-2); color: var(--text); border-color: var(--line); }
+.plain:hover:not(:disabled) { border-color: var(--accent); }
+
+.limits { margin-top: -7px; }
+.limits[hidden] { display: none; }
+.limits ul { display: grid; gap: 9px; margin: 8px 0 0; padding: 0; list-style: none; }
+.limits li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+  font-size: 12px;
+}
+.limit-used { font-variant-numeric: tabular-nums; }
+.limit-bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(var(--level), var(--level)) 0 / var(--used) 100% no-repeat, var(--line);
+}
+.limit-bar[data-level="ok"] { --level: var(--accent); }
+.limit-bar[data-level="near"] { --level: var(--near); }
+.limit-bar[data-level="high"] { --level: var(--danger); }
+.limit-reset { grid-column: 1 / -1; font-size: 11px; color: var(--muted); }
+
 button.small { padding: 5px 10px; font-size: 12px; width: 100%; }
 
 .toggle { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
@@ -194,7 +246,22 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   font-size: 12px;
 }
 
-.meta { margin-top: auto; display: flex; flex-direction: column; gap: 9px; }
+.meta {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.meta[hidden], .handoff[hidden] { display: none; }
+.meta h2 { margin: 0; font-size: 12px; font-weight: 500; color: var(--muted); }
+.meta-line { margin: 0; font-size: 13px; }
+.handoff { display: flex; flex-direction: column; gap: 5px; }
+.handoff-row { display: flex; gap: 7px; }
+.handoff-row select { flex: 1; min-width: 0; }
+.technical summary { font-size: 12px; color: var(--muted); cursor: pointer; }
+.technical dl { margin-top: 8px; }
+.technical .command { margin-top: 8px; }
 .meta dl { margin: 0; display: flex; flex-direction: column; gap: 5px; }
 .meta dl > div { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
 .meta dt { color: var(--muted); }
@@ -266,11 +333,10 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-  opacity: .75;
   text-align: center;
 }
 .tab-index:empty { display: none; }
-.tab[aria-selected="true"] .tab-index { color: var(--accent); opacity: 1; }
+.tab[aria-selected="true"] .tab-index { color: var(--accent); }
 
 .tab-close {
   margin-left: 3px;
@@ -298,6 +364,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   position: absolute;
   inset: 0;
   padding: 8px 4px 8px 10px;
+  background: var(--terminal);
   visibility: hidden;
 }
 /* Hidden panes stay laid out (not display:none) so xterm keeps correct
@@ -317,7 +384,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   pointer-events: none;
 }
 .placeholder p { max-width: 42ch; text-align: center; color: var(--muted); line-height: 1.6; margin: 0; }
-.placeholder-hint { font-size: 12.5px; opacity: .7; }
+.placeholder-hint { font-size: 12.5px; }
 kbd {
   padding: 1px 5px;
   border: 1px solid var(--line);
@@ -345,6 +412,8 @@ kbd {
      a tall form would push the terminal off-screen. Once a session is live the
      terminal leads and the form becomes a scrollable strip beneath it. */
   body[data-session="live"] .stage { order: -1; }
+  body[data-session="live"] .brand { display: none; }
+  body[data-session="live"] .meta { order: -1; padding-top: 0; border-top: none; }
   body[data-session="live"] .panel {
     max-height: 40vh;
     overflow-y: auto;

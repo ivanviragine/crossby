@@ -12,7 +12,9 @@ an unsupported flag is a clean 400 rather than a confusing tool-side error.
 from __future__ import annotations
 
 import queue
+import re
 import stat
+import sys
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import suppress
@@ -23,9 +25,11 @@ from typing import Any
 
 import structlog
 
+from crossby.ai_tools.account_usage import USAGE_TOOLS
 from crossby.ai_tools.base import AbstractAITool
 from crossby.ai_tools.plan_mode import PlanModeLaunchError
 from crossby.models.ai import AIToolCapabilities, AIToolID, AIToolType, EffortLevel
+from crossby.services.handoff_resolution import UNSUPPORTED_SOURCES
 from crossby.utils.pty_runner import (
     PtySession,
     SubscriberDesyncError,
@@ -95,6 +99,7 @@ class LaunchRequest:
     cwd: str | None = None
     network_access: bool | None = None
     sandbox: bool | None = None
+    handoff_from: AIToolID | None = None
     size: WindowSize = field(default=WindowSize(cols=80, rows=24))
 
     @property
@@ -116,13 +121,8 @@ class LaunchRequest:
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> LaunchRequest:
         """Build a request from decoded JSON, raising on anything unusable."""
-        raw_tool = payload.get("tool")
-        if not isinstance(raw_tool, str):
-            raise LaunchValidationError("'tool' is required")
-        try:
-            tool = AIToolID(raw_tool)
-        except ValueError as exc:
-            raise LaunchValidationError(f"unknown tool: {raw_tool!r}") from exc
+        tool = tool_from_payload(payload.get("tool"))
+        raw_source = payload.get("handoff_from")
 
         raw_effort = payload.get("effort")
         effort: EffortLevel | None = None
@@ -161,8 +161,19 @@ class LaunchRequest:
             if isinstance(payload.get("network_access"), bool)
             else None,
             sandbox=payload.get("sandbox") if isinstance(payload.get("sandbox"), bool) else None,
+            handoff_from=None if raw_source is None else tool_from_payload(raw_source),
             size=_window_size(payload),
         )
+
+
+def tool_from_payload(raw: object) -> AIToolID:
+    """Read one tool id sent by the browser."""
+    if not isinstance(raw, str):
+        raise LaunchValidationError("'tool' is required")
+    try:
+        return AIToolID(raw)
+    except ValueError as exc:
+        raise LaunchValidationError(f"unknown tool: {raw!r}") from exc
 
 
 def _window_size(payload: dict[str, Any], default: WindowSize | None = None) -> WindowSize:
@@ -207,16 +218,40 @@ def describe_tools() -> list[dict[str, Any]]:
                 "id": str(tool_id),
                 "display_name": caps.display_name,
                 "supports_model_flag": caps.supports_model_flag,
-                "models": [model.id for model in adapter.get_models()],
+                "models": _by_family([model.id for model in adapter.get_models()]),
                 "supports_effort": caps.supports_effort,
                 "supported_efforts": [e.value for e in caps.supported_efforts],
                 "supports_initial_message": caps.supports_initial_message,
                 "autonomy": [mode.value for mode in _supported_autonomy(caps)],
                 "supports_network_access": caps.supports_network_access,
                 "supports_sandbox_toggle": caps.supports_sandbox_toggle,
+                "hands_off": tool_id.value not in UNSUPPORTED_SOURCES,
+                "reports_limits": tool_id in USAGE_TOOLS,
             }
         )
     return described
+
+
+def _by_family(models: list[str]) -> list[dict[str, Any]]:
+    """Group model ids by family with the newest version of each first.
+
+    The registry lists the oldest model of each family first, and the most
+    capable family last.
+    """
+    families: dict[str, list[tuple[list[int], str]]] = {}
+    for model in models:
+        # A version is one or two short numbers. A longer one is a release date.
+        name, *_ = re.split(r"[-/ ]?[kv]?\d", model, maxsplit=1)
+        version = re.search(r"(?<!\d)\d{1,2}(?!\d)(?:[.-]\d{1,2}(?!\d))?", model)
+        numbers = [int(part) for part in re.split(r"[.-]", version[0])] if version else []
+        families.setdefault(name, []).append((numbers, model))
+    return [
+        {
+            "family": name,
+            "ids": [model for _, model in sorted(group, key=lambda item: item[0], reverse=True)],
+        }
+        for name, group in reversed(families.items())
+    ]
 
 
 def _supported_autonomy(caps: Any) -> list[Autonomy]:
@@ -231,6 +266,12 @@ def _supported_autonomy(caps: Any) -> list[Autonomy]:
     if caps.supports_yolo:
         modes.append(Autonomy.YOLO)
     return modes
+
+
+def _handoff_command(source: AIToolID, target: AIToolID, workdir: Path) -> list[str]:
+    """Run ``crossby handoff`` itself, so its session picker and progress show in the tab."""
+    command = [sys.executable, "-m", "crossby", "handoff", "--from", source.value]
+    return [*command, "--to", target.value, "--path", str(workdir)]
 
 
 class SessionManager:
@@ -302,6 +343,11 @@ class SessionManager:
             )
         if request.initial_message and not caps.supports_initial_message:
             raise LaunchValidationError(f"{caps.display_name} does not accept an initial message")
+        if request.handoff_from is not None:
+            if reason := UNSUPPORTED_SOURCES.get(request.handoff_from.value):
+                raise LaunchValidationError(reason)
+            if not caps.supports_initial_message:
+                raise LaunchValidationError(f"{caps.display_name} cannot open with a handoff")
 
         # Resolve the working directory before anything is claimed. It rejects a
         # directory that vanished between selection and launch, and doing that
@@ -368,7 +414,11 @@ class SessionManager:
             command_kwargs["sandbox"] = request.sandbox
         try:
             try:
-                command = adapter.build_launch_command(**command_kwargs)
+                command = (
+                    _handoff_command(request.handoff_from, request.tool, workdir)
+                    if request.handoff_from is not None
+                    else adapter.build_launch_command(**command_kwargs)
+                )
             except PlanModeLaunchError as exc:
                 # The adapter's own pre-launch gate; surface it as a bad request
                 # rather than a server error.
@@ -514,6 +564,9 @@ class SessionManager:
             "tool": str(request.tool) if request else None,
             "model": request.model if request else None,
             "autonomy": request.autonomy.value if request else None,
+            "handoff_from": request.handoff_from.value
+            if request and request.handoff_from
+            else None,
             "command": session.command if request else [],
             "cwd": str(session.cwd),
             "pid": session.pid,

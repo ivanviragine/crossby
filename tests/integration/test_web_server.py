@@ -25,6 +25,7 @@ import pytest
 from crossby.ai_tools.base import AbstractAITool
 from crossby.api import icons_script
 from crossby.models.ai import AIToolID
+from crossby.models.usage import AccountUsage, QuotaWindow, UsageStatus
 from crossby.utils.pty_runner import WindowSize
 from crossby.web import serve
 from crossby.web.server import CrossbyUIServer
@@ -181,7 +182,7 @@ class TestStaticAssets:
     def test_index_is_served_without_a_token(self, server: CrossbyUIServer) -> None:
         status, body, _ = request(server, "GET", "/", token=None)
         assert status == 200
-        assert b"<title>crossby</title>" in body
+        assert b"<title>Crossby</title>" in body
 
     def test_index_is_never_cached(self, server: CrossbyUIServer) -> None:
         """A stale shell would hide a token change after a restart."""
@@ -276,6 +277,47 @@ class TestApiContract:
         status, body, _ = request(server, "POST", "/api/sessions", body={"tool": "not-a-real-tool"})
         assert status == 400
         assert "unknown tool" in json.loads(body)["error"]
+
+    def test_handoff_runs_the_command_in_its_own_tab(self, server: CrossbyUIServer) -> None:
+        body = {"tool": "claude", "handoff_from": "codex"}
+        status, answer, _ = request(server, "POST", "/api/sessions", body=body)
+        assert status == 201
+        session = json.loads(answer)
+        assert session["handoff_from"] == "codex"
+        expected = "-m crossby handoff --from codex --to claude --path"
+        assert session["command"][1:] == [*expected.split(), str(server.project_root)]
+
+    def test_handoff_explains_an_unreadable_source(self, server: CrossbyUIServer) -> None:
+        body = {"tool": "claude", "handoff_from": "opencode"}
+        status, answer, _ = request(server, "POST", "/api/sessions", body=body)
+        assert status == 400
+        assert "OpenCode stores sessions" in json.loads(answer)["error"]
+
+    def test_limits_are_read_only_when_asked(
+        self, server: CrossbyUIServer, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked: list[list[AIToolID]] = []
+
+        def read(tools: list[AIToolID]) -> list[tuple[AIToolID, AccountUsage]]:
+            asked.append(tools)
+            window = QuotaWindow(name="All models", window_minutes=300, used_percent=42)
+            usage = AccountUsage(
+                source="test",
+                status=UsageStatus.AVAILABLE,
+                windows=(window,),
+                account_key="private",
+            )
+            return [(tools[0], usage)]
+
+        monkeypatch.setattr("crossby.web.server.read_account_usage", read)
+        assert request(server, "GET", "/api/tools")[0] == 200
+        assert asked == []
+        status, body, _ = request(server, "GET", "/api/limits?tool=claude")
+        assert status == 200 and asked == [[AIToolID.CLAUDE]]
+        assert json.loads(body)["windows"][0]["used_percent"] == 42
+        assert b"private" not in body
+        assert request(server, "GET", "/api/limits?tool=opencode")[0] == 400
+        assert request(server, "GET", "/api/limits?tool=claude", token=None)[0] == 401
 
     def test_empty_session_list(self, server: CrossbyUIServer) -> None:
         _, body, _ = request(server, "GET", "/api/sessions")

@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>crossby</title>
+<title>Crossby</title>
 <link rel="stylesheet" href="/assets/vendor/xterm.css">
 <link rel="stylesheet" href="/assets/styles.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='13' font-size='13'>▚</text></svg>">
@@ -15,8 +15,7 @@
     <header class="brand">
       <span class="mark" aria-hidden="true">▚</span>
       <div>
-        <h1>crossby</h1>
-        <p class="root" id="project-root">&nbsp;</p>
+        <h1>Crossby</h1>
       </div>
     </header>
 
@@ -24,7 +23,10 @@
       <div class="field">
         <span>Folder</span>
         <button type="button" id="folder" class="folder-button" aria-expanded="false">
-          <span class="folder-path" id="folder-path">…</span>
+          <span class="folder-text">
+            <span class="folder-name" id="folder-name">…</span>
+            <span class="folder-path" id="folder-path"></span>
+          </span>
           <span class="folder-caret" aria-hidden="true">▾</span>
         </button>
         <div class="browser" id="browser" hidden>
@@ -44,6 +46,11 @@
         <select id="tool" required></select>
       </label>
 
+      <div class="limits" id="limits" hidden>
+        <button type="button" class="link" id="limits-check">Check limits</button>
+        <div id="limits-result" aria-live="polite"></div>
+      </div>
+
       <label class="field" id="model-field">
         <span>Model</span>
         <select id="model"><option value="">Tool default</option></select>
@@ -55,7 +62,7 @@
       </label>
 
       <label class="field" id="message-field">
-        <span>Initial message <em>optional</em></span>
+        <span>Initial message <em>(optional)</em></span>
         <textarea id="initial-message" rows="3" placeholder="Ask for something to start with…"></textarea>
       </label>
 
@@ -80,27 +87,42 @@
       </label>
 
       <button type="submit" id="launch" class="primary">Launch session</button>
-      <button type="button" id="stop" class="danger" hidden>Stop this session</button>
-      <p class="hint-line" id="stop-hint" hidden>Stopping keeps the tab so you can read the output; × closes it.</p>
       <p class="error" id="error" role="alert" hidden></p>
     </form>
 
-    <footer class="meta">
-      <dl id="session-meta" hidden>
-        <div><dt>Status</dt><dd id="meta-status">—</dd></div>
-        <div><dt>PID</dt><dd id="meta-pid">—</dd></div>
-        <div><dt>Size</dt><dd id="meta-size">—</dd></div>
-      </dl>
-      <p class="command" id="meta-command" hidden></p>
-    </footer>
+    <section class="meta" id="session-meta" aria-labelledby="meta-title" hidden>
+      <h2 id="meta-title">Open session</h2>
+      <p class="meta-line"><span id="meta-name"></span> · <span id="meta-status"></span></p>
+      <p class="folder-path" id="meta-folder"></p>
+      <div class="handoff" id="handoff" hidden>
+        <label class="field" for="handoff-tool">
+          <span>Hand off to</span>
+        </label>
+        <div class="handoff-row">
+          <select id="handoff-tool"></select>
+          <button type="button" id="handoff-start" class="plain">Hand off</button>
+        </div>
+        <em class="field-note" id="handoff-note"></em>
+      </div>
+      <button type="button" id="stop" class="danger" hidden>Stop this session</button>
+      <p class="hint-line" id="stop-hint" hidden>Stopping keeps the tab so you can read the output. × closes it.</p>
+      <details class="technical">
+        <summary>Technical details</summary>
+        <dl>
+          <div><dt>Process id</dt><dd id="meta-pid">—</dd></div>
+          <div><dt>Terminal size</dt><dd id="meta-size">—</dd></div>
+        </dl>
+        <p class="command" id="meta-command"></p>
+      </details>
+    </section>
   </aside>
 
   <main class="stage">
     <div class="tabs" id="tabs" role="tablist" aria-label="Terminal sessions"></div>
     <div class="panes" id="panes"></div>
     <div class="placeholder" id="placeholder">
-      <p>Pick a tool and launch — it runs on a real PTY, so the tool's full interface works here exactly as it does in your shell.</p>
-      <p class="placeholder-hint">Launch again to open another session; each gets its own tab.</p>
+      <p>Pick a tool and launch it. Its full interface works here as it does in your terminal.</p>
+      <p class="placeholder-hint">Launch again for another session. Each one gets its own tab.</p>
       <p class="placeholder-hint"><kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>1</kbd>–<kbd>9</kbd> switches tabs. If your browser claims those, add <kbd>⌥</kbd>/<kbd>Alt</kbd>.</p>
     </div>
   </main>

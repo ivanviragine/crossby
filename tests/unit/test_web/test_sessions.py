@@ -19,6 +19,7 @@ from crossby.web.sessions import (
     MultiplexedStream,
     SessionManager,
     SessionNotFoundError,
+    _by_family,
     describe_tools,
     embeddable_tools,
     window_size_from_payload,
@@ -101,6 +102,14 @@ class TestToolDiscovery:
         ):
             assert embeddable_tools() == [AIToolID.CLAUDE]
 
+    def test_models_group_by_family_with_the_newest_first(self) -> None:
+        models = ["small-4.5", "small-5", "big-5", "big-5-10", "big-5-2", "big-4-20260101", "auto"]
+        assert _by_family(models) == [
+            {"family": "auto", "ids": ["auto"]},
+            {"family": "big", "ids": ["big-5-10", "big-5-2", "big-5", "big-4-20260101"]},
+            {"family": "small", "ids": ["small-5", "small-4.5"]},
+        ]
+
     def test_description_drives_the_launch_form(self) -> None:
         with patch(
             "crossby.web.sessions.AbstractAITool.detect_installed",
@@ -123,6 +132,8 @@ class TestToolDiscovery:
             "autonomy",
             "supports_network_access",
             "supports_sandbox_toggle",
+            "hands_off",
+            "reports_limits",
         }
         assert "default" in entry["autonomy"]
 

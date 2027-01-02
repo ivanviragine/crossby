@@ -45,8 +45,11 @@ const ui = {
   stopHint: el("stop-hint"),
   tabs: el("tabs"), panes: el("panes"), meta: el("session-meta"), metaStatus: el("meta-status"),
   metaPid: el("meta-pid"), metaSize: el("meta-size"), metaCommand: el("meta-command"),
-  projectRoot: el("project-root"),
-  folder: el("folder"), folderPath: el("folder-path"), browser: el("browser"),
+  metaName: el("meta-name"), metaFolder: el("meta-folder"),
+  handoff: el("handoff"), handoffTool: el("handoff-tool"), handoffStart: el("handoff-start"),
+  handoffNote: el("handoff-note"),
+  limits: el("limits"), limitsCheck: el("limits-check"), limitsResult: el("limits-result"),
+  folder: el("folder"), folderName: el("folder-name"), folderPath: el("folder-path"), browser: el("browser"),
   browserUp: el("browser-up"), browserHere: el("browser-here"),
   browserList: el("browser-list"), browserPick: el("browser-pick"),
 };
@@ -204,12 +207,19 @@ async function flushInput(entry) {
   }
 }
 
+/** The tool in a session, and the one it took over from. */
+function sessionName(entry) {
+  const name = labelFor(entry.info.tool) || "session";
+  const source = entry.info.handoff_from;
+  return source ? `${labelFor(source)} → ${name}` : name;
+}
+
 /**
  * Distinguish same-tool tabs. Two sessions both reading "Claude Code" gave no
  * way to tell which was which; an ordinal per tool does.
  */
 function tabLabel(entry) {
-  const name = labelFor(entry.info.tool) || "session";
+  const name = sessionName(entry);
   // With sessions across several folders the tool name alone is ambiguous, so
   // the folder becomes the distinguishing part.
   const folders = new Set([...sessions.values()].map((other) => other.info.cwd));
@@ -217,9 +227,7 @@ function tabLabel(entry) {
     const leaf = entry.info.cwd.replace(/\/+$/, "").split("/").pop();
     if (leaf) return `${name} · ${leaf}`;
   }
-  const sameTool = [...sessions.values()].filter(
-    (other) => labelFor(other.info.tool) === name,
-  );
+  const sameTool = [...sessions.values()].filter((other) => sessionName(other) === name);
   if (sameTool.length <= 1) return name;
   const ordinal = sameTool.findIndex((other) => other.id === entry.id) + 1;
   return `${name} ${ordinal || sameTool.length}`;
@@ -344,11 +352,56 @@ function nudgeRedraw(entry) {
 
 function renderMeta(entry) {
   ui.meta.hidden = false;
-  ui.metaCommand.hidden = false;
+  ui.metaName.textContent = tabLabel(entry);
+  ui.metaFolder.textContent = entry.info.cwd || "";
+  syncHandoff(entry);
   ui.metaCommand.textContent = (entry.info.command || []).join(" ");
   ui.metaPid.textContent = entry.info.pid ?? "—";
   ui.metaSize.textContent = `${entry.term.cols}×${entry.term.rows}`;
   ui.metaStatus.textContent = entry.running ? "running" : entry.endedLabel || "ended";
+}
+
+/** Another tool can carry on from this session once Crossby can read its history. */
+function syncHandoff(entry) {
+  const source = tools.find((tool) => tool.id === entry.info.tool);
+  const targets = tools.filter(
+    (tool) => tool.id !== entry.info.tool && tool.supports_initial_message,
+  );
+  ui.handoff.hidden = ATTACHED || !source || !source.hands_off || targets.length === 0;
+  if (ui.handoff.hidden) return;
+  const chosen = ui.handoffTool.value;
+  ui.handoffTool.replaceChildren(
+    ...targets.map((tool) => new Option(tool.display_name, tool.id)),
+  );
+  if (targets.some((tool) => tool.id === chosen)) ui.handoffTool.value = chosen;
+  syncHandoffNote();
+}
+
+function syncHandoffNote() {
+  const entry = sessions.get(activeId);
+  const target = tools.find((tool) => tool.id === ui.handoffTool.value);
+  if (!entry || !target) return;
+  ui.handoffNote.textContent =
+    `${labelFor(entry.info.tool)} writes a summary, which is one AI request. ` +
+    `${target.display_name} then opens with it in a new tab.`;
+}
+
+async function startHandoff() {
+  const entry = sessions.get(activeId);
+  if (!entry) return;
+  hideError();
+  ui.handoffStart.disabled = true;
+  try {
+    await openSession({
+      tool: ui.handoffTool.value,
+      handoff_from: entry.info.tool,
+      cwd: entry.info.cwd,
+    });
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    ui.handoffStart.disabled = false;
+  }
 }
 
 /**
@@ -359,7 +412,7 @@ function endedLabel({ stopped, exit_code: code, exit_signal: signal }) {
   if (stopped) return "stopped";
   if (signal) return `killed (${signal})`;
   if (code === 0 || code === null || code === undefined) return "ended";
-  return `exit ${code}`;
+  return `failed (exit ${code})`;
 }
 
 /**
@@ -462,7 +515,6 @@ async function closeSession(id) {
     if (next.done) {
       ui.placeholder.hidden = false;
       ui.meta.hidden = true;
-      ui.metaCommand.hidden = true;
       ui.stop.hidden = true;
       ui.stopHint.hidden = true;
       document.body.dataset.session = "ended";
@@ -722,13 +774,8 @@ async function startSession(event) {
   ui.launch.disabled = true;
   ui.launch.textContent = "Starting…";
 
-  // Size the new session from the active terminal, or a sane default.
-  const reference = sessions.get(activeId);
-  const cols = reference ? reference.term.cols : 80;
-  const rows = reference ? reference.term.rows : 24;
-
   try {
-    const info = await api("POST", "/api/sessions", {
+    await openSession({
       tool: ui.tool.value,
       model: ui.model.value || null,
       effort: ui.effort.value || null,
@@ -737,34 +784,141 @@ async function startSession(event) {
       initial_message: ui.message.value.trim() || null,
       sandbox: ui.sandbox.value ? ui.sandbox.value === "on" : undefined,
       network_access: ui.network.value ? ui.network.value === "on" : undefined,
-      cols,
-      rows,
     });
-    // Adoption may already have built the tab from a first output frame.
-    const entry = sessions.get(info.id) || createSession(info);
-    // Output can beat this response. Draining the held frames here — rather
-    // than waiting for adoption's metadata GET to resolve — is what keeps them
-    // ahead of everything that arrives next, and it costs no round trip since
-    // the POST already told us the geometry.
-    flushAdoption(entry);
-    // A tool that exited before this response landed has its frame held; apply
-    // it now, or the tab reads as running for the rest of the page's life.
-    settleExit(info.id);
-    activate(info.id);
-    refit(entry);
-    // Tell the server the size this pane actually resolved to.
-    if (entry.term.cols !== cols || entry.term.rows !== rows) {
-      api("POST", `/api/sessions/${info.id}/resize`, {
-        cols: entry.term.cols, rows: entry.term.rows,
-      }).catch(() => {});
-    }
-    ui.panes.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    // The message went to this session. Left in place, the next one would repeat it.
+    ui.message.value = "";
   } catch (err) {
     showError(err.message);
   } finally {
     ui.launch.disabled = false;
     ui.launch.textContent = "Launch session";
   }
+}
+
+/** Start a session from a launch request and show it in its own tab. */
+async function openSession(request) {
+  // Size the new session from the active terminal, or a sane default.
+  const reference = sessions.get(activeId);
+  const cols = reference ? reference.term.cols : 80;
+  const rows = reference ? reference.term.rows : 24;
+  const info = await api("POST", "/api/sessions", { ...request, cols, rows });
+  // Adoption may already have built the tab from a first output frame.
+  const entry = sessions.get(info.id) || createSession(info);
+  // Output can beat this response. Draining the held frames here — rather
+  // than waiting for adoption's metadata GET to resolve — is what keeps them
+  // ahead of everything that arrives next, and it costs no round trip since
+  // the POST already told us the geometry.
+  flushAdoption(entry);
+  // A tool that exited before this response landed has its frame held; apply
+  // it now, or the tab reads as running for the rest of the page's life.
+  settleExit(info.id);
+  activate(info.id);
+  refit(entry);
+  // Tell the server the size this pane actually resolved to.
+  if (entry.term.cols !== cols || entry.term.rows !== rows) {
+    api("POST", `/api/sessions/${info.id}/resize`, {
+      cols: entry.term.cols, rows: entry.term.rows,
+    }).catch(() => {});
+  }
+  ui.panes.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+/* ---------------- limits ---------------- */
+
+/** @type {Map<string, object>} tool id → its last account reading on this page */
+const limits = new Map();
+
+const LIMITS_UNREAD = {
+  not_signed_in: "Not signed in. Launch the tool to sign in.",
+  not_installed: "The tool is not installed.",
+  timed_out: "The provider did not answer in time.",
+};
+
+/** Asking contacts the provider, so it happens only on the button. */
+async function checkLimits() {
+  const tool = ui.tool.value;
+  ui.limitsCheck.disabled = true;
+  ui.limitsCheck.textContent = "Checking…";
+  try {
+    limits.set(tool, await api("GET", `/api/limits?tool=${encodeURIComponent(tool)}`));
+  } catch (err) {
+    limits.set(tool, { error: err.message });
+  } finally {
+    ui.limitsCheck.disabled = false;
+    showLimits();
+  }
+}
+
+function showLimits() {
+  const selected = tools.find((tool) => tool.id === ui.tool.value);
+  ui.limits.hidden = !selected || !selected.reports_limits;
+  const usage = limits.get(ui.tool.value);
+  ui.limitsCheck.textContent = usage ? "Check again" : "Check limits";
+  ui.limitsResult.replaceChildren();
+  if (!usage) return;
+  const windows = usage.windows || [];
+  if (windows.length === 0) {
+    const note = document.createElement("p");
+    note.className = "field-note";
+    note.textContent = usage.error || LIMITS_UNREAD[usage.status] || "No limits were reported.";
+    ui.limitsResult.append(note);
+    return;
+  }
+  const list = document.createElement("ul");
+  for (const one of windows) list.append(limitRow(one));
+  ui.limitsResult.append(list);
+}
+
+function limitRow(one) {
+  const row = document.createElement("li");
+  const name = document.createElement("span");
+  name.textContent = [one.name, limitPeriod(one)].filter(Boolean).join(" · ");
+  const used = document.createElement("span");
+  used.className = "limit-used";
+  const percent = limitPercent(one);
+  used.textContent = one.unlimited
+    ? "unlimited"
+    : percent === null ? `${one.used ?? "—"} used` : `${Math.round(percent)}% used`;
+  row.append(name, used);
+  if (percent !== null && !one.unlimited) {
+    const bar = document.createElement("span");
+    bar.className = "limit-bar";
+    bar.dataset.level = percent >= 90 ? "high" : percent >= 75 ? "near" : "ok";
+    bar.style.setProperty("--used", `${Math.min(100, percent)}%`);
+    row.append(bar);
+  }
+  const reset = limitReset(one);
+  if (reset) {
+    const when = document.createElement("span");
+    when.className = "limit-reset";
+    when.textContent = `Resets ${reset}`;
+    row.append(when);
+  }
+  return row;
+}
+
+function limitPercent(one) {
+  if (one.used_percent !== null && one.used_percent !== undefined) return one.used_percent;
+  const [used, limit] = [Number(one.used), Number(one.limit)];
+  return one.used !== null && limit > 0 ? (used / limit) * 100 : null;
+}
+
+function limitPeriod(one) {
+  const minutes = one.window_minutes;
+  if (!minutes) return one.period;
+  if (minutes % 1440 === 0) return minutes === 1440 ? "1 day" : `${minutes / 1440} days`;
+  if (minutes % 60 === 0) return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
+  return `${minutes} minutes`;
+}
+
+function limitReset(one) {
+  if (!one.resets_at) return one.reset_label;
+  const at = new Date(one.resets_at);
+  const today = at.toDateString() === new Date().toDateString();
+  return at.toLocaleString(undefined, {
+    ...(today ? {} : { weekday: "short", day: "numeric", month: "short" }),
+    hour: "numeric", minute: "2-digit",
+  });
 }
 
 /* ---------------- form ---------------- */
@@ -781,7 +935,12 @@ function syncFormToTool() {
 
   ui.modelField.hidden = !selected.supports_model_flag || selected.models.length === 0;
   ui.model.replaceChildren(new Option("Tool default", ""));
-  selected.models.forEach((model) => ui.model.add(new Option(model, model)));
+  selected.models.forEach(({ family, ids }) => {
+    const group = document.createElement("optgroup");
+    group.label = family;
+    group.append(...ids.map((id) => new Option(id, id)));
+    ui.model.append(group);
+  });
 
   ui.effortField.hidden = !selected.supports_effort;
   ui.effort.replaceChildren(new Option("Tool default", ""));
@@ -806,6 +965,7 @@ function syncFormToTool() {
   ui.network.value = "";
 
   ui.messageField.hidden = !selected.supports_initial_message;
+  showLimits();
 }
 
 function syncAutonomyNote() {
@@ -860,7 +1020,9 @@ function shortenPath(path, limit = 38) {
 
 function setWorkdir(path) {
   workdir = path;
-  ui.folderPath.textContent = shortenPath(path);
+  // The name tells folders apart. The full path sits below it.
+  ui.folderName.textContent = path.replace(/\/+$/, "").split("/").pop() || path;
+  ui.folderPath.textContent = path;
   ui.folder.title = path;
   try {
     localStorage.setItem(LAST_FOLDER_KEY, path);
@@ -997,8 +1159,6 @@ async function setupLauncher() {
   try {
     const payload = await api("GET", "/api/tools");
     tools = payload.tools;
-    ui.projectRoot.textContent = shortenPath(payload.project_root);
-    ui.projectRoot.title = payload.project_root;
     setupFolderPicker(payload.project_root);
   } catch (err) {
     showError(err.message);
@@ -1016,6 +1176,9 @@ async function setupLauncher() {
     ui.tool.addEventListener("change", syncFormToTool);
     ui.autonomy.addEventListener("change", syncAutonomyNote);
     ui.form.addEventListener("submit", startSession);
+    ui.limitsCheck.addEventListener("click", checkLimits);
+    ui.handoffTool.addEventListener("change", syncHandoffNote);
+    ui.handoffStart.addEventListener("click", startHandoff);
   }
   ui.stop.addEventListener("click", () => stopSession(activeId));
   setupShortcuts();
