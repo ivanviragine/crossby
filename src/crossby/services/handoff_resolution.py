@@ -10,6 +10,15 @@ from __future__ import annotations
 from crossby.models.ai import AIToolID
 from crossby.models.config import CrossbyConfig
 
+UNSUPPORTED_SOURCES = {
+    "opencode": (
+        "OpenCode stores sessions in a SQLite database that is not yet supported "
+        "(see follow-up issue)."
+    ),
+    "antigravity": "Antigravity IDE sessions are not on disk in a readable form.",
+    "vscode": "VS Code chat sessions are not exposed on disk.",
+}
+
 
 def resolve_handoff_from(
     from_tool: str | None,

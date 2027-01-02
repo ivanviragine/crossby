@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from crossby.handoff.models import SessionRef
 from crossby.handoff.picker import _format_session_row, pick_latest_session, prompt_for_session
@@ -83,7 +86,7 @@ def test_prompt_for_session_defaults_to_newest() -> None:
     assert captured["default"] == 0
     items = captured["items"]
     assert isinstance(items, list)
-    assert items[0].startswith("new-sess")
+    assert items[0].endswith("new-sess")
     assert chosen is not None
     assert chosen.session_id == "new-session"
 
@@ -117,14 +120,18 @@ def test_prompt_for_session_no_matches_returns_none() -> None:
     mock_select.assert_not_called()
 
 
-def test_format_session_row_shape() -> None:
-    """Row must have shape '<short_id>  ·  <relative>  ·  <iso_utc>'."""
+def test_format_session_row_shape(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The age and the local time come first. The short id only separates equal rows."""
     from datetime import UTC
 
     ref = _ref("019cb497eclong", datetime(2026, 5, 18, 14, 23, tzinfo=UTC), Path("/p"))
-    row = _format_session_row(ref)
-    parts = row.split("  ·  ")
-    assert len(parts) == 3
-    assert parts[0] == "019cb497"
-    assert "2026-05-18" in parts[2]
-    assert parts[2].endswith("Z")
+    monkeypatch.setenv("TZ", "Etc/GMT-2")
+    time.tzset()
+    try:
+        row = _format_session_row(ref)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    _, started, short_id = row.split("  ·  ")
+    assert started == "18 May 2026, 16:23"
+    assert short_id == "019cb497"

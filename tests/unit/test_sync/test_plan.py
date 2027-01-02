@@ -135,6 +135,17 @@ class TestRenderPlan:
         assert "antigravity-cli" in out
         assert "rules" in out
 
+    def test_says_why_rows_were_skipped(self) -> None:
+        reason = "no rules source detected"
+        rows = [
+            _result(action="skipped", message=reason),
+            _result(action="skipped", message=reason, tool_id=AIToolID.CODEX),
+            _result(action="skipped", concern=SyncConcern.MCP),
+        ]
+        out = render_plan(summarize_plan(rows))
+        assert f"- {reason}: claude rules, codex rules" in out
+        assert "- already up to date: claude mcp" in out
+
     def test_renders_no_manual_review_when_clean(self) -> None:
         out = render_plan(summarize_plan([_result(action="created")]))
         assert "manual review: none" in out

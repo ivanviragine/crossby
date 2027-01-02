@@ -12,16 +12,6 @@ import typer
 
 from crossby.ui.console import console
 
-_UNSUPPORTED_SOURCES = {"opencode", "antigravity", "vscode"}
-_UNSUPPORTED_REASONS = {
-    "opencode": (
-        "OpenCode stores sessions in a SQLite database that is not yet supported "
-        "(see follow-up issue)."
-    ),
-    "antigravity": "Antigravity IDE sessions are not on disk in a readable form.",
-    "vscode": "VS Code chat sessions are not exposed on disk.",
-}
-
 # Safety cap: the target's CLI argument must stay well under OS argv limits.
 # macOS ARG_MAX is ~256KB; 4KB is a comfortable ceiling for a path-based prompt.
 _MAX_INITIAL_MESSAGE_BYTES = 4 * 1024
@@ -79,7 +69,7 @@ def handoff(
     """
     from crossby.ai_tools.base import AbstractAITool
     from crossby.config.loader import ConfigError, load_config
-    from crossby.handoff.picker import pick_latest_session, prompt_for_session
+    from crossby.handoff.picker import pick_latest_session, prompt_for_session, session_time
     from crossby.handoff.prompts import (
         PRESETS,
         PromptNotFoundError,
@@ -94,6 +84,7 @@ def handoff(
     )
     from crossby.handoff.writer import HandoffWriter
     from crossby.services.handoff_resolution import (
+        UNSUPPORTED_SOURCES,
         resolve_handoff_preset,
         resolve_handoff_token_budget,
     )
@@ -144,12 +135,8 @@ def handoff(
     source_id = _parse_tool_id(from_tool, "from")
     target_id = _parse_tool_id(to_tool, "to")
 
-    if source_id.value in _UNSUPPORTED_SOURCES:
-        reason = _UNSUPPORTED_REASONS.get(
-            source_id.value,
-            f"{source_id} is not yet supported as a handoff source.",
-        )
-        console.error(reason)
+    if source_id.value in UNSUPPORTED_SOURCES:
+        console.error(UNSUPPORTED_SOURCES[source_id.value])
         raise typer.Exit(1)
 
     # --- Locate source session --------------------------------------------
@@ -184,7 +171,8 @@ def handoff(
             )
             raise typer.Exit(1)
 
-    console.step(f"Using {source_id} session {chosen.session_id} from {chosen.started_at}")
+    started = session_time(chosen.started_at)
+    console.step(f"Using the {source_id} session from {started} ({chosen.session_id})")
 
     # --- Read & summarize -------------------------------------------------
     try:
@@ -378,6 +366,7 @@ def _run_wizard(
     from crossby.config.loader import ConfigError, load_config
     from crossby.services.confirm import ConfirmField, confirm_defaults
     from crossby.services.handoff_resolution import (
+        UNSUPPORTED_SOURCES,
         resolve_handoff_from,
         resolve_handoff_to,
     )
@@ -388,7 +377,7 @@ def _run_wizard(
         console.error("No AI tools detected in PATH. Install a supported tool first.")
         return None
 
-    sources = [t for t in installed if t not in _UNSUPPORTED_SOURCES]
+    sources = [t for t in installed if t not in UNSUPPORTED_SOURCES]
     if not sources:
         console.error("None of the installed tools are supported as handoff sources yet.")
         return None

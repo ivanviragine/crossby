@@ -44,6 +44,7 @@ class PlanSummary:
     by_action: dict[str, int]
     manual_fix_results: list[SyncResult] = field(default_factory=list)
     revoked_results: list[SyncResult] = field(default_factory=list)
+    skipped_results: list[SyncResult] = field(default_factory=list)
 
     @property
     def total(self) -> int:
@@ -88,6 +89,7 @@ def summarize_plan(results: Sequence[SyncResult]) -> PlanSummary:
     by_action: dict[str, int] = {}
     manual_fix: list[SyncResult] = []
     revoked: list[SyncResult] = []
+    skipped: list[SyncResult] = []
 
     for result in results:
         by_concern[result.concern] = by_concern.get(result.concern, 0) + 1
@@ -105,6 +107,8 @@ def summarize_plan(results: Sequence[SyncResult]) -> PlanSummary:
             or (result.action in _WRITING_ACTIONS and has_manual_fix_hint)
         ):
             manual_fix.append(result)
+        elif result.action == "skipped":
+            skipped.append(result)
         # Revocations are real writes, not problems — surfaced separately so a
         # removal-only row is counted rather than folded invisibly into
         # ``updated``.
@@ -116,6 +120,7 @@ def summarize_plan(results: Sequence[SyncResult]) -> PlanSummary:
         by_action=by_action,
         manual_fix_results=manual_fix,
         revoked_results=revoked,
+        skipped_results=skipped,
     )
 
 
@@ -138,6 +143,14 @@ def render_plan(summary: PlanSummary) -> str:
             for concern, count in sorted(summary.by_concern.items(), key=lambda kv: kv[0].value)
         )
         lines.append(f"  concerns:   {concern_summary}")
+    if summary.skipped_results:
+        reasons: dict[str, list[str]] = {}
+        for result in summary.skipped_results:
+            tool = str(result.tool_id) if result.tool_id is not None else "crossby"
+            reason = result.message or "already up to date"
+            reasons.setdefault(reason, []).append(f"{tool} {result.concern.value}")
+        lines.append("  skipped because:")
+        lines += [f"    - {reason}: {', '.join(rows)}" for reason, rows in reasons.items()]
     if summary.manual_fix_results:
         lines.append(f"  manual review: {summary.manual_fix_count} item(s)")
         for result in summary.manual_fix_results:
