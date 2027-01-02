@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.100.0](https://github.com/ivanviragine/crossby/compare/v0.99.2...v0.100.0) (2027-01-02)
+
+
+### Features
+
+* **stats:** backfill usage with API equivalents and recurring plan prices ([#381](https://github.com/ivanviragine/crossby/issues/381)) ([39204b1](https://github.com/ivanviragine/crossby/commit/39204b1507de85ec56ecc9168808d6d19ae3934e))
+
 ## [0.99.2](https://github.com/ivanviragine/crossby/compare/v0.99.1...v0.99.2) (2027-01-01)
 
 
