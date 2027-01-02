@@ -95,12 +95,19 @@ def token_estimate(a: UsageAttempt, rates: dict[str, Rates]) -> dict[str, Any] |
         return None
     cached = u.cached_tokens or 0
     fresh = u.input_tokens
-    # Codex JSON includes cache hits in input. Its terminal footer explicitly
-    # prints "input (+ cached)" like the separate AGY/Grok read counters.
-    if a.tool.value == "codex" and u.source not in {
+    # Native Codex JSON and Grok ledgers include cache reads. Codex's
+    # terminal footer explicitly prints "input (+ cached)". The Grok
+    # headless result without a total instead reports separate cache reads.
+    inclusive = a.tool.value == "codex" and u.source not in {
         "crossby.implementation_transcript",
         "crossby.plan_transcript",
-    }:
+    }
+    if a.tool.value == "grok":
+        separate = (
+            u.total_tokens is None and u.source in {"grok result", "crossby.headless_session"}
+        ) or (cached > 0 and u.total_tokens == fresh + u.output_tokens + cached)
+        inclusive = not separate
+    if inclusive:
         fresh -= cached
     if fresh < 0 or fresh + cached + u.output_tokens == 0:
         return None

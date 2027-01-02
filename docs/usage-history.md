@@ -242,7 +242,9 @@ text tokens would cost at those rates. They do not measure a subscription
 charge or reconstruct historical invoices, service tiers, cache write
 premiums, long-context surcharges, tool charges or discounts. Missing cache
 reads count as zero. Codex JSON includes cached input, while its terminal
-footer reports it separately. Reasoning tokens already included in output
+footer reports it separately. Native Grok ledgers include cache hits. Grok
+headless result counters without totals use separate cache reads.
+Reasoning tokens already included in output
 are never added again. We prefer the observed model and otherwise use the
 recorded model. Missing, empty, session-only and multi-model evidence
 cannot generate an API comparison.

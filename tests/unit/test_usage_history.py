@@ -670,7 +670,7 @@ def test_price_catalog(tool, tier, usd):
         ("codex", "gpt-6.2-sol", "codex result", "1.05"),
         ("codex", "gpt-6.2-sol", "crossby.implementation_transcript", "2.05"),
         ("antigravity-cli", "gemini-4-neon", "test", "3.075"),
-        ("grok", "grok-4.7", "test", "2.25"),
+        ("grok", "grok-4.7", "test", "1.25"),
         ("antigravity-cli", "claude-sonnet-5-5-high", "test", "2.05"),
         ("claude", "claude-sonnet-5.6", "test", "2.05"),
     ],
@@ -820,3 +820,33 @@ def test_monthly_anchor_survives_short_month(tmp_path):
         estimates(
             calls, json.dumps([base, dict(base, start="2026-05-01", end="2026-06-01")]).encode()
         )
+
+
+@pytest.mark.parametrize("source", ["grok result", "crossby.headless_session", "grok usage"])
+def test_grok_native_cache_is_a_subset_even_for_bound_result(tmp_path, source):
+    from decimal import Decimal
+
+    from crossby.services.usage_insights import estimates
+
+    sample = json.loads(
+        (Path(__file__).parents[1] / "fixtures/transcripts/grok_usage.json").read_text()
+    )["turns"][0]
+    usage = RunUsage(
+        scope="invocation",
+        source=source,
+        input_tokens=sample["inputTokens"],
+        output_tokens=sample["outputTokens"],
+        cached_tokens=sample["cachedReadTokens"],
+        total_tokens=sample["totalTokens"],
+    )
+    call = attempt(tmp_path, "grok", model="grok-4.7", tool="grok", usage=usage)
+
+    def price(u):
+        result = estimates([call.model_copy(update={"usage": u})], b"[]")
+        return Decimal(result["grok"]["estimated_usd"])
+
+    assert price(usage) == Decimal("0.017296")
+    separate = usage.model_copy(update={"input_tokens": 7139})
+    assert price(separate) == price(usage)
+    if source != "grok usage":
+        assert price(separate.model_copy(update={"total_tokens": None})) == price(usage)
