@@ -662,3 +662,191 @@ def test_price_catalog(tool, tier, usd):
     assert price and float(price.usd) == usd and price.url.startswith("https://")
     assert lookup(tool, tier + " Enterprise") is None
     assert lookup("antigravity-cli", "Ultra") is None
+
+
+@pytest.mark.parametrize(
+    ("tool", "model", "source", "expected"),
+    [
+        ("codex", "gpt-6.2-sol", "codex result", "1.05"),
+        ("codex", "gpt-6.2-sol", "crossby.implementation_transcript", "2.05"),
+        ("antigravity-cli", "gemini-4-neon", "test", "3.075"),
+        ("grok", "grok-4.7", "test", "1.25"),
+        ("antigravity-cli", "claude-sonnet-5-5-high", "test", "2.05"),
+        ("claude", "claude-sonnet-5.6", "test", "2.05"),
+    ],
+)
+def test_token_prices_and_disjoint_cache(tmp_path, tool, model, source, expected):
+    from decimal import Decimal
+
+    from crossby.api import UsageDetails
+    from crossby.services.usage_insights import estimates
+
+    usage = RunUsage(
+        scope="invocation",
+        source=source,
+        input_tokens=1000000,
+        output_tokens=0,
+        cached_tokens=500000,
+        total_tokens=1000000,
+        details=UsageDetails(reasoning_tokens=8888),
+    )
+    call = attempt(tmp_path, "call", tool=tool, model=model, usage=usage)
+    entry = estimates([call], b"[]")["call"]
+    assert entry["basis"] == "api_equivalent" and entry["price_source"] == "api"
+    assert Decimal(entry["estimated_usd"]) == Decimal(expected)
+    assert entry["price_url"].startswith("https://") and entry["price_checked"]
+
+
+def test_token_pricing_missing_mixed_manual_and_reported(tmp_path):
+    from crossby.api import ModelUsage, UsageDetails
+    from crossby.services.usage_insights import estimates
+
+    def quote(model="gpt-6.3-astra", raw=b"[]", **changes):
+        fields = dict(scope="invocation", source="codex result", input_tokens=100, output_tokens=50)
+        call = attempt(tmp_path, "call", model=model, usage=RunUsage(**(fields | changes)))
+        return estimates([call], raw)
+
+    assert not quote(reported_cost_usd=0)
+    assert not quote(scope="session")
+    assert not quote(input_tokens=None)
+    assert not quote(input_tokens=0, output_tokens=0)
+    assert not quote(cached_tokens=101)
+    assert not quote(model="gpt-6.3-astra-unknown")
+    assert not quote(model=None)
+    first = ModelUsage(model="gpt-6.2-sol")
+    assert not quote(details=UsageDetails(models=(first, ModelUsage(model="gpt-6.3-astra"))))
+    observed = quote(details=UsageDetails(models=(first,)))["call"]
+    assert observed["rate_model"] == "gpt-6.2-sol"
+    assert float(observed["estimated_usd"]) == 0.0007
+    override = b'{"rates":{"local":{"input":0,"output":0,"cached":0}}}'
+    manual = quote("local", override)["call"]
+    assert manual["price_source"] == "manual_api" and float(manual["estimated_usd"]) == 0
+    with pytest.raises(ValueError):
+        quote("local", override.replace(b"0", b"-1"))
+
+
+def test_live_backfill_across_apps_is_read_only(tmp_path, local_history, monkeypatch):
+    from crossby.api import usage_insights
+    from crossby.services.usage_insights import pricing_path
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    root = Path(tmp_path.anchor) / "usage-fixtures"
+    usage = RunUsage(scope="invocation", source="test", input_tokens=1000000, output_tokens=0)
+    for key, name in [("a", "magoo"), ("b", "comitia")]:
+        record_usage_attempt(attempt(root, key, app=name, model="gpt-6.2-sol", usage=usage))
+    record_usage_attempt(attempt(root, "c", app="other"))
+    before = local_history.read_bytes()
+    data = usage_insights(members=True)
+    assert len(data["estimates"]) == 2
+    assert data["groups"][0]["coverage"]["counts"] == dict(provider=0, calculated=2, unknown=1)
+    assert data["groups"][0]["coverage"]["percentages"]["calculated"] == 66.7
+    plan = dict(tool="codex", start="2026-12-01", end="2027-01-01", fee_usd=30, used_percent=50)
+    pricing_path().parent.mkdir(parents=True)
+    pricing_path().write_text(json.dumps([plan]))
+    filtered = usage_insights(app="magoo", members=True)
+    assert float(filtered["groups"][0]["cost_sources"]["calculated_manual"]) == 5
+    assert [e["attempt_id"] for e in filtered["estimates"]] == ["a"]
+    assert local_history.read_bytes() == before
+
+
+def test_saved_current_tier_repeats_offline(tmp_path, monkeypatch):
+    from crossby.ai_tools import account_usage
+    from crossby.models.usage import AccountUsage
+    from crossby.services.usage_insights import estimates, pricing_path
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    current = datetime.now(UTC).replace(day=1)
+    plan = dict(
+        tool="codex",
+        start=str(current.date()),
+        end=str((current + timedelta(days=32)).date().replace(day=1)),
+        used_percent=25,
+        repeat_monthly=True,
+    )
+    data = tmp_path / "plans.json"
+    data.write_text(json.dumps([plan]))
+
+    def detect(tools):
+        return [(tools[0], AccountUsage(source="test", status="available", plan="Plus"))]
+
+    monkeypatch.setattr(account_usage, "read_account_usage", detect)
+    args = [
+        "stats",
+        "--all-projects",
+        "--insights",
+        "--plans",
+        str(data),
+        "--detect-plans",
+        "--save-pricing",
+        "--json",
+    ]
+    runner = CliRunner()
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    raw = pricing_path().read_bytes()
+    assert runner.invoke(app, args).exit_code == 2 and pricing_path().read_bytes() == raw
+    monkeypatch.setattr(account_usage, "read_account_usage", lambda tools: pytest.fail("offline"))
+    later = current + timedelta(days=99)
+    call = attempt(tmp_path, "later", started_at=later, finished_at=later)
+    row = estimates([call], raw)["later"]
+    assert row["plan_source"] == "provider" and float(row["estimated_usd"]) == 5
+    if os.name == "posix":
+        assert S_IMODE(pricing_path().stat().st_mode) == 0o600
+
+
+def test_monthly_anchor_survives_short_month(tmp_path):
+    from crossby.services.usage_insights import estimates
+
+    base = dict(
+        tool="codex",
+        start="2026-01-31",
+        end="2026-02-28",
+        fee_usd=10,
+        used_percent=100,
+        repeat_monthly=True,
+    )
+    calls = []
+    for day in ("2026-01-30", "2026-02-27", "2026-02-28", "2026-03-30", "2026-03-31"):
+        start = datetime.fromisoformat(day).replace(tzinfo=UTC)
+        calls.append(attempt(tmp_path, day, started_at=start, finished_at=start))
+    result = estimates(calls, json.dumps([base]).encode())
+    assert {d: float(e["estimated_usd"]) for d, e in result.items()} == {
+        "2026-02-27": 10,
+        "2026-02-28": 5,
+        "2026-03-30": 5,
+        "2026-03-31": 10,
+    }
+    with pytest.raises(ValueError, match="Overlapping"):
+        estimates(
+            calls, json.dumps([base, dict(base, start="2026-05-01", end="2026-06-01")]).encode()
+        )
+
+
+@pytest.mark.parametrize("source", ["grok result", "crossby.headless_session", "grok usage"])
+def test_grok_native_cache_is_a_subset_even_for_bound_result(tmp_path, source):
+    from decimal import Decimal
+
+    from crossby.services.usage_insights import estimates
+
+    sample = json.loads(
+        (Path(__file__).parents[1] / "fixtures/transcripts/grok_usage.json").read_text()
+    )["turns"][0]
+    usage = RunUsage(
+        scope="invocation",
+        source=source,
+        input_tokens=sample["inputTokens"],
+        output_tokens=sample["outputTokens"],
+        cached_tokens=sample["cachedReadTokens"],
+        total_tokens=sample["totalTokens"],
+    )
+    call = attempt(tmp_path, "grok", model="grok-4.7", tool="grok", usage=usage)
+
+    def price(u):
+        result = estimates([call.model_copy(update={"usage": u})], b"[]")
+        return Decimal(result["grok"]["estimated_usd"])
+
+    assert price(usage) == Decimal("0.017296")
+    separate = usage.model_copy(update={"input_tokens": 7139})
+    assert price(separate) == price(usage)
+    if source != "grok usage":
+        assert price(separate.model_copy(update={"total_tokens": None})) == price(usage)

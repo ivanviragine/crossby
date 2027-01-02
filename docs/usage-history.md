@@ -218,10 +218,73 @@ No estimates are saved in the ledger. Session prices are never copied to calls.
 **Provider** means the tool supplied a cost for the invocation, including a
 reported zero. It can represent the provider's equivalent cost on a subscription.
 **Calculated** means Crossby estimated the value. The next label tells you
-whether it used a public price, a manual fee or historical peers. Missing
+whether it used a subscription, token rates or historical peers. Missing
 measurements remain unknown. Older records can lack fields collected today.
 The JSON field `groups[].cost_sources` splits the existing reported and
 estimated USD subtotals by source. Do not add them to those subtotals.
+
+#### Automatic pricing and backfill
+
+`crossby stats --all-projects --insights --group-by tool` recalculates old and
+new calls locally on every read. There is no migration. Provider amounts win,
+including zero. Then an explicit subscription allocation wins, followed by
+a standard API equivalent and finally a matched historical median. Each
+attempt contributes once. New prices or corrections change past estimates
+without changing any provider record. Use `crossby.api.usage_insights` to
+read the same report, optionally filtered by app, project and UTC interval.
+
+API equivalents use today's installed table of standard short-context text
+rates, checked 2027-01-02 for [OpenAI](https://developers.openai.com/api/docs/pricing),
+[Google](https://ai.google.dev/gemini-api/docs/pricing),
+[Claude](https://platform.claude.com/docs/en/about-claude/pricing) and
+[Grok Build](https://cursor.com/docs/models). They answer what the observed
+text tokens would cost at those rates. They do not measure a subscription
+charge or reconstruct historical invoices, service tiers, cache write
+premiums, long-context surcharges, tool charges or discounts. Missing cache
+reads count as zero. Codex JSON includes cached input, while its terminal
+footer reports it separately. Native Grok ledgers include cache hits. Grok
+headless result counters without totals use separate cache reads.
+Reasoning tokens already included in output
+are never added again. We prefer the observed model and otherwise use the
+recorded model. Missing, empty, session-only and multi-model evidence
+cannot generate an API comparison.
+
+In JSON, `coverage` splits counts and percentages into provider, calculated
+and unknown. Confidence counts distinguish reported prices, modeled amounts
+(tokens or quota), rough allocations (time, calls or history) and unknowns.
+`gaps` explains the remaining unknowns. See `calculated_api` and
+`calculated_manual_api` in `cost_sources`. Only a private member export
+includes the exact rate model and reference.
+
+#### Remember prices across applications
+
+Put this example in a personal file, adjust dates and shares, and run
+`crossby stats --all-projects --insights --plans ~/plans.json --save-pricing`.
+
+```json
+{
+  "plans": [
+    {"tool":"codex","start":"2027-01-01","end":"2027-02-01","plan":"Plus","used_percent":40,"repeat_monthly":true}
+  ],
+  "rates": {"my-model":{"input":2,"output":10,"cached":0.1}}
+}
+```
+
+This creates `$XDG_CONFIG_HOME/crossby/pricing.json` (default
+`~/.config/crossby/pricing.json`) once. The apps read it offline. Edit
+that file to change or remove entries. `--plans` replaces the entire file
+for one report. Either key is optional. Custom token prices are USD per
+million tokens and can override a known model or price a private one.
+Use `fee_usd` to override the subscription price, including zero.
+
+Omit the tier and add `--detect-plans` at setup to remember a supported
+current tier. Confirm it again if you switch subscriptions. A recurring
+entry repeats the same attributed percentage from its first monthly cycle
+forward, anchored to its original start day. January 31 rolls to the last
+day of February and then March 31. Only use recurrence if that assumption
+is reasonable, including for the current partial month. For changing fees
+or shares, use separate non-overlapping periods instead. A rolling quota
+is never treated as a monthly percentage.
 
 #### Subscription prices
 

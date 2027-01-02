@@ -110,6 +110,7 @@ from crossby.services.usage_history import (
     record_usage_attempt,
     resolve_usage_project,
 )
+from crossby.services.usage_insights import cost_coverage, usage_insights
 from crossby.services.workspaces import (
     OwnedWorkspace,
     OwnedWorkspaceSpec,
@@ -190,6 +191,7 @@ __all__ = [
     "ask",
     "cleanup",
     "company_name",
+    "cost_coverage",
     "describe_session_status",
     "failure_hint",
     "family_of",
@@ -218,6 +220,7 @@ __all__ = [
     "terminal_url",
     "tool_display_name",
     "under_agent",
+    "usage_insights",
     "verify_workspace",
     "write_project_inventory",
 ]
