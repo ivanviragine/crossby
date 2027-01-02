@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.101.0](https://github.com/ivanviragine/crossby/compare/v0.100.0...v0.101.0) (2027-01-02)
+
+
+### Features
+
+* **ui:** clearer setup check, limits and handoff from the browser page ([#383](https://github.com/ivanviragine/crossby/issues/383)) ([f361713](https://github.com/ivanviragine/crossby/commit/f361713188cce32d616066fd0b241eb7b2798107))
+
 ## [0.100.0](https://github.com/ivanviragine/crossby/compare/v0.99.2...v0.100.0) (2027-01-02)
 
 
