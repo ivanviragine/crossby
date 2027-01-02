@@ -338,3 +338,37 @@ def test_install_help_addresses_the_missing_selected_tool(
     summary = checks.format_setup(report)
     assert "https://code.claude.com/docs/en/quickstart" in summary
     assert "Install codex if needed" not in summary
+
+
+def test_summary_answers_first_and_says_each_step_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(checks.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(checks, "_pty_available", lambda: True)
+    installed(monkeypatch, "claude")
+    report = checks.inspect_setup(tmp_path, product="magoo")
+    summary = checks.format_setup(report)
+    title, answer, *_ = summary.splitlines()
+    assert title.startswith("Magoo setup · Linux")
+    blocked = sum(f["state"] == "blocked" for f in report["features"].values())
+    assert answer.startswith(f"{6 - blocked} of 6 features can run here.")
+    assert summary.count("Check that you are signed in to claude.") == 1
+    waiting = summary.split("signed in to claude.\n", 1)[1].splitlines()[0]
+    assert "local review" in waiting and "browser ask" in waiting
+    # One line names every tool that is absent, without a raw state.
+    assert "Not installed: copilot, codex" in summary and "not_installed" not in summary
+    assert "claude 99.0.0 · sign-in not checked" in summary
+    assert "magoo setup --check --accounts" in summary
+    assert "[unknown]" not in summary and "account unchecked" not in summary
+
+
+def test_an_old_tool_and_a_failed_sign_in_name_their_fix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installed(monkeypatch, "claude")
+    report = checks.inspect_setup(tmp_path, product="comitia")
+    report["tools"]["claude"] |= {"version": "1.0.0", "status": "outdated", "minimum": "2.1.0"}
+    report["github"] = "auth status failed or unavailable"
+    summary = checks.format_setup(report)
+    assert "claude 1.0.0 · too old, update to 2.1.0 or later" in summary
+    assert "gh · sign-in failed or GitHub did not answer" in summary

@@ -45,15 +45,18 @@ def _relative_time(dt: datetime) -> str:
     return f"{days} days ago"
 
 
+def session_time(started_at: datetime) -> str:
+    """The start of a session in the reader's own time zone, such as '2 Jan 2027, 14:05'."""
+    aware = started_at if started_at.tzinfo is not None else started_at.replace(tzinfo=UTC)
+    local = aware.astimezone()
+    return f"{local.day} {local:%b %Y, %H:%M}"
+
+
 def _format_session_row(ref: SessionRef) -> str:
-    """Render one picker row: '<short_id>  ·  <relative>  ·  <iso_utc>'."""
-    short_id = ref.session_id[:8] if len(ref.session_id) > 8 else ref.session_id
-    aware = (
-        ref.started_at if ref.started_at.tzinfo is not None else ref.started_at.replace(tzinfo=UTC)
+    """Render one picker row: '<relative>  ·  <local time>  ·  <short_id>'."""
+    return "  ·  ".join(
+        (_relative_time(ref.started_at), session_time(ref.started_at), ref.session_id[:8])
     )
-    iso_utc = aware.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
-    relative = _relative_time(ref.started_at)
-    return f"{short_id}  ·  {relative}  ·  {iso_utc}"
 
 
 def prompt_for_session(refs: list[SessionRef], project_root: Path) -> SessionRef | None:

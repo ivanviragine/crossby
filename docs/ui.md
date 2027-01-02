@@ -34,6 +34,15 @@ Only the operator sets those roots. The page browses and launches **within** the
 and cannot reach outside — a request for anything else is refused, symlinks
 included, because containment is checked against the resolved path.
 
+**Limits before you start.** *Check limits* below the tool reads how much of the
+account's allowance is used and when it resets. It contacts the provider only
+when you press it.
+
+**Hand off to another tool.** With a session open, pick another installed tool
+under *Hand off to*. A new tab runs [`crossby handoff`](handoff.md) for that
+folder. The first tool writes a summary, which is one AI request, and the second
+opens with it. The tab asks which session to use when there are several.
+
 **Reloading the page does not lose your work.** Sessions live on the server, so
 a refresh reattaches to everything still running and repaints each tab from its
 scrollback.

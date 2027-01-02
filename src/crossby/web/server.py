@@ -63,6 +63,7 @@ from urllib.parse import parse_qs, urlparse
 import structlog
 
 from crossby import data as _data
+from crossby.ai_tools.account_usage import USAGE_TOOLS, read_account_usage
 from crossby.config.json_utils import PathContainmentError, assert_within
 from crossby.utils.pty_runner import PtySession, PtyUnsupportedError
 from crossby.web.sessions import (
@@ -74,6 +75,7 @@ from crossby.web.sessions import (
     SessionNotFoundError,
     StreamEvent,
     describe_tools,
+    tool_from_payload,
     window_size_from_payload,
 )
 
@@ -249,6 +251,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"sessions": self.ui.sessions.list_sessions()})
         elif route == "/api/directories":
             self._browse(next(iter(query.get("path", [])), None))
+        elif route == "/api/limits":
+            self._limits(next(iter(query.get("tool", [])), None))
         elif route == "/api/stream":
             self._stream()
         elif route.startswith("/api/sessions/"):
@@ -321,6 +325,25 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
         self._send_json(HTTPStatus.OK, listing)
+
+    def _limits(self, requested: str | None) -> None:
+        """Read one tool's account limits. The page asks only when someone presses the button."""
+        try:
+            tool = tool_from_payload(requested)
+        except LaunchValidationError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if tool not in USAGE_TOOLS:
+            error = f"{tool.value} does not report its limits"
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": error})
+            return
+        try:
+            ((_, usage),) = read_account_usage([tool])
+        except (OSError, RuntimeError, ValueError):
+            logger.warning("web.limits.failed", tool=tool.value, exc_info=True)
+            self._send_json(HTTPStatus.BAD_GATEWAY, {"error": "The limits could not be read."})
+            return
+        self._send_json(HTTPStatus.OK, usage.model_dump(mode="json"))
 
     def _describe(self, session_id: str) -> None:
         self._send_json(HTTPStatus.OK, self.ui.sessions.describe(session_id))
